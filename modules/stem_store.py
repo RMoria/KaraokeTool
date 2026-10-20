@@ -121,11 +121,10 @@ class StemStore:
                 gains[name] = round(factor, 6)
             (spare / GAIN_FILE).write_text(json.dumps(gains),
                                            encoding="utf-8")
-            if folder.exists():             # a twin was quicker
-                shutil.rmtree(spare, ignore_errors=True)
-                return self.has(tag)
-            spare.rename(folder)
-            return True
+            from .filesystem import settle_folder
+
+            # GAIN_FILE last: has() wants it (v1.0.45, a network disk)
+            return settle_folder(spare, folder, GAIN_FILE) and self.has(tag)
         except (OSError, RuntimeError):
             shutil.rmtree(spare, ignore_errors=True)
             logger.warning(t("log_stem_store_not_kept"), folder)

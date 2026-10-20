@@ -41,36 +41,37 @@ himself when to render again.
 
 ### `input:original` — input/origineel.* (the original recording)
 
-Change this and 40 derivatives lapse.
+Change this and 41 derivatives lapse.
 
 - Steps: `align`, `analysis_karaoke`, `analysis_original`, `clusters_karaoke`, `clusters_original`, `coupling`, `heard_again`, `karaoke`, `lyrics`, `original_restore_resample`, `source_original`, `timing`, `transcript_override`, `whisper_karaoke`, `whisper_original`, `word_coupling`
-- Project values: `karaoke_from_original`, `music_dips`, `own_text_times`, `vocal_end_s`, `vocal_onset_s`
+- Project values: `karaoke_from_original`, `music_dips`, `own_choice`, `own_text_times`, `vocal_end_s`, `vocal_onset_s`
 - Files: `cache:demucs_original`, `cache:karaoke_edited`, `cache:karaoke_generated`, `cache:model_stems`, `cache:original_for_restore`, `cache:original_vocals`, `cache:original_wav`, `cache:transcription_karaoke`, `cache:transcription_original`, `output:alignment_json`, `output:analysis_karaoke`, `output:analysis_original`, `output:clusters_karaoke`, `output:clusters_original`, `output:demucs_mp3`, `output:karaoke_edit`, `output:lyrics_alignment`, `output:timing`, `output:timing_diagnostics`
 
 
 ### `input:karaoke` — input/karaoke.* (the karaoke version)
 
-Change this and 27 derivatives lapse.
+Change this and 28 derivatives lapse.
 
 - Steps: `align`, `analysis_karaoke`, `clusters_karaoke`, `coupling`, `fragment_exclusions`, `karaoke`, `original_restore_resample`, `restore_fragments`, `restore_lines`, `restore_moved`, `restore_moved_words`, `restore_words`, `source_karaoke`, `timing`, `whisper_karaoke`
-- Project values: `karaoke_from_original`
+- Project values: `karaoke_from_original`, `own_choice`
 - Files: `cache:demucs_karaoke`, `cache:karaoke_edited`, `cache:karaoke_wav`, `cache:original_for_restore`, `cache:transcription_karaoke`, `output:alignment_json`, `output:analysis_karaoke`, `output:clusters_karaoke`, `output:karaoke_edit`, `output:timing`, `output:timing_diagnostics`
 
 
 ### `input:lyrics` — input/lyrics.txt
 
-Change this and 23 derivatives lapse.
+Change this and 24 derivatives lapse.
 
 - Steps: `analysis_original`, `clusters_original`, `coupling`, `heard_again`, `karaoke`, `lyrics`, `lyrics_override`, `original_overrides`, `source_lyrics`, `stress_anchors`, `timing`, `transcript_override`, `whisper_original`, `word_coupling`
-- Project values: `language_choice`
+- Project values: `language_choice`, `own_choice`
 - Files: `cache:karaoke_edited`, `cache:transcription_original`, `output:analysis_original`, `output:clusters_original`, `output:karaoke_edit`, `output:lyrics_alignment`, `output:timing`, `output:timing_diagnostics`
 
 
 ### `input:karaoke_text` — input/karaoke_text.txt
 
-Change this and 8 derivatives lapse.
+Change this and 9 derivatives lapse.
 
 - Steps: `block_links`, `coupling`, `source_karaoke_text`, `stress_anchors`, `timing`
+- Project values: `own_choice`
 - Files: `output:lyrics_alignment`, `output:timing`, `output:timing_diagnostics`
 
 
@@ -83,25 +84,28 @@ Change this and 1 derivatives lapse.
 
 ### `config:whisper` — setting: Whisper model and language
 
-Change this and 24 derivatives lapse.
+Change this and 25 derivatives lapse.
 
 - Steps: `analysis_karaoke`, `analysis_original`, `clusters_karaoke`, `clusters_original`, `coupling`, `heard_again`, `karaoke`, `lyrics`, `timing`, `transcript_override`, `whisper_karaoke`, `whisper_original`, `word_coupling`
+- Project values: `own_choice`
 - Files: `cache:karaoke_edited`, `cache:transcription_karaoke`, `cache:transcription_original`, `output:analysis_karaoke`, `output:analysis_original`, `output:clusters_karaoke`, `output:clusters_original`, `output:karaoke_edit`, `output:lyrics_alignment`, `output:timing`, `output:timing_diagnostics`
 
 
 ### `config:forced_alignment` — setting: more precise word times (wav2vec2)
 
-Change this and 24 derivatives lapse.
+Change this and 25 derivatives lapse.
 
 - Steps: `analysis_karaoke`, `analysis_original`, `clusters_karaoke`, `clusters_original`, `coupling`, `heard_again`, `karaoke`, `lyrics`, `timing`, `transcript_override`, `whisper_karaoke`, `whisper_original`, `word_coupling`
+- Project values: `own_choice`
 - Files: `cache:karaoke_edited`, `cache:transcription_karaoke`, `cache:transcription_original`, `output:analysis_karaoke`, `output:analysis_original`, `output:clusters_karaoke`, `output:clusters_original`, `output:karaoke_edit`, `output:lyrics_alignment`, `output:timing`, `output:timing_diagnostics`
 
 
 ### `config:chunked` — setting: transcription in chunks (fills the gaps)
 
-Change this and 18 derivatives lapse.
+Change this and 19 derivatives lapse.
 
 - Steps: `analysis_original`, `clusters_original`, `coupling`, `heard_again`, `karaoke`, `lyrics`, `timing`, `transcript_override`, `whisper_original`, `word_coupling`
+- Project values: `own_choice`
 - Files: `cache:karaoke_edited`, `cache:transcription_original`, `output:analysis_original`, `output:clusters_original`, `output:karaoke_edit`, `output:lyrics_alignment`, `output:timing`, `output:timing_diagnostics`
 
 
@@ -123,9 +127,10 @@ Change this and 8 derivatives lapse.
 
 ### `config:align` — setting: alignment
 
-Change this and 9 derivatives lapse.
+Change this and 10 derivatives lapse.
 
 - Steps: `align`, `coupling`, `karaoke`, `timing`
+- Project values: `own_choice`
 - Files: `cache:karaoke_edited`, `output:alignment_json`, `output:karaoke_edit`, `output:timing`, `output:timing_diagnostics`
 
 
@@ -139,9 +144,10 @@ Change this and 3 derivatives lapse.
 
 ### `config:timing` — setting: vocal analysis, anchor weights, phonetic timing
 
-Change this and 4 derivatives lapse.
+Change this and 5 derivatives lapse.
 
 - Steps: `coupling`, `timing`
+- Project values: `own_choice`
 - Files: `output:timing`, `output:timing_diagnostics`
 
 
@@ -152,9 +158,10 @@ Change this and 0 derivatives lapse.
 
 ### `config:models` — setting: which models are switched on
 
-Change this and 7 derivatives lapse.
+Change this and 8 derivatives lapse.
 
 - Steps: `coupling`, `lyrics`, `timing`, `word_coupling`
+- Project values: `own_choice`
 - Files: `output:lyrics_alignment`, `output:timing`, `output:timing_diagnostics`
 
 
@@ -220,6 +227,7 @@ Change this and 7 derivatives lapse.
 | `coupling` | step | original lines with times + which karaoke line goes with which | `word_coupling`, `heard_again`, `align`, `input:lyrics`, `input:karaoke_text`, `lyrics_override`, `transcript_override`, `original_overrides`, `config:timing`, `config:models` |
 | `lyrics` | step | how many extra damping fragments come from the lyrics | `clusters_original`, `word_coupling`, `heard_again` |
 | `timing` | step | the line and syllable timing for the video | `coupling`, `input:karaoke_text`, `vocal_onset_s`, `align`, `cache:original_vocals`, `language_choice`, `config:timing`, `config:models` |
+| `own_choice` | project value | the timing kept by the own score: as made or with all models on | `timing` |
 | `output:timing` | file | output/settings/timing.json and timing_auto.json | `timing` |
 | `output:timing_diagnostics` | file | output/diagnostics/timing_diagnostics.txt | `timing` |
 | `fragment_exclusions` | step | unticked damping fragments (times on the karaoke timeline) | `cache:karaoke_wav` |

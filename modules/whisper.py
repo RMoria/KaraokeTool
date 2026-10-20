@@ -143,6 +143,20 @@ def transcribe(
     """
     logger.info(t("log_transcription_started"), audio_path.name)
     started = time.perf_counter()
+    # v1.0.35: the same audio heard the same way before - here, on a
+    # helper or in a test - is taken from the store.
+    from . import result_store
+
+    recipe = result_store.transcript_recipe(
+        audio_path, settings, language_override or settings.language,
+        initial_prompt)
+    kept = result_store.get_transcript(recipe)
+    if kept is not None:
+        segments, extra = kept
+        write_outputs(segments, dict(extra, file=str(audio_path),
+                                     model=settings.model, kept=True),
+                      output_dir)
+        return segments
     for attempt in (1, 2):
         try:
             model = _load_model(settings)
@@ -187,6 +201,10 @@ def transcribe(
                                    if initial_prompt else 0),  # B263
     }
     write_outputs(segments, run_info, output_dir)
+    result_store.put_transcript(
+        recipe, segments, {"file": Path(audio_path).name},
+        {key: run_info[key] for key in ("language", "taal_kans",
+                                        "audio_duur_s")})
     logger.info(t("log_transcription_done"),
                 len(segments), word_count, elapsed)
     return segments
@@ -266,6 +284,14 @@ def transcribe_slice(audio_path: Path, settings: WhisperSettings,
     """
     chosen = language_override or settings.language
     language = None if chosen == "auto" else chosen
+    # v1.0.35: a piece heard before is taken from the store.
+    from . import result_store
+
+    recipe = result_store.transcript_recipe(audio_path, settings, chosen,
+                                            initial_prompt, start, end)
+    kept = result_store.get_transcript(recipe)
+    if kept is not None:
+        return kept[0]
     audio = (str(audio_path) if (start <= 0.0 and end is None)
              else audio_slice(audio_path, start, end))
     for attempt in (1, 2):
@@ -288,15 +314,17 @@ def transcribe_slice(audio_path: Path, settings: WhisperSettings,
             raise WhisperError(
                 t("err_transcription_failed").format(detail=exc)) from exc
     shift = float(start)
-    if not shift:
-        return segments
-    return tuple(
-        replace(segment, start=segment.start + shift,
-                end=segment.end + shift,
-                words=tuple(replace(word, start=word.start + shift,
-                                    end=word.end + shift)
-                            for word in segment.words))
-        for segment in segments)
+    if shift:
+        segments = tuple(
+            replace(segment, start=segment.start + shift,
+                    end=segment.end + shift,
+                    words=tuple(replace(word, start=word.start + shift,
+                                        end=word.end + shift)
+                                for word in segment.words))
+            for segment in segments)
+    result_store.put_transcript(recipe, segments,
+                                {"file": Path(audio_path).name})
+    return segments
 
 
 def write_outputs(
@@ -582,6 +610,13 @@ def _load_model(settings: WhisperSettings) -> Any:
             return cached
         logger.info(t("log_whisper_model_load"),
                     settings.model, device, compute_type)
+        # v1.0.57: one model in memory - a computer of 8 GB could not load
+        # a float32 model beside an int8 one (1.5.23 on BarWin10, MiniPC3)
+        if _MODEL_CACHE:
+            _MODEL_CACHE.clear()
+            import gc
+
+            gc.collect()
         try:
             model = WhisperModel(settings.model, device=device,
                                  compute_type=compute_type,
@@ -619,7 +654,21 @@ def _resolve_device(settings: WhisperSettings) -> tuple[str, str]:
                                   ("int8", "float32")):
         # A card type (float16) on the processor fails to load.
         compute_type = card_compute if device == "cuda" else "int8"
+        # v1.0.57 (B773): the processor in float32 - int8 made what Whisper
+        # hears hang on the smallest difference in the voice (1.5.23: 50 to
+        # 74 words in the same 45 seconds); float32 gave three computers
+        # with three different voices exactly the same words and times.
+        if device == "cpu" and settings.compute_type == "auto" and \
+                cpu_float32():
+            compute_type = "float32"
     return device, compute_type
+
+
+def cpu_float32() -> bool:
+    """B773: Whisper on the processor in float32 (a model in the register,
+    off until measured). The model register switches it by replacing this
+    function."""
+    return True
 
 
 #: Whisper failed on the card in this session: the rest goes on the

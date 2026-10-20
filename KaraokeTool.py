@@ -205,6 +205,20 @@ def main() -> int:
     # v1.0.20: helpers may take a separation when they are sooner done.
     from modules import shared_work, work_queue
     shared_work.use_queue(work_queue.queue_for(context).root)
+    # v1.0.35: separations and transcriptions kept for everyone, next to
+    # the queue (the helpers reach it through the share).
+    from modules import result_store
+    _queue = work_queue.queue_for(context)
+    # v1.0.60 (B792): what cannot reach the store waits beside the queue,
+    # and the program moves it on (with what an older version left in
+    # the data folder)
+    result_store.configure(result_store.location(
+        work_queue.data_root(_queue)),
+        pending=_queue.root / result_store.PENDING)
+    _store = result_store.root()
+    _legacy = work_queue.data_root(_queue) / "store"
+    result_store.start_keeper(_queue,
+                              legacy=_legacy if _legacy != _store else None)
     shared_work.tidy_at_start()
     # And the helpers of v1.0.18 in the old work folder hear of it.
     work_queue.announce(work_queue.queue_for(context), __version__)

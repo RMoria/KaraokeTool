@@ -785,7 +785,10 @@ def test_1_5_14_measures_every_way_and_touches_no_project(
         return {str(p.relative_to(root)): hashlib.sha1(
             p.read_bytes()).hexdigest()
                 for p in sorted(root.rglob("*")) if p.is_file()
-                and p.relative_to(root).parts[:2] != ("helper", "kt_work")}
+                and p.relative_to(root).parts[:2] != ("helper", "kt_work")
+                # v1.0.40 (B712): the answers kept for analysis
+                and p.relative_to(root).parts[:3] != ("helper", "kt_data",
+                                                      "analysis")}
 
     before = fingerprint()
     monkeypatch.setattr(separation, "roformer_python", lambda: None)

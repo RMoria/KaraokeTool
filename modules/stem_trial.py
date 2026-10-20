@@ -222,6 +222,8 @@ def run(context, report, cancelled) -> str:
     if not songs:
         return t("front_to_back_nothing")
     queue = work_queue.queue_for(context).ensure()
+    version = work_queue.run_version(
+        queue, "1.5.19", __version__, test_panel.REMEASURE)
     snapshots = {song: block_trial.snapshot(context, song, queue)
                  for song in songs}
     shapes = {}
@@ -266,7 +268,7 @@ def run(context, report, cancelled) -> str:
     for variant in VARIANTS:
         states = states_for(variant)
         for song in songs:
-            key = f"stm|{__version__}|{variant.label}|{song}|" \
+            key = f"stm|{version}|{variant.label}|{song}|" \
                   f"{snapshots[song]}"
             jobs.append({"id": work_queue.job_id(key),
                          "kind": block_trial.JOB_KIND,
@@ -280,7 +282,7 @@ def run(context, report, cancelled) -> str:
                              plan=["stems:prep"] * len(prep)
                              + ["stm:plain"] * len(jobs),
                              forecast=work_queue.forecaster(queue,
-                                                            __version__))
+                                                            version))
     local = separation_trial.local_capabilities()
     if prep:
         ids = {job["id"] for job in prep}
@@ -293,7 +295,7 @@ def run(context, report, cancelled) -> str:
                           f"({answer.get('worker', '')})")
 
         handlers = {PREP_KIND: prep_round}
-        work_queue.run_jobs(queue, prep, __version__, handlers, on_prep,
+        work_queue.run_jobs(queue, prep, version, handlers, on_prep,
                             cancelled,
                             local_accept=work_queue.accept_for(local,
                                                                handlers),
@@ -323,11 +325,12 @@ def run(context, report, cancelled) -> str:
     handlers = {block_trial.JOB_KIND: block_trial.run_round}
     if not cancelled():
         work_queue.run_jobs(
-            queue, jobs, __version__, handlers, on_answer, cancelled,
+            queue, jobs, version, handlers, on_answer, cancelled,
             local_accept=work_queue.accept_for({"ffmpeg", "whisper"},
                                                handlers),
             local_lanes=measure_pool.worker_count(len(jobs)),
-            can=["ffmpeg", "whisper"])
+            can=["ffmpeg", "whisper"],
+        test="1.5.19")
     results = []
     for variant in VARIANTS:
         ordered = sorted(rows[variant.label],

@@ -346,6 +346,13 @@ def timing_for(context, hand: list[dict]) -> tuple | None:
         coupling = None
     if coupling is None or not coupling["timed"]:
         return None
+    return finish_for(context, coupling, hand)
+
+
+def finish_for(context, coupling: dict, hand: list[dict]) -> tuple:
+    """v1.0.48 (B742): what :func:`timing_for` does after the coupling -
+    on its own, so a round measures variants of these steps on one
+    coupling."""
     source = coupling["timed"]
     coupled = sum(1 for line in source
                   if line.quality in ("high", "syllable")
@@ -362,7 +369,17 @@ def timing_for(context, hand: list[dict]) -> tuple | None:
         source, first_start=float(onset) if onset is not None else None,
         song_duration=duration,
         active_windows=pipeline._vocal_windows(context))
-    return pipeline._snap_lines_to_onsets(context, fresh), coupled
+    fresh = pipeline._snap_lines_to_onsets(context, fresh)
+    # v1.0.48 (B740/B741): the lines Whisper did not hear, as in the app
+    fresh = pipeline._repair_unheard(context, fresh, coupling)
+    # v1.0.55: the later word and line models the app runs (B758, B759,
+    # B756) - without these the variants that switch them measured
+    # nothing (1.5.16 and 1.5.22 on v1.0.54: exactly 0 change). Off, they
+    # change nothing, so the program's own timing stays as it was.
+    fresh = pipeline._words_by_two_aligners(context, fresh)
+    fresh = pipeline._lines_to_beats(context, fresh)
+    fresh = pipeline._words_on_notes(context, fresh)
+    return fresh, coupled
 
 
 def measure(project_dir: Path) -> dict | None:

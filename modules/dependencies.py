@@ -295,6 +295,9 @@ def _artefacts() -> dict[str, Artefact]:
          "cache:original_vocals", "language_choice", "config:timing",
          "config:models"],
         "the line and syllable timing for the video")
+    # v1.0.60 (B791): which timing the program's own score kept
+    add("own_choice", META, ["timing"],
+        "the timing kept by the own score: as made or with all models on")
     add("output:timing", FILE, ["timing"],
         "output/settings/timing.json and timing_auto.json",
         lambda paths: [paths.timing_file, paths.timing_auto_file])

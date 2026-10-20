@@ -32,6 +32,8 @@ def _sources() -> str:
         p.read_text(encoding="utf-8")
         for p in list((ROOT / "modules").glob("*.py"))
         + list((ROOT / "tools").glob("*.py"))
+        # v1.0.46 (B735): the private parts, when they are there
+        + list((ROOT / "private").glob("*.py"))
         + [ROOT / "KaraokeTool.py"]
         if p.name != "translations.py")
 

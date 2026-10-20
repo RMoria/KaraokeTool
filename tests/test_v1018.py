@@ -65,13 +65,17 @@ def test_two_workers_reaching_at_once_never_share_a_job(tmp_path) -> None:
     assert len(taken) == 40 and len(set(taken)) == 40
 
 
-def test_a_worker_takes_only_jobs_of_its_own_version(tmp_path) -> None:
+def test_a_worker_takes_jobs_of_any_version(tmp_path) -> None:
+    """v1.0.32: a round brings its own code, so a worker takes the rounds
+    of an older version all the same. v1.0.59 (B778): not those of a
+    newer one - those wait until it has updated."""
     queue = _queue(tmp_path)
     queue.publish(_job("new", version="2.0"))
+    queue.publish(_job("old", version="0.9"))
+    job, newer = queue.claim("pc1-cpu", "1.0")
+    assert job is not None and job["version"] == "0.9" and newer
     job, newer = queue.claim("pc1-cpu", "1.0")
     assert job is None and newer
-    job, newer = queue.claim("pc1-cpu", "2.0")
-    assert job is not None and not newer
 
 
 def test_a_silent_worker_loses_its_job_on_the_programs_clock(
@@ -131,12 +135,14 @@ def test_an_older_version_job_is_replaced_not_waited_for(tmp_path) -> None:
     to 'update' every few seconds."""
     queue = _queue(tmp_path)
     queue.publish(_job("a", version="1.0.18", run="old"))
-    job, newer = queue.claim("w", "1.0.19")
-    assert job is None and not newer, "older is not newer"
     assert queue.publish(_job("a", version="1.0.19", run="new"))
     job, _ = queue.claim("w", "1.0.19")
     assert job is not None and job["version"] == "1.0.19"
+    # v1.0.32: and one that stays is taken by any version
     queue.publish(_job("b", version="1.0.18", run="old"))
+    job, newer = queue.claim("w", "1.0.19")
+    assert job is not None and job["version"] == "1.0.18" and not newer
+    queue.publish(_job("c", version="1.0.18", run="old"))
     assert queue.withdraw_other_versions("k", "1.0.19") == 1
 
 
@@ -252,11 +258,15 @@ def test_a_worker_waits_and_goes_on_when_work_comes(tmp_path) -> None:
     assert len(queue.answers()) == 1 and len(naps) >= 3
 
 
-def test_a_worker_with_an_old_version_stops_to_update(tmp_path) -> None:
+def test_a_job_of_a_newer_version_is_no_reason_to_update(tmp_path) -> None:
+    """v1.0.32: only a newer installer on the share makes a helper update.
+    v1.0.59 (B778): a round of a newer version is not taken; a worker
+    that knows no share takes it as the sign to update."""
     queue = _queue(tmp_path)
     queue.publish(_job("a", version="9.9"))
-    assert wq.work(queue, "pc1-cpu", "cpu", "1.0", {}, lambda: False) == \
-        "update"
+    assert wq.work(queue, "pc1-cpu", "cpu", "1.0", {}, lambda: False,
+                   once=True) == "update"
+    assert not queue.answers()
 
 
 # -- the helper -------------------------------------------------------------------

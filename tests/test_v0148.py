@@ -33,6 +33,12 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW_READERS = {
     "pipeline": {"load_segments", "detect_track"},
     "test_panel": {"_filter_rows > per_project"},
+    # v1.0.35: the store hands back a kept run itself - like the cache
+    # hit of detect_track, that IS the transcription.
+    "result_store": {"get_transcript"},
+    # v1.0.40 (B711): what Whisper heard in a 1.5.16 round, word for
+    # word, to tell whether a line that went wrong was heard at all.
+    "jamendo_trial": {"heard_words"},
 }
 
 

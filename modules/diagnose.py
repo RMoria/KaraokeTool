@@ -28,9 +28,11 @@ changes nothing; it only looks:
 * v1.0.23 (B645): which tasks the card can take and how hot each makes
   it (:func:`card_profile`): at rest, then Whisper large-v3, one Roformer
   model with its own and with smaller pieces, Demucs in shorter pieces
-  and the three karaoke models together, each on a minute of sound, the
-  card cooling below 70 °C between them - the numbers the rules for a
-  small card are to come from.
+  and the three karaoke models together, each on a minute of sound -
+  the numbers the rules for a small card are to come from. (v1.0.34: one
+  after the other; the card no longer has to cool below 70 °C between
+  them - Pav runs close to 100 °C as a matter of course, and the card
+  slows itself down.)
 
 The answer is a report in Markdown; the program keeps it in
 ``logs\\helpers\\<computer>`` next to the helper's own logs and shows it.
@@ -210,10 +212,6 @@ def _test_sound(path: Path, seconds: int = LOAD_SECONDS) -> None:
                     .astype(np.float32), rate, subtype="FLOAT")
 
 
-#: v1.0.23 (B645): after a task the card cools to this before the next.
-COOL_TO_C = 70.0
-#: ...but no longer than this.
-COOL_MAX_S = 600.0
 #: How long the card is read before the first task, at rest.
 REST_S = 30.0
 #: A smaller piece at a time for a Roformer model (the library's
@@ -305,18 +303,6 @@ def _under_load(card: _Card, command: list[str], stop,
             "total": total, "reasons": reasons}
 
 
-def _cool(card: _Card, stop) -> tuple[float, float | None]:
-    """Wait until the card is below :data:`COOL_TO_C` (at most
-    :data:`COOL_MAX_S`): how long that took, and where it ended."""
-    began = time.monotonic()
-    value = card.degrees()
-    while value is not None and value >= COOL_TO_C and not stop() and \
-            time.monotonic() - began < COOL_MAX_S:
-        time.sleep(10.0)
-        value = card.degrees()
-    return time.monotonic() - began, value
-
-
 def card_tasks(python, folder: Path, sound: Path, work: Path) -> list:
     """The tasks of the card profile: ``(name, command)``, the lightest
     first, the three models together last - that one shows where the
@@ -375,9 +361,8 @@ def card_profile(python, folder: Path, stop) -> list[str]:
     large-v3, one Roformer model with its own pieces and with smaller
     ones, Demucs in shorter pieces, and the three karaoke models together
     - with the card read every few seconds: temperature, clocks, power,
-    memory, load and what holds it back. After each task the card cools
-    below 70 °C before the next, and how long that takes is noted too:
-    so the rules for a small card (which tasks, and where they must slow
+    memory, load and what holds it back; the tasks one after the other
+    (v1.0.34): so the rules for a small card (which tasks, and where they must slow
     down) come from numbers of this card."""
     card = _Card()
     lines = []
@@ -392,7 +377,7 @@ def card_profile(python, folder: Path, stop) -> list[str]:
         degrees=f"{min(rest):.0f}-{max(rest):.0f}" if rest else "-"))
     lines.append("")
     table = [t("check_profile_cols"),
-             "| --- | --- | ---: | ---: | ---: | --- | ---: |"]
+             "| --- | --- | ---: | ---: | ---: | --- |"]
     details = []
     with tempfile.TemporaryDirectory(prefix="kt_profile_",
                                      ignore_cleanup_errors=True) as folder_:
@@ -403,21 +388,16 @@ def card_profile(python, folder: Path, stop) -> list[str]:
             if stop():
                 break
             found = _under_load(card, command, stop)
-            cooled, end = _cool(card, stop)
             outcome = task_outcome(found)
             memory = ("-" if found["memory"] is None else
                       f"{found['memory']:.0f}/{found['total'] or 0:.0f}")
             hottest = "-" if found["hottest"] is None else \
                 f"{found['hottest']:.0f}"
-            warm = "" if end is None or end < COOL_TO_C else \
-                " (" + t("check_profile_still_warm").format(
-                    degrees=end) + ")"
             label = t(f"check_task_{name}")
             table.append(
                 f"| {label} | {outcome[:80]} | {found['took']:.0f} | "
                 f"{memory} | {hottest} | "
-                f"{', '.join(found['reasons']) or '-'} | "
-                f"{cooled:.0f}{warm} |")
+                f"{', '.join(found['reasons']) or '-'} |")
             details += [f"**{label}**", ""]
             details += _block("\n".join("  ".join(row)
                                          for row in found["rows"]) or "-",
@@ -432,7 +412,14 @@ def run_round(job: dict, queue, stop) -> dict:
     """The check itself, on the helper."""
     from . import __version__, separation, work_queue
 
-    home = Path(__file__).resolve().parents[2]      # ...Helper\app\modules
+    here = Path(__file__).resolve()
+    # v1.0.32: a round runs from a copy of the code, in <helper>\code\<id>
+    home = here.parents[3] if os.environ.get("KT_ROUND_CODE") \
+        else here.parents[2]                        # ...Helper\app\modules
+    # v1.0.34: the program's own installation, checked in the program.
+    local = bool((job.get("payload") or {}).get("local"))
+    if local:
+        home = here.parents[1]
     lines = [f"## {t('check_title').format(host=work_queue.host_name())}", "",
              f"- {t('check_when')}: {time.strftime('%Y-%m-%d %H:%M:%S')}",
              f"- {t('check_program')}: {__version__}, Python "
@@ -462,6 +449,20 @@ def run_round(job: dict, queue, stop) -> dict:
                 card_busy = True
     except OSError:
         pass
+    # v1.0.33: what the helper did about its own health.
+    from . import helper_health
+
+    health = helper_health.state(home)
+    lines += ["", f"### {t('check_health')}", ""]
+    if health.get("broken"):
+        lines.append(f"- {t('check_health_broken')}: "
+                     f"{health['broken'].get('part')} - "
+                     f"{health['broken'].get('fault')}")
+    for entry in (health.get("history") or [])[-10:]:
+        lines.append(f"- {entry.get('at')}: {entry.get('what')} "
+                     f"{entry.get('part')} - {entry.get('fault')}")
+    if not health.get("history"):
+        lines.append(f"- {t('check_health_none')}")
     lines += ["", "### nvidia-smi", ""]
     code, text, _took = _run(["nvidia-smi"], timeout=60)
     lines += _block(text if code >= 0 else t("check_no_driver"))
@@ -517,6 +518,14 @@ def run_round(job: dict, queue, stop) -> dict:
             lines += card_profile(python, folder, stop)
     lines += ["", f"### {t('check_logs')}", ""]
     logs = home / "logs"
+    if local:
+        newest = sorted(logs.glob("*.log"))[-1:] if logs.is_dir() else []
+        if newest:
+            lines += [f"**{t('check_program_log')}** ({newest[0].name})",
+                      ""]
+            lines += _block(_tail(newest[0]), limit=12000)
+            lines.append("")
+        return {"report": "\n".join(lines)}
     for lane in ("helper_gpu", "helper_cpu", "helper_mixed", "helper"):
         folder = logs / lane
         newest = sorted(folder.glob("*.log"))[-1:] if folder.is_dir() else []
@@ -533,20 +542,43 @@ def run(context, report, cancelled) -> str:
     from .test_panel import Steps
 
     queue = work_queue.queue_for(context).ensure()
-    # Helpers that are there now, on this version (an older one would
-    # never take the check).
+    # Helpers that are there now. v1.0.32: of any version - the check
+    # brings its own code.
     hosts = sorted({str(status.get("host", "")) for status in
                     queue.active_workers()
                     if status.get("host")
                     and status.get("state") in ("waiting", "working",
                                                 "cooling")
-                    and status.get("version") == __version__
                     and not str(status.get("worker", "")).endswith(
                         work_queue.OWN_LANE)})
-    if not hosts:
-        return t("check_no_helpers")
     jobs = [check_job(host, __version__) for host in hosts]
-    steps = Steps(report, "1.5.18", len(jobs))
+    # v1.0.34: and this computer itself, the program's own installation -
+    # in the program, beside the helpers' checks.
+    me = work_queue.host_name()
+    steps = Steps(report, "1.5.18", len(jobs) + 1)
+    import threading
+
+    own: dict = {}
+
+    def check_here() -> None:
+        job = dict(check_job(me, __version__), payload={"local": True})
+        try:
+            own["text"] = run_round(job, queue, cancelled).get("report", "")
+        except Exception as exc:  # noqa: BLE001 - a check, not a fall
+            own["text"] = f"## {t('check_title').format(host=me)}\n\n" \
+                f"{type(exc).__name__}: {exc}"
+        target = context.paths.logs_dir / "helpers" / me
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            (target / f"check_{time.strftime('%Y%m%d_%H%M%S')}.md"
+             ).write_text(own["text"], encoding="utf-8")
+        except OSError:
+            pass
+        steps.tick()
+        steps.name(f"1.5.18  {me}")
+
+    here_thread = threading.Thread(target=check_here, daemon=True)
+    here_thread.start()
     reports: dict[str, str] = {}
     folder_of = {job["id"]: job["for"] for job in jobs}
 
@@ -568,12 +600,15 @@ def run(context, report, cancelled) -> str:
         steps.name(f"1.5.18  {host}")
 
     began = time.monotonic()
-    work_queue.run_jobs(queue, jobs, __version__, {JOB_KIND: run_round},
-                        on_answer,
-                        lambda: cancelled() or
-                        time.monotonic() - began > WAIT_S,
-                        local_accept=lambda job: False)
-    lines = [t("check_intro").format(count=len(hosts)), ""]
+    if jobs:
+        work_queue.run_jobs(queue, jobs, __version__, {JOB_KIND: run_round},
+                            on_answer,
+                            lambda: cancelled() or
+                            time.monotonic() - began > WAIT_S,
+                            local_accept=lambda job: False)
+    here_thread.join()
+    lines = [t("check_intro").format(count=len(hosts)), "",
+             own.get("text", ""), ""]
     for host in hosts:
         lines += [reports.get(host, t("check_no_answer").format(host=host)),
                   ""]

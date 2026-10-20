@@ -1,0 +1,738 @@
+"""Reference lyrics for the video trial, fetched from lyrics sites (v1.0.30).
+
+The karaoke videos of the trial are of songs the owner also has as
+projects, and what a video shows is measured against the real text of the
+song. That text is looked up on three sites - songteksten.net, genius.com
+and azlyrics.com - and the sites are compared with one another: a page
+that turns out to be another song, or a text another site does not
+recognise, is left out, and the text the rest agrees on is the reference.
+
+Everything fetched stays on the owner's computer, in ``cache/
+reference_lyrics`` - a folder the GitHub export never takes. The texts are
+the property of the songwriters; they are only there to measure with, and
+keeping them local is the owner's responsibility (his own words).
+
+Nothing of the sites is known by heart: a page is read with what its
+markup gives (Genius marks its lyrics, AZLyrics puts them behind a
+comment) and, when that gives nothing, with the one thing every lyrics page
+has - a long run of short lines. The fetching itself is handed over
+(``fetch``), so the tests run on pages they make themselves.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Callable
+
+from .translations import t
+
+logger = logging.getLogger(__name__)
+
+SOURCES = ("songteksten", "genius", "azlyrics")
+_ROOT = Path(__file__).resolve().parents[1]
+CACHE_DIR = _ROOT / "cache" / "reference_lyrics"
+USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+TIMEOUT_S = 20.0
+#: Seconds between two requests to the same site: polite, and fewer refusals.
+PAUSE_S = 1.5
+#: A text that resembles the others this much (0-100) belongs to the same song.
+SAME_SONG = 60.0
+#: The shortest text that can be a song.
+MIN_LINES = 6
+#: Lines longer than this are not sung lines (menus, sentences of the site).
+MAX_LINE = 110
+
+Fetch = Callable[[str], str]
+
+
+class FetchError(Exception):
+    """A page could not be fetched."""
+
+
+@dataclass
+class Reference:
+    """The text of a song as the sites agree on it."""
+
+    artist: str
+    title: str
+    lines: list[str]
+    sources: list[str] = field(default_factory=list)
+    dropped: list[str] = field(default_factory=list)
+    #: How well the sources that were kept agree (0-100); 100 for one.
+    agreement: float = 100.0
+    #: v1.0.42 (B716): the text of every site that was kept, by site.
+    versions: dict = field(default_factory=dict)
+    #: The sites that were asked (also those that gave nothing).
+    asked: list = field(default_factory=list)
+    #: What chose the text when the versions differ ("" = the sites
+    #: among themselves, else "ocr" or "whisper"), and the score of each.
+    chosen_by: str = ""
+    scores: dict = field(default_factory=dict)
+    #: The site the sites among themselves agreed on, before the evidence.
+    sites_choice: str = ""
+
+    @property
+    def text(self) -> str:
+        return "\n".join(self.lines)
+
+    def words(self) -> list[str]:
+        return normal_words(self.text)
+
+    def as_dict(self) -> dict:
+        return {"artist": self.artist, "title": self.title,
+                "sources": self.sources, "dropped": self.dropped,
+                "agreement": round(self.agreement, 1), "lines": self.lines,
+                "asked": self.asked, "chosen_by": self.chosen_by,
+                "scores": self.scores, "sites_choice": self.sites_choice}
+
+
+# ---------------------------------------------------------------------------
+# Names
+# ---------------------------------------------------------------------------
+
+def vocabulary(key: str) -> str:
+    """The words of ``key`` in every language of the translation table,
+    as one regex alternative (longest first): the names of songs and
+    videos come in any language, so all of them count. The words live in
+    the table, not in the code."""
+    from .translations import TRANSLATIONS
+
+    words = {word.strip().lower() for table in TRANSLATIONS.values()
+             for word in str(table.get(key, "")).split("|") if word.strip()}
+    return "|".join(re.escape(word).replace(r"\ ", r"\s+")
+                    for word in sorted(words, key=lambda w: (-len(w), w)))
+
+
+_NOISE = re.compile(
+    r"\s*[\(\[][^\)\]]*(" + vocabulary("words_title_noise")
+    + r")[^\)\]]*[\)\]]", re.I)
+_TRAIL = re.compile(r"\s+(" + vocabulary("words_title_trail") + r")\s*$",
+                    re.I)
+
+
+def clean_title(raw: str) -> tuple[str, str]:
+    """(artist, title) of what a file or a tag calls a song: the brackets
+    that say "(Official Video)" and the like go; "Artist - Title" is split;
+    without a dash the artist is empty."""
+    text = str(raw or "").strip().strip('"')
+    for _ in range(3):
+        before = text
+        text = _NOISE.sub("", text)
+        text = _TRAIL.sub("", text)
+        if text == before:
+            break
+    # v1.0.51: a tag cut off inside its bracket ("[Official Video"), and
+    # a part that is only such words ("Title - Artist - Official Audio")
+    noise = re.compile(r"(" + vocabulary("words_title_noise") + r")", re.I)
+    open_end = re.search(r"\s*[\(\[][^\)\]]*$", text)
+    if open_end and noise.search(open_end.group(0)):
+        text = text[:open_end.start()]
+    parts = [p.strip() for p in re.split(r"\s+[-–—]\s+", text) if p.strip()
+             and not (noise.search(p) and len(noise.sub("", p).split()) <= 1)]
+    if len(parts) >= 2:
+        return parts[0], " - ".join(parts[1:])
+    return "", text.strip()
+
+
+def slug(text: str, keep: str = "-") -> str:
+    """``Band One & Friends`` -> ``band-one-friends``."""
+    plain = unicodedata.normalize("NFKD", str(text)).encode(
+        "ascii", "ignore").decode()
+    plain = re.sub(r"[^a-zA-Z0-9]+", keep, plain.lower())
+    return plain.strip(keep)
+
+
+def normal_words(text: str) -> list[str]:
+    """The words of a text for comparing: lower case, no accents, no
+    punctuation."""
+    plain = unicodedata.normalize("NFKD", str(text).lower())
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    return re.findall(r"[a-z0-9']+", plain.replace("’", "'"))
+
+
+def _title_words(text: str) -> set[str]:
+    return {w for w in normal_words(text) if len(w) > 1}
+
+
+# ---------------------------------------------------------------------------
+# Reading a page
+# ---------------------------------------------------------------------------
+
+_SKIP_TAGS = {"script", "style", "noscript", "nav", "footer", "header",
+              "aside", "form", "select", "button", "svg", "iframe"}
+_SKIP_NAMES = re.compile(
+    r"menu|nav|footer|sidebar|related|share|cookie|comment|advert|promo|"
+    r"social|breadcrumb|header|toolbar|popup|modal", re.I)
+_BREAKS = {"br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "section",
+           "article", "blockquote", "ul", "ol", "table"}
+
+
+_VOID = {"br", "img", "hr", "input", "meta", "link", "wbr", "source"}
+
+
+class _Text(HTMLParser):
+    """The text of a page, one line per line break of the markup. Parts
+    that are no content (menus, scripts) are skipped; ``only`` limits the
+    text to what sits inside an element that has that attribute."""
+
+    def __init__(self, only: tuple[str, str] | None = None) -> None:
+        super().__init__(convert_charrefs=True)
+        self.only = only
+        self.lines: list[str] = [""]
+        #: open elements: (tag, skips, holds) - closed by name, so markup
+        #: that leaves a tag open does not swallow the rest of the page
+        self._stack: list[tuple[str, bool, bool]] = []
+        self._skips = 0
+        self._holds = 0
+
+    def _newline(self) -> None:
+        if self.lines[-1] != "":
+            self.lines.append("")
+
+    def handle_starttag(self, tag, attrs):
+        data = dict(attrs)
+        if tag in _BREAKS:
+            self._newline()
+        if tag in _VOID:
+            return
+        label = f"{data.get('class') or ''} {data.get('id') or ''}"
+        skips = (tag in _SKIP_TAGS or bool(_SKIP_NAMES.search(label))
+                 or data.get("data-exclude-from-selection") == "true")
+        holds = bool(self.only and data.get(self.only[0]) == self.only[1])
+        self._stack.append((tag, skips, holds))
+        self._skips += skips
+        self._holds += holds
+
+    def handle_startendtag(self, tag, attrs):
+        if tag in _BREAKS:
+            self._newline()
+
+    def handle_endtag(self, tag):
+        if tag in _BREAKS:
+            self._newline()
+        for index in range(len(self._stack) - 1, -1, -1):
+            if self._stack[index][0] == tag:
+                for _, skips, holds in self._stack[index:]:
+                    self._skips -= skips
+                    self._holds -= holds
+                del self._stack[index:]
+                break
+
+    def handle_data(self, data):
+        if self._skips or (self.only and not self._holds):
+            return
+        self.lines[-1] += data.replace("\xa0", " ")
+
+    def result(self) -> list[str]:
+        return [re.sub(r"[ \t]+", " ", line).strip() for line in self.lines]
+
+
+def _tidy(lines: list[str]) -> list[str]:
+    """Section marks ("[Chorus]"), runs of blank lines and the edges go."""
+    out: list[str] = []
+    for line in lines:
+        if re.fullmatch(r"\[[^\]]*\]", line):
+            continue
+        if not line and (not out or not out[-1]):
+            continue
+        out.append(line)
+    while out and not out[-1]:
+        out.pop()
+    return out
+
+
+_DOMAIN = re.compile(r"\b[\w-]+\.(?:net|com|nl|org|de|fr|es|be|co\.uk|"
+                     r"io|info)\b", re.I)
+
+
+def clean_text(lines: list[str], artist: str = "",
+               title: str = "") -> list[str]:
+    """v1.0.44 (B727): what a site puts around a song's text goes - a line
+    that names a web site ("Songteksten.net - Songtekst: ...", its
+    permission notice), "... Lyrics | Genius Lyrics", a line that is just
+    the artist and the title, section marks, and the phrases sites add
+    (``words_lyrics_site_noise`` in every language)."""
+    noise = vocabulary("words_lyrics_site_noise")
+    noise_re = re.compile(rf"(?<!\w)(?:{noise})(?!\w)", re.I) \
+        if noise else None
+    names = {"".join(normal_words(f"{artist} {title}")),
+             "".join(normal_words(f"{title} {artist}")),
+             "".join(normal_words(title))} - {""}
+    out: list[str] = []
+    for line in lines:
+        text = str(line).strip()
+        if text and (_DOMAIN.search(text) or re.search(r"\|\s*genius",
+                                                        text, re.I)
+                     or re.fullmatch(r"\[[^\]]*\]", text)
+                     or (noise_re is not None and noise_re.search(text)
+                         and len(normal_words(text)) <= 8)
+                     or "".join(normal_words(text)) in names):
+            continue
+        if not text and (not out or not out[-1]):
+            continue
+        out.append(text)
+    while out and not out[-1]:
+        out.pop()
+    return out
+
+
+def densest_run(lines: list[str]) -> list[str]:
+    """The longest stretch of short lines in a page: what lyrics are on a
+    page. A line that is too long to be sung ends a stretch; a blank line
+    does not."""
+    best: list[str] = []
+    best_score = 0
+    run: list[str] = []
+    for line in lines + ["x" * (MAX_LINE + 1)]:
+        if len(line) > MAX_LINE:
+            score = sum(1 for item in run if item)
+            if score > best_score:
+                best, best_score = run, score
+            run = []
+        else:
+            run.append(line)
+    return _tidy(best)
+
+
+def parse_generic(html: str) -> list[str]:
+    parser = _Text()
+    parser.feed(html)
+    return densest_run(parser.result())
+
+
+def parse_lrclib(raw: str) -> list[str]:
+    """LRCLIB answers with data, not a page: its plain text (B715)."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return []
+    if not isinstance(data, dict) or data.get("instrumental"):
+        return []
+    text = str(data.get("plainLyrics") or "")
+    if not text and data.get("syncedLyrics"):
+        text = re.sub(r"\[[0-9:.]+\]\s*", "", str(data["syncedLyrics"]))
+    return [line.strip() for line in text.splitlines()]
+
+
+def parse_lyrics(source: str, html: str) -> list[str]:
+    """The lines of the lyrics on a page of ``source``; what the markup of
+    the site gives, and failing that the densest run of short lines."""
+    if source == "lrclib":
+        lines = parse_lrclib(html)
+        return lines if sum(1 for line in lines if line) >= MIN_LINES else []
+    # v1.0.46 (B735): the readers of particular sites are private parts
+    from . import plugins
+
+    specific = plugins.registry().parsers.get(source)
+    lines = specific(html) if specific else []
+    if sum(1 for line in lines if line) < MIN_LINES:
+        lines = parse_generic(html)
+    return lines if sum(1 for line in lines if line) >= MIN_LINES else []
+
+
+# ---------------------------------------------------------------------------
+# Finding the page of a song
+# ---------------------------------------------------------------------------
+
+def _match_score(url_or_text: str, artist: str, title: str) -> float:
+    """How well a link or a hit belongs to the song: the share of the words
+    of the title (and of the artist, half as much) that it holds."""
+    words = set(normal_words(url_or_text.replace("-", " ").replace("/", " ")))
+    wanted = _title_words(title)
+    if not wanted:
+        return 0.0
+    score = len(wanted & words) / len(wanted)
+    people = _title_words(artist)
+    if people:
+        score += 0.5 * len(people & words) / len(people)
+    return score
+
+
+def _best(candidates: list[tuple[str, str]], artist: str,
+          title: str) -> str | None:
+    """The url among (url, text) pairs that suits the song best, if one does
+    well enough."""
+    scored = sorted(((_match_score(f"{text} {url}", artist, title), url)
+                     for url, text in candidates), reverse=True)
+    if scored and scored[0][0] >= 0.99:
+        return scored[0][1]
+    return None
+
+
+#: v1.0.51: LRCLIB's versions of a song differ in length (a remix, the long
+#: version, the video's); the one within this many seconds of the
+#: original is the one whose times belong to it.
+DURATION_S = 3.0
+
+
+def lrclib_hits(artist: str, title: str, fetch: Fetch) -> list[dict]:
+    """Every LRCLIB hit for the song: asked by artist and title, and as
+    free text (v1.0.51: an empty artist or a spelling LRCLIB does not
+    match still finds it)."""
+    queries = []
+    if artist:
+        queries.append({"track_name": title, "artist_name": artist})
+    queries.append({"q": f"{artist} {title}".strip()})
+    found: dict = {}
+    for query in queries:
+        try:
+            hits = json.loads(fetch("https://lrclib.net/api/search?"
+                                    + urllib.parse.urlencode(query)))
+        except Exception:  # noqa: BLE001 - the other question may answer
+            continue
+        for hit in hits if isinstance(hits, list) else ():
+            if isinstance(hit, dict) and "id" in hit and \
+                    not hit.get("instrumental"):
+                found.setdefault(hit["id"], hit)
+    return list(found.values())
+
+
+def lrclib_page(artist: str, title: str, fetch: Fetch,
+                duration: float | None = None) -> str | None:
+    """LRCLIB: an open lyrics database with a search for programs, often
+    with a time per line (B715). The address of the best hit's data:
+    v1.0.51, with ``duration`` (the original's length) the timed version
+    of that length first."""
+    hits = lrclib_hits(artist, title, fetch)
+
+    def pairs(chosen):
+        return [(f"https://lrclib.net/api/get/{hit['id']}",
+                 f"{hit.get('artistName', '')} {hit.get('trackName', '')}")
+                for hit in chosen]
+
+    if duration:
+        named = {url for url, _text in pairs(hits)
+                 if _best([(url, _text)], artist, title)}
+        fitting = [hit for hit in hits if hit.get("syncedLyrics") and
+                   f"https://lrclib.net/api/get/{hit['id']}" in named and
+                   abs(float(hit.get("duration") or 0) - duration)
+                   <= DURATION_S]
+        if fitting:
+            best = min(fitting, key=lambda h: (
+                not h.get("hasWordSync"),
+                abs(float(h.get("duration") or 0) - duration)))
+            return f"https://lrclib.net/api/get/{best['id']}"
+    # v1.0.47 (B738): a hit with times first (word times before line times)
+    for wanted in (lambda h: h.get("hasWordSync"),
+                   lambda h: h.get("syncedLyrics"), lambda h: True):
+        found = _best(pairs([h for h in hits if wanted(h)]), artist, title)
+        if found is not None:
+            return found
+    return None
+
+
+def search_page(search: str, link: str):
+    """A finder for a site known by its search address and the mark of a
+    song page (the owner's own sites, B715)."""
+
+    def finder(artist: str, title: str, fetch: Fetch) -> str | None:
+        quote = urllib.parse.quote_plus
+        address = (search.replace("{artist}", quote(artist))
+                   .replace("{title}", quote(title))
+                   .replace("{query}", quote(f"{artist} {title}".strip())))
+        html = fetch(address)
+        candidates = []
+        for href, text in re.findall(
+                r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', html,
+                flags=re.S | re.I):
+            url = urllib.parse.urljoin(address, href)
+            wanted = link[3:] if link.startswith("re:") else None
+            if wanted is not None:
+                if not re.search(wanted, url):
+                    continue
+            elif link and link not in url:
+                continue
+            candidates.append((url, re.sub(r"<[^>]+>", " ", text)))
+        return _best(candidates, artist, title)
+
+    return finder
+
+
+#: The finders of the program itself; the private parts add theirs
+#: (v1.0.46, B735: :mod:`modules.plugins`).
+FINDERS = {"lrclib": lrclib_page}
+
+
+def finder_for(name: str):
+    """The finder of a site: its own code, or its search address (B715)."""
+    if name in FINDERS:
+        return FINDERS[name]
+    from . import lyrics_sites, plugins
+
+    if name in plugins.registry().finders:
+        return plugins.registry().finders[name]
+
+    site = lyrics_sites.site_named(name)
+    if site is None or not site.search:
+        return None
+    return search_page(site.search, site.link)
+
+
+# ---------------------------------------------------------------------------
+# Several sites, one text
+# ---------------------------------------------------------------------------
+
+def _similarity(a: list[str], b: list[str]) -> float:
+    from rapidfuzz import fuzz
+
+    return float(fuzz.token_sort_ratio(" ".join(normal_words(" ".join(a))),
+                                       " ".join(normal_words(" ".join(b)))))
+
+
+def consensus(texts: dict[str, list[str]], artist: str = "",
+              title: str = "") -> Reference | None:
+    """One text out of what the sites gave. The text that resembles the
+    others most is the reference; a text that is not near it (another song
+    under the same name) is left out. With one site that text is the
+    reference."""
+    texts = {k: v for k, v in texts.items()
+             if sum(1 for line in v if line) >= MIN_LINES}
+    if not texts:
+        return None
+    if len(texts) == 1:
+        name, lines = next(iter(texts.items()))
+        return Reference(artist, title, lines, [name], [], 100.0)
+    names = list(texts)
+    totals = {n: sum(_similarity(texts[n], texts[m]) for m in names if m != n)
+              / (len(names) - 1) for n in names}
+    centre = max(names, key=lambda n: (totals[n], len(texts[n])))
+    kept = [n for n in names
+            if n == centre or _similarity(texts[n], texts[centre]) >= SAME_SONG]
+    dropped = [n for n in names if n not in kept]
+    agreement = (sum(_similarity(texts[n], texts[centre])
+                     for n in kept if n != centre) / (len(kept) - 1)
+                 if len(kept) > 1 else 100.0)
+    return Reference(artist, title, texts[centre], kept, dropped, agreement)
+
+
+# ---------------------------------------------------------------------------
+# Fetching and keeping
+# ---------------------------------------------------------------------------
+
+def http_fetch(url: str) -> str:
+    """One page, as a browser would ask for it."""
+    request = urllib.request.Request(url, headers={
+        "User-Agent": USER_AGENT, "Accept-Language": "nl,en;q=0.8",
+        "Accept": "text/html,application/json;q=0.9,*/*;q=0.5"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as answer:
+            data = answer.read()
+            charset = answer.headers.get_content_charset() or "utf-8"
+    except Exception as exc:                       # noqa: BLE001
+        raise FetchError(t("err_fetch_failed").format(
+            url=url, error=exc)) from exc
+    return data.decode(charset, errors="replace")
+
+
+def _folder(artist: str, title: str, cache: Path) -> Path:
+    return cache / (slug(f"{artist} {title}") or "song")
+
+
+#: The sites every reference fetched before v1.0.42 was asked.
+_ASKED_BEFORE = ("songteksten", "genius", "azlyrics")
+#: A song no site had is asked again after this many days.
+NOTHING_DAYS = 7.0
+
+
+def load_cached(artist: str, title: str,
+                cache: Path | None = None) -> Reference | None:
+    folder = _folder(artist, title, cache or CACHE_DIR)
+    try:
+        data = json.loads((folder / "reference.json").read_text(
+            encoding="utf-8"))
+        reference = Reference(data["artist"], data["title"],
+                              list(data["lines"]),
+                              list(data.get("sources", [])),
+                              list(data.get("dropped", [])),
+                              float(data.get("agreement", 100.0)))
+    except (OSError, ValueError, KeyError):
+        return None
+    reference.asked = list(data.get("asked") or _ASKED_BEFORE)
+    reference.versions = _site_texts(folder, reference.sources,
+                                     reference.artist, reference.title)
+    # B727: what was kept before the cleaning is cleaned when read
+    reference.lines = clean_text(reference.lines, reference.artist,
+                                 reference.title)
+    return reference
+
+
+def _site_texts(folder: Path, names, artist: str = "",
+                title: str = "") -> dict[str, list[str]]:
+    out = {}
+    for name in names:
+        try:
+            out[name] = clean_text((folder / f"{name}.txt").read_text(
+                encoding="utf-8").splitlines(), artist, title)
+        except OSError:
+            continue
+    return out
+
+
+def _nothing_asked(folder: Path) -> list[str] | None:
+    """The sites asked lately for a song none of them had."""
+    try:
+        data = json.loads((folder / "nothing.json").read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if time.time() - float(data.get("at", 0)) > NOTHING_DAYS * 86400:
+        return None
+    return list(data.get("asked") or [])
+
+
+def fetch_reference(artist: str, title: str, *, fetch: Fetch | None = None,
+                    cache: Path | None = None, refresh: bool = False,
+                    pause: Callable[[float], None] = time.sleep,
+                    say: Callable[[str], None] | None = None,
+                    sources: tuple[str, ...] = SOURCES) -> Reference | None:
+    """The reference lyrics of a song, from the cache or from the sites.
+
+    A site that does not answer, has no page for the song or gives a page
+    that holds no lyrics is skipped; the answer is None when no site gave
+    anything. What was fetched is kept in the cache folder, per site, next
+    to the combined text.
+
+    v1.0.42: a song whose artist and title were the other way round is
+    the same song (B717); a site that was not asked yet (a new one in the
+    list, B715) is asked and the comparison made again; a song no site had
+    is not asked again for a week."""
+    cache = cache or CACHE_DIR
+    say = say or (lambda message: None)
+    folder = _folder(artist, title, cache)
+    swapped = _folder(title, artist, cache)
+    if not (folder / "reference.json").exists() and \
+            (swapped / "reference.json").exists():
+        folder, artist, title = swapped, title, artist
+    found: dict[str, list[str]] = {}
+    asked: list[str] = []
+    if not refresh:
+        cached = load_cached(artist, title, cache)
+        if cached is not None:
+            if set(sources) <= set(cached.asked):
+                return cached
+            asked = list(cached.asked)
+            found = _site_texts(folder, cached.sources + cached.dropped,
+                                artist, title)
+        else:
+            lately = _nothing_asked(folder)
+            if lately is not None and set(sources) <= set(lately):
+                return None
+    fetch = fetch or http_fetch
+    extra: dict[str, str] = {}
+    for name in sources:
+        if name in asked:
+            continue
+        finder = finder_for(name)
+        if finder is None:
+            # v1.0.46: a site of the private parts while they are away -
+            # not asked, so it is asked when they are back
+            continue
+        asked.append(name)
+        try:
+            page = finder(artist, title, fetch)
+            if page is None:
+                say(t("log_lyrics_no_page").format(site=name))
+                continue
+            pause(PAUSE_S)
+            raw = fetch(page)
+            lines = clean_text(parse_lyrics(name, raw), artist, title)
+            if sum(1 for line in lines if line) < MIN_LINES:
+                lines = []
+        except (FetchError, OSError, ValueError) as exc:
+            say(t("log_lyrics_site_failed").format(site=name, error=exc))
+            continue
+        pause(PAUSE_S)
+        if lines:
+            found[name] = lines
+            if name == "lrclib":
+                extra[name] = raw
+            say(t("log_lyrics_found").format(
+                site=name, lines=sum(1 for line in lines if line)))
+        else:
+            say(t("log_lyrics_empty").format(site=name))
+    reference = consensus(found, artist, title)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if reference is None:
+            (folder / "nothing.json").write_text(json.dumps(
+                {"asked": asked, "at": time.time()}), encoding="utf-8")
+            return None
+        reference.asked = asked
+        reference.versions = {name: found[name] for name in reference.sources}
+        for name, lines in found.items():
+            (folder / f"{name}.txt").write_text("\n".join(lines),
+                                                encoding="utf-8")
+        for name, raw in extra.items():
+            # LRCLIB's lines with their times, for what comes later
+            (folder / f"{name}.json").write_text(raw, encoding="utf-8")
+        (folder / "reference.json").write_text(
+            json.dumps(reference.as_dict(), ensure_ascii=False, indent=1),
+            encoding="utf-8")
+        (folder / "nothing.json").unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning(t("log_lyrics_cache_failed"), exc)
+    return reference
+
+
+# ---------------------------------------------------------------------------
+# Choosing between versions by what was seen or heard (B716)
+# ---------------------------------------------------------------------------
+
+#: What a line of a version that is nowhere in the evidence costs.
+EXTRA_PRICE = 0.25
+#: The evidence takes another version than the sites chose only when it
+#: fits this much better.
+CHOICE_MARGIN = 0.03
+
+
+def evidence_score(version: list[str], evidence: list[str]) -> float:
+    """How well a version of the text fits the words that were read in the
+    video or heard by Whisper: the share of those words it holds in their
+    order, less a price for its words that were nowhere seen or heard.
+    Whole texts are compared, so a few misread words do not decide; a verse
+    that is missing does."""
+    import difflib
+
+    words = normal_words(" ".join(version))
+    if not words or not evidence:
+        return 0.0
+    matcher = difflib.SequenceMatcher(None, words, evidence, autojunk=False)
+    same = sum(block.size for block in matcher.get_matching_blocks())
+    return same / len(evidence) - EXTRA_PRICE * (len(words) - same) / \
+        len(words)
+
+
+def choose_version(reference: Reference | None, evidence: list[str],
+                   by: str) -> Reference | None:
+    """The version of the text that fits what was seen or heard best,
+    when the sites gave versions of the song that differ; the reference
+    as it was when there is one version or no evidence. ``by`` says what
+    the evidence is ("ocr", "whisper")."""
+    if reference is None:
+        return None
+    versions = {name: lines for name, lines in reference.versions.items()
+                if sum(1 for line in lines if line) >= MIN_LINES}
+    evidence = [w for w in evidence if w]
+    if len(versions) < 2 or len(evidence) < 10:
+        return reference
+    scores = {name: round(evidence_score(lines, evidence), 4)
+              for name, lines in versions.items()}
+    first = (reference.sources or [""])[0]
+    best = max(scores, key=lambda name: (scores[name], name == first))
+    if first in scores and scores[best] - scores[first] < CHOICE_MARGIN:
+        best = first            # v1.0.44: a tie stays what the sites chose
+    chosen = Reference(reference.artist, reference.title, versions[best],
+                       [best] + [n for n in reference.sources if n != best],
+                       reference.dropped, reference.agreement,
+                       reference.versions, reference.asked, by, scores,
+                       (reference.sources or [""])[0])
+    return chosen

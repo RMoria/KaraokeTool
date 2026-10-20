@@ -34,8 +34,8 @@ with "stop after the current round" and "stop now" (exit code 4: stopped
 by the owner, the start file then ends quietly). A card with less than
 6 GB of memory gets no lane of its own (B641) - ``lanes.txt`` in the
 helper's folder says otherwise per computer (``cpu``, ``gpu,cpu``) - and
-a computer with an NVIDIA card watches its heat (B642,
-:mod:`modules.heat_guard`).
+a computer with an NVIDIA card watched its heat (B642; taken out again in
+v1.0.34 - the computer slows itself down).
 """
 from __future__ import annotations
 
@@ -66,6 +66,9 @@ FINISH_FLAG = "stop_after_current.flag"
 STOP_FLAG = "stop_now.flag"
 #: Stopped by the owner from the window: the start file ends quietly.
 OWNER_EXIT = 4
+#: v1.0.63 (B798): a lane ended to go on the other way (the laptop's share
+#: or the relay on the web site).
+SWITCH_EXIT = 5
 #: The helper's folder under its old name, up to v1.0.19 (OLD_HOME in the
 #: installer): what is left of it goes.
 OLD_HOME_NAME = "KaraokeToolHulp"
@@ -151,7 +154,9 @@ def mixed_handlers(handlers: dict, card_env: dict, cpu_env: dict,
             on_card = card_round(job) and job.get("class") not in failed
             _set_env(card_env if on_card else cpu_env)
             if say is not None:
-                say("helper_on_card" if on_card else "helper_on_processor",
+                # v1.0.34: the check of 1.5.18 runs its card tests itself.
+                say("helper_tests_card" if job.get("own_heat") else
+                    "helper_on_card" if on_card else "helper_on_processor",
                     {})
             answer = handler(job, queue, stop)
             if on_card and isinstance(answer, dict) and trouble(answer) \
@@ -165,6 +170,9 @@ def mixed_handlers(handlers: dict, card_env: dict, cpu_env: dict,
             return answer
         return run
 
+    if hasattr(handlers, "wrapped"):
+        # v1.0.32: a helper's handlers are the code of the round itself.
+        return handlers.wrapped(wrap)
     return {kind: wrap(handler) for kind, handler in handlers.items()}
 
 
@@ -196,7 +204,9 @@ def _flag(name: str, home: Path | None = None) -> Path:
 
 def clear_flags(home: Path | None = None) -> None:
     """A new start: what the window asked last time is done."""
-    for name in (FINISH_FLAG, STOP_FLAG):
+    from modules import stop_before
+
+    for name in (FINISH_FLAG, STOP_FLAG, stop_before.FLAG):
         try:
             _flag(name, home).unlink()
         except OSError:
@@ -331,18 +341,40 @@ def _keep_mirroring(share: str, stop) -> None:
     threading.Thread(target=loop, daemon=True).start()
 
 
-def capabilities(say) -> set[str]:
+#: v1.0.31: files in the helper's folder that keep a heavy part off this
+#: computer, for a computer with little disk space left. The installation
+#: leaves the part out (and takes it away when it is there).
+from modules import helper_options  # noqa: E402
+
+NO_ROFORMER = helper_options.MARKERS["roformer"]
+NO_OCR = helper_options.MARKERS["ocr"]
+
+
+def capabilities(say, problems: dict | None = None) -> set[str]:
     """What this computer can do, tried once at the start of a lane: a
     helper only takes rounds it can do (the ``needs`` of a job), so a
     missing Roformer environment leaves those rounds to another computer
-    instead of failing them all in a minute."""
-    from modules import ffmpeg, separation
+    instead of failing them all in a minute.
+
+    v1.0.33: ``problems`` gets, per part that is there but does not work
+    (``main``, ``demucs``, ``roformer``, ``ocr``), why - for
+    :func:`settle_health`. The program's environment and the text reader
+    are really tried now, not only looked for."""
+    from modules import ffmpeg, helper_health, separation
+
+    problems = {} if problems is None else problems
 
     if not ffmpeg.is_available():
         say("helper_no_ffmpeg", {})
         return set()
     have = {"ffmpeg", "whisper"}
-    if separation.is_available():
+    trouble = helper_health.probe_main()
+    if trouble is not None:
+        problems["main"] = trouble
+        say("helper_part_broken", {"part": helper_health.part_name("main"),
+                                   "problem": trouble})
+    if separation.is_available() and not helper_health.is_off(HOME,
+                                                              "demucs"):
         # v1.0.23 (B649): Demucs only when PyTorch really loads here.
         problem = separation.torch_problem()
         if problem is None:
@@ -353,13 +385,37 @@ def capabilities(say) -> set[str]:
             if word_alignment.is_available():
                 have.add("whisperx")
         else:
+            problems["demucs"] = problem
             say("helper_no_torch", {"problem": problem})
-    if separation.roformer_python() is not None:
+    if (HOME / NO_ROFORMER).exists():
+        # v1.0.31: the owner keeps Roformer off this computer (disk space)
+        say("helper_roformer_off", {"file": NO_ROFORMER})
+    elif separation.roformer_python() is not None:
         problem = separation.roformer_selftest()
         if problem is None:
             have.add("roformer")
         else:
+            problems["roformer"] = problem
             say("helper_no_roformer", {"problem": problem})
+    if (HOME / NO_OCR).exists():
+        say("helper_ocr_off", {"file": NO_OCR})
+    else:
+        from modules import video_lyrics
+
+        if video_lyrics.ocr_available():
+            # v1.0.33: the package being there is not enough (BarWin10 had
+            # it and failed every video round in a second).
+            trouble = helper_health.probe_ocr()
+            if trouble is None:
+                have.add("ocr")
+                # v1.0.45: the newest text reader beside it, for E.3
+                if video_lyrics.newest_ocr_available():
+                    have.add("ocr3")
+            else:
+                problems["ocr"] = trouble
+                say("helper_part_broken", {
+                    "part": helper_health.part_name("ocr"),
+                    "problem": trouble})
     say("helper_can", {"ways": ", ".join(sorted(
         have - {"ffmpeg", "whisper", "whisperx"})) or "-"})
     if "whisperx" in have:
@@ -537,9 +593,135 @@ def follow_language(queue_dir: Path | None = None,
     return translations.current_language()
 
 
-def run_lane(queue_dir: Path, lane: str, share: str = "") -> int:
-    """One lane: a worker loop until stopped. Returns the exit code."""
-    from modules import __version__, cuda, logger, proc, queue_jobs
+def settle_health(problems: dict, have: set, say, share: str = "",
+                  home: Path | None = None) -> tuple[set, str | None]:
+    """v1.0.33: what a lane does about the parts that do not work: the
+    first time a repair (the installer builds the environment again), the
+    next time an optional part goes off and the helper goes on, or - the
+    program's environment - the helper stops taking rounds. Returns what
+    the lane can do and ``"repair"``, ``"broken"`` or ``None``."""
+    from modules import helper_health, work_queue
+
+    home = home or HOME
+    version = installed_version(home)
+    host = work_queue.host_name()
+    have = set(have)
+    action = None
+    for part in ("main", "demucs", "roformer", "ocr"):
+        problem = problems.get(part)
+        if problem is None:
+            continue
+        name = helper_health.part_name(part)
+        decision = helper_health.decide(home, part, problem, version,
+                                        at_start=True)
+        if decision == "repair":
+            say("helper_repair", {"part": name, "problem": problem})
+            helper_health.notify(share, host, _text_of(
+                "helper_repair", part=name, problem=problem))
+            action = action or "repair"
+        elif decision == "off":
+            have -= {"demucs", "whisperx"} if part == "demucs" else {part}
+            say("helper_part_off_auto", {"part": name, "problem": problem})
+            helper_health.notify(share, host, _text_of(
+                "helper_part_off_auto", part=name, problem=problem))
+        else:
+            say("helper_broken", {"part": name, "problem": problem})
+            helper_health.notify(share, host, _text_of(
+                "helper_broken", part=name, problem=problem))
+            action = "broken"
+    if action == "broken":
+        return have, "broken"
+    return have, action
+
+
+def _text_of(key: str, **values) -> str:
+    from modules.translations import t
+
+    return t(key).format(**values)
+
+
+def guard_rounds(handlers, say, share: str = "", home: Path | None = None):
+    """v1.0.33: a round that fails on the environment is no result: it
+    goes back into the queue for another computer (not counted as a try),
+    and this helper repairs itself - or, when that happened before, takes
+    no new rounds."""
+    from modules import helper_health, work_queue
+
+    home = home or HOME
+
+    def wrap(handler):
+        def run(job, queue, stop):
+            answer = handler(job, queue, stop)
+            fault = helper_health.fault_of(answer, job)
+            if fault is None:
+                return answer
+            part, problem = fault
+            name = helper_health.part_name(part)
+            decision = helper_health.decide(home, part, problem,
+                                            installed_version(home))
+            key = "helper_repair" if decision == "repair" else \
+                "helper_broken"
+            say(key, {"part": name, "problem": problem})
+            helper_health.notify(share, work_queue.host_name(), _text_of(
+                key, part=name, problem=problem))
+            return {"release": True, "env_fault": part, "failed": problem}
+        return run
+
+    if hasattr(handlers, "wrapped"):
+        return handlers.wrapped(wrap)
+    return {kind: wrap(handler) for kind, handler in handlers.items()}
+
+
+def _relay():
+    """The private part that carries the queue over the internet, or
+    ``None`` (v1.0.63, B798)."""
+    try:
+        from modules import plugins
+
+        return plugins.registry().relay
+    except Exception:  # noqa: BLE001 - without it, as before
+        return None
+
+
+def _switch_watch(share: str, relay_mode: bool, always: bool):
+    """B798: ``check()`` that says when this lane should end after its
+    round to go on the other way: on the share, when the share has been
+    gone :data:`private.relay.SWITCH_S` and a relay is set; through the
+    relay, when the share answers again (not for a helper installed from
+    the web site)."""
+    relay = _relay()
+    config = relay.helper_config(HOME) if relay is not None else None
+    state = {"gone": None, "said": False, "last": 0.0}
+
+    def check() -> bool:
+        if config is None or always:
+            return False
+        now = time.monotonic()
+        if now - state["last"] < 30.0:
+            return state["said"]
+        state["last"] = now
+        stored = share or _stored_share()
+        if not stored:
+            return False
+        there = _reachable(stored)
+        if relay_mode:
+            state["said"] = there
+            return there
+        if there:
+            state["gone"] = None
+            return False
+        state["gone"] = state["gone"] or now
+        state["said"] = now - state["gone"] >= relay.SWITCH_S
+        return state["said"]
+
+    return check
+
+
+def run_lane(queue_dir: Path, lane: str, share: str = "",
+             relay: bool = False) -> int:
+    """One lane: a worker loop until stopped. Returns the exit code.
+    v1.0.63 (B798): ``relay`` - through the relay on the web site."""
+    from modules import __version__, cuda, logger, proc, run_code
     from modules import work_queue
 
     home = ROOT.parent
@@ -571,12 +753,51 @@ def run_lane(queue_dir: Path, lane: str, share: str = "") -> int:
         os.environ["KT_WHISPER_DEVICE"] = "cpu"
         os.environ["KT_WHISPER_COMPUTE"] = "int8"
         device = "cpu"
-    queue = work_queue.Queue(queue_dir)
+    relay_part = _relay() if relay else None
+    relay_config = relay_part.helper_config(HOME) \
+        if relay_part is not None else None
+    always = bool((relay_config or {}).get("always"))
+    from modules import result_store
+
+    if relay_config is not None:
+        client = relay_part.Client(relay_config["url"], relay_config["key"])
+        queue = relay_part.RelayQueue(queue_dir, client)
+        # the store is at home: not through the web site
+        result_store.configure(None)
+    else:
+        queue = work_queue.Queue(queue_dir)
+        # v1.0.35: the store of separations and transcriptions on the
+        # laptop.
+        result_store.configure(result_store.location(
+            work_queue.data_root(queue)),
+            pending=queue.root / result_store.PENDING)
     worker = f"{work_queue.host_name()}-{lane}"
     say = _say(lane)
     say("helper_started", {"worker": worker, "queue": queue_dir,
                          "version": __version__})
-    have = capabilities(say)
+    # v1.0.60 (B792): a helper that cannot reach the store says so (and
+    # its status tells the program, which names it in its log)
+    if result_store.root() is not None and not result_store.reachable():
+        say("helper_store_away", {"worker": worker,
+                                  "where": str(result_store.root())})
+    from modules import helper_health
+
+    if helper_health.is_broken(home):
+        say("helper_still_broken", {})
+        return 0
+    problems: dict = {}
+    have = capabilities(say, problems)
+    have, action = settle_health(problems, have, say, share, home)
+    if action == "repair":
+        # The installer builds the environment again: the start sees the
+        # repair as an update waiting.
+        return work_queue.UPDATE_EXIT
+    if action == "broken":
+        return 0
+    # v1.0.59 (B781): enough memory for a whole song round
+    if have:
+        # v1.0.60 (B789): every memory size it has
+        have |= proc.ram_capabilities()
     if lane in ("cpu", MIXED) and have:
         # v1.0.21: rounds for the processor alone (a render) go here, not
         # to the card lane beside it. v1.0.24: the mixed lane takes them
@@ -585,27 +806,106 @@ def run_lane(queue_dir: Path, lane: str, share: str = "") -> int:
     stop = work_queue.Stop()
     _on_close(stop, queue)
     _watch_stop_flag(stop, queue)
-    from modules import heat_guard
-
-    # v1.0.24 (B646): the mixed lane has no temperature rules of its own.
-    # The owner: the card slows itself down when it gets hot (Pav's held
-    # at 86-89 °C in 1.5.18), so no other rules on top of that - with one
-    # round at a time the processor lane beside it, which made Pav switch
-    # itself off, is gone.
-    heat = heat_guard.HeatGuard() if heat_guard.present() and \
-        lane != MIXED else None
-    handlers = queue_jobs.handlers()
+    # v1.0.34: no temperature rules at all (v1.0.24 already left them off
+    # the mixed lane): the computer slows itself down - the owner's
+    # choice; Pav runs close to 100 °C as a matter of course.
+    # v1.0.32: the helper knows no kind of round itself: every round is
+    # done with the code that came with it (modules.run_code), so the
+    # code of a test is not in the helper and the helper can be updated
+    # while a test goes on.
+    handlers = run_code.SnapshotKinds(queue_dir, home / "code", ROOT)
+    try:
+        tidied = run_code.tidy_local(queue_dir, home / "code")
+        if tidied:
+            say("helper_code_tidied", {"count": len(tidied)})
+    except OSError:
+        pass
     if lane == MIXED:
         handlers = mixed_handlers(handlers, card_env, cpu_env, say)
+    handlers = guard_rounds(handlers, say, share, home)
+    switch = _switch_watch(share, relay_config is not None, always)
+    switched = [False]
+    # v1.0.65 (B799): done before the owner's moment
+    from modules import stop_before
+
+    late = {"said": False, "refused": False}
+    accept_have = work_queue.accept_for(have, handlers)
+
+    def accept(job: dict) -> bool:
+        if not accept_have(job):
+            return False
+        moment = stop_before.read(home)
+        if moment is None:
+            return True
+        try:
+            expected = work_queue.estimate(queue.read_speeds(), worker,
+                                           work_queue.job_class(job))
+        except Exception:  # noqa: BLE001 - unknown: counted as long
+            expected = None
+        if stop_before.fits(moment, expected):
+            return True
+        late["refused"] = True
+        return False
+
+    def due() -> bool:
+        moment = stop_before.read(home)
+        if moment is None:
+            return False
+        if time.time() >= moment or late["refused"]:
+            if not late["said"]:
+                late["said"] = True
+                say("helper_stop_before_done",
+                    {"at": stop_before.label(moment)})
+            return True
+        return False
+
+    def watch_moment() -> None:
+        # a round still running at the moment itself: stopped
+        while not stop():
+            moment = stop_before.read(home)
+            if moment is not None and time.time() >= moment:
+                say("helper_stop_before_now", {"at": stop_before.label(moment)})
+                stop.asked = True
+                proc.terminate_all()
+                return
+            time.sleep(10.0)
+
+    import threading as _threading
+
+    _threading.Thread(target=watch_moment, daemon=True).start()
+
+    def finish_check() -> bool:
+        if _flag(FINISH_FLAG).exists() or helper_health.is_broken(home):
+            return True
+        if due():
+            return True
+        if switch():
+            if not switched[0] and relay_config is not None:
+                say("relay_helper_back", {})
+            switched[0] = True
+            return True
+        # v1.0.64: the web site gone this long: the start tries again
+        if relay_config is not None and \
+                queue.down_for() >= relay_part.RETRY_WAIT_S:
+            switched[0] = True
+            return True
+        return False
+
+    update_check = (lambda: update_waiting(share)) if share else None
+    if relay_config is not None:
+        # B798: a helper of the web site updates from there; one of the
+        # share waits for the share for that
+        update_check = (lambda: bool(relay_part.newer_offered(
+            queue.client, __version__))) if always else None
     try:
         outcome = work_queue.work(
             queue, worker, device, __version__, handlers, stop, say,
-            accept=work_queue.accept_for(have, handlers),
+            accept=accept,
             on_lost=proc.terminate_all, can=sorted(have),
-            update_check=(lambda: update_waiting(share)) if share
-            else None,
-            finish_check=lambda: _flag(FINISH_FLAG).exists(),
-            heat=heat,
+            update_check=update_check,
+            coming_check=(lambda: update_coming(share))
+            if share and relay_config is None else None,
+            finish_check=finish_check,
             # v1.0.28 (B665): answers the share could not take wait here.
             parked=home / "parked" / lane)
     except KeyboardInterrupt:
@@ -615,7 +915,14 @@ def run_lane(queue_dir: Path, lane: str, share: str = "") -> int:
         return 0
     if stop():
         say("helper_stopped", {})
-    return work_queue.UPDATE_EXIT if outcome == "update" else 0
+    if helper_health.is_broken(home):
+        say("helper_still_broken", {})
+        return 0
+    if outcome == "update" or helper_health.repair_waiting(home):
+        return work_queue.UPDATE_EXIT
+    if switched[0] and not _flag(FINISH_FLAG).exists():
+        return SWITCH_EXIT
+    return 0
 
 
 def _watch_stop_flag(stop, queue) -> None:
@@ -819,12 +1126,118 @@ def update_waiting(share: str, home: Path | None = None) -> bool:
     installed with? Unreadable (the share is away): no."""
     from modules import work_queue
 
+    from modules import helper_options
+
+    # A switch the owner changed in the window: the installer puts the
+    # environment back (or takes what is left of it away).
+    # v1.0.42 (B720): an installation running here (by hand, say) is
+    # left alone; the next look after it is done will see what is new.
+    if _installing(home):
+        return False
+    if helper_options.reinstall_waiting(home or HOME):
+        return True
+    # v1.0.33: a part that failed: the installer builds it again.
+    from modules import helper_health
+
+    if helper_health.repair_waiting(home or HOME) and \
+            not helper_health.is_broken(home or HOME):
+        return True
     offered = installer_version(Path(share) / INSTALLER)
     if not offered:
         return False
     have = installed_version(home)
-    return not have or work_queue.version_key(offered) > \
+    newer = not have or work_queue.version_key(offered) > \
         work_queue.version_key(have)
+    # v1.0.40 (B714): not while the new version is still being put on the
+    # share - a helper that fetched half of it would not start again.
+    return newer and share_ready(share, offered)
+
+
+def update_coming(share: str, home: Path | None = None) -> str:
+    """v1.0.59 (B778): the version a newer installer on the share offers,
+    also while it is still being copied there (no :data:`QUIET_S` wait);
+    ``""`` when there is none or it cannot be read."""
+    from modules import work_queue
+
+    try:
+        if _installing(home):
+            return ""
+        offered = installer_version(Path(share) / INSTALLER)
+        have = installed_version(home)
+        if offered and have and work_queue.version_key(offered) > \
+                work_queue.version_key(have):
+            return str(offered)
+    except Exception:  # noqa: BLE001 - a look, never a reason to stop
+        pass
+    return ""
+
+
+#: The program on the share must have been left alone this long before a
+#: helper fetches it (B714).
+QUIET_S = 120.0
+#: What a new version changes on the share.
+_PROGRAM_PARTS = ("KaraokeTool.py", "modules", "tools", "helper",
+                  "languages", "assets", "requirements.txt",
+                  "private")                            # v1.0.46 (B735)
+
+
+def share_version(share: str) -> str | None:
+    """The version of the program on the share (its ``__version__``)."""
+    try:
+        text = (Path(share) / "modules" / "__init__.py").read_text(
+            encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    found = re.search(r'__version__\s*=\s*"([^"]+)"', text)
+    return found.group(1) if found else None
+
+
+def share_ready(share: str, offered: str, now: float | None = None,
+                quiet_s: float = QUIET_S) -> bool:
+    """Is the new version all there on the share? The program says the
+    version the installer offers, and none of its files changed in the
+    last ``quiet_s`` seconds (an update being copied there goes on)."""
+    if share_version(share) != offered:
+        return False
+    now = time.time() if now is None else now
+    newest = 0.0
+    for part in _PROGRAM_PARTS:
+        path = Path(share) / part
+        try:
+            if path.is_file():
+                newest = max(newest, path.stat().st_mtime)
+                continue
+        except OSError:
+            return False
+        newest = max(newest, _newest_in(path))
+    return now - newest >= quiet_s
+
+
+#: Folders beside the program that are no part of it (v1.0.43): the queue,
+#: the data, the copies of code of test runs (with links into the
+#: program folder of the laptop, which a helper cannot follow) - never
+#: walked through.
+_NOT_PROGRAM = {"__pycache__", "kt_work", "kt_data", "kt_code", ".git",
+                "_to_delete"}
+
+
+def _newest_in(folder: Path) -> float:
+    """The time of the newest file of the program in ``folder``; folders
+    that are no part of it are not entered, links are not followed, and a
+    file that cannot be read is passed by."""
+    newest = 0.0
+    for top, folders, files in os.walk(folder, onerror=lambda error: None,
+                                       followlinks=False):
+        folders[:] = [name for name in folders if name not in _NOT_PROGRAM]
+        for name in files:
+            if name.endswith(".log"):
+                continue
+            try:
+                newest = max(newest, os.stat(os.path.join(top, name),
+                                             follow_symlinks=False).st_mtime)
+            except OSError:
+                continue
+    return newest
 
 
 def main(argv: list[str]) -> int:
@@ -843,6 +1256,8 @@ def main(argv: list[str]) -> int:
                         help="show the helper in a window of its own "
                         "instead of the console")
     parser.add_argument("--lane", help=argparse.SUPPRESS)
+    parser.add_argument("--relay", action="store_true",
+                        help=argparse.SUPPRESS)
     parser.add_argument("--probe", action="store_true",
                         help=argparse.SUPPRESS)
     parser.add_argument("--find", metavar="PATH",
@@ -913,7 +1328,8 @@ def main(argv: list[str]) -> int:
     elif not args.check:
         parser.error("--share or --queue is needed")
     if args.lane:
-        return run_lane(queue_dir, args.lane, args.share or "")
+        return run_lane(queue_dir, args.lane, args.share or "",
+                        relay=args.relay)
     if args.share:
         import threading
 
@@ -983,7 +1399,7 @@ def plan_lanes(requested: str) -> tuple[list[str], dict, bool, str]:
 
 
 def serve(share: str, queue_dir: Path, requested: str = "auto",
-          window: dict | None = None) -> int:
+          window: dict | None = None, relay: bool = False) -> int:
     """Start the lanes and keep them going until they end: 0, the exit
     code of an update (a newer version waits) or :data:`OWNER_EXIT` (the
     owner stopped the helper)."""
@@ -1016,6 +1432,8 @@ def serve(share: str, queue_dir: Path, requested: str = "auto",
                    "--queue", str(queue_dir), "--lane", lane]
         if share:
             command += ["--share", share]
+        if relay:
+            command += ["--relay"]
         if window is None:
             return subprocess.Popen(command, env=env)
         from modules import proc
@@ -1032,11 +1450,16 @@ def serve(share: str, queue_dir: Path, requested: str = "auto",
         mirror_logs(HOME / "logs", central_logs(share))
     # The owner's stop goes before an update: the start finds the update
     # at the next start all the same.
-    if _flag(FINISH_FLAG).exists() or _flag(STOP_FLAG).exists():
+    from modules import stop_before
+
+    if _flag(FINISH_FLAG).exists() or _flag(STOP_FLAG).exists() or \
+            stop_before.read(HOME) is not None:
         clear_flags()
         return OWNER_EXIT
     if work_queue.UPDATE_EXIT in codes.values():
         return work_queue.UPDATE_EXIT
+    if SWITCH_EXIT in codes.values():
+        return SWITCH_EXIT
     return 0
 
 def _log_crashes() -> None:
@@ -1135,13 +1558,39 @@ def _window_parts(queue_dir: Path | None = None) -> dict | None:
         set_flag(REMOVE_FLAG, True)
         set_flag(STOP_FLAG, True)
 
+    class Options:
+        keys = tuple(helper_options.MARKERS)
+
+        @staticmethod
+        def is_on(key: str) -> bool:
+            return helper_options.is_on(HOME, key)
+
+        @staticmethod
+        def change(key: str, on: bool) -> str:
+            return helper_options.set_on(HOME, key, on)
+
+    class StopBefore:
+        """v1.0.65 (B799): the moment the lanes have to be done by."""
+
+        @staticmethod
+        def get():
+            from modules import stop_before
+
+            return stop_before.read(HOME)
+
+        @staticmethod
+        def set(moment) -> None:
+            from modules import stop_before
+
+            stop_before.write(HOME, moment)
+
     def run(finished) -> None:
         helper_window.run(
             t("helper_window_title").format(host=host, version=__version__),
             lambda: state["lanes"], status_of, lines,
             lambda on: set_flag(FINISH_FLAG, on),
             lambda: set_flag(STOP_FLAG, True), finished, remove,
-            lambda: state["ended"])
+            lambda: state["ended"], Options, StopBefore)
 
     def ended() -> None:
         state["ended"] = True
@@ -1187,6 +1636,8 @@ def launch_update(share: str, home: Path | None = None) -> bool:
     import shutil
 
     home = home or HOME
+    if _installing(home):
+        return False                    # B720: one installation at a time
     target = home / "install_helper_run.bat"
     try:
         shutil.copyfile(Path(share) / INSTALLER, target)
@@ -1231,19 +1682,49 @@ def session(requested: str, window: dict, find=None, serve_=None,
     shutil.rmtree(Path(os.environ.get("LOCALAPPDATA", str(HOME.parent)))
                   / OLD_HOME_NAME, ignore_errors=True)
     stored = _stored_share()
+    relay = _relay()
     while True:
         if _owner_asked():
             clear_flags()
             if _flag(REMOVE_FLAG).exists():
                 remove_helper(stored)
             return OWNER_EXIT
-        share = find(stored)
+        # v1.0.63 (B798): through the relay on the web site - always for
+        # a helper installed from there, else when the laptop is away
+        config = relay.helper_config(HOME) if relay is not None else None
+        share = None if config is not None and config.get("always") \
+            else find(stored)
+        if share is None and config is not None:
+            code = relay_session(requested, window, relay, config,
+                                 serve_, update, sleep)
+            if code is None or code == SWITCH_EXIT:
+                continue
+            if code == RELAY_GAVE_UP:
+                window["ended"]()
+                return 0
+            if code == work_queue.UPDATE_EXIT:
+                if _updated_from_relay[0]:
+                    return code     # the installer runs; it starts us again
+                continue            # the lanes saw a new version: fetch it
+            if code == OWNER_EXIT:
+                if _flag(REMOVE_FLAG).exists():
+                    remove_helper(stored)
+                return OWNER_EXIT
+            _tell(t("helper_stopped_end"))
+            window["ended"]()
+            return code
         if share is None:
             _tell(t("helper_start_no_laptop"))
             _wait(60.0, sleep)
             continue
         remember(share)
         stored = share
+        if relay is not None:
+            try:
+                relay.adopt_helper_config(work_queue.queue_folder(share),
+                                          HOME)
+            except OSError:
+                pass
         _tell(t("helper_start_found").format(share=share))
         mirror_logs(HOME / "logs", central_logs(share))
         if update_waiting(share):
@@ -1265,11 +1746,74 @@ def session(requested: str, window: dict, find=None, serve_=None,
             if _flag(REMOVE_FLAG).exists():
                 remove_helper(share)
             return OWNER_EXIT
-        if code == work_queue.UPDATE_EXIT:
+        if code in (work_queue.UPDATE_EXIT, SWITCH_EXIT):
             continue
         _tell(t("helper_stopped_end"))
         window["ended"]()
         return code
+
+
+_updated_from_relay = [False]
+_relay_failures = [0]
+#: v1.0.64: a helper of the web site gave up on it (see relay_session).
+RELAY_GAVE_UP = 6
+
+
+def relay_session(requested: str, window: dict, relay, config: dict,
+                  serve_, update, sleep=time.sleep) -> int | None:
+    """B798: the lanes through the relay on the web site. ``None``: the
+    relay could not be reached (looked at again after a minute)."""
+    from modules import __version__, work_queue
+    from modules.translations import t
+
+    _updated_from_relay[0] = False
+    client = relay.Client(config["url"], config["key"])
+    try:
+        client.ping()
+    except OSError:
+        # v1.0.64: a helper of the web site waits ten minutes between
+        # tries and switches itself off after five; one of the share
+        # looks again every minute (and for its laptop)
+        if config.get("always"):
+            _relay_failures[0] += 1
+            if _relay_failures[0] > relay.RETRY_TIMES:
+                _relay_failures[0] = 0
+                _tell(t("relay_helper_given_up").format(
+                    url=config["url"], times=relay.RETRY_TIMES))
+                return RELAY_GAVE_UP
+            _tell(t("relay_helper_retry").format(
+                url=config["url"], number=_relay_failures[0],
+                times=relay.RETRY_TIMES,
+                minutes=round(relay.RETRY_WAIT_S / 60)))
+            _wait(relay.RETRY_WAIT_S, sleep)
+            return None
+        _tell(t("relay_helper_away").format(url=config["url"]))
+        _wait(60.0, sleep)
+        return None
+    _relay_failures[0] = 0
+    if config.get("always"):
+        offered = relay.newer_offered(client, installed_version()
+                                      or __version__)
+        if offered:
+            try:
+                source = relay.fetch_release(client, HOME / "web_src")
+            except OSError:
+                _tell(t("relay_helper_away").format(url=config["url"]))
+                _wait(60.0, sleep)
+                return None
+            _tell(t("relay_helper_update").format(version=offered))
+            if update(str(source)):
+                _updated_from_relay[0] = True
+                return work_queue.UPDATE_EXIT
+            _tell(t("helper_update_failed"))
+            _wait(60.0, sleep)
+            return None
+    else:
+        _tell(t("relay_helper_switch"))
+    relay.upload_logs(client, HOME / "logs", work_queue.host_name())
+    _tell(t("relay_helper_working").format(url=config["url"]))
+    return serve_("", HOME / "relay" / "kt_work", requested, window,
+                  relay=True)
 
 
 def start(requested: str = "auto") -> int:
@@ -1283,6 +1827,11 @@ def start(requested: str = "auto") -> int:
     log_setup.setup_logging(HOME / "logs" / "helper")
     clear_flags()
     set_flag(REMOVE_FLAG, False)
+    # v1.0.33: started by the owner: a helper that stopped on a fault may
+    # try again (a fault that comes back stops it again at once).
+    from modules import helper_health
+
+    helper_health.clear_broken(HOME)
     window = _window_parts(None)
     if window is None:
         # No Qt here: the start file in a console, as before.
@@ -1619,7 +2168,7 @@ def _supervise(start, lanes: list[str], share: str) -> dict[str, int]:
                     parked.append(lane)
                     codes[lane] = code
                     continue
-                if code in (0, work_queue.UPDATE_EXIT) or \
+                if code in (0, work_queue.UPDATE_EXIT, SWITCH_EXIT) or \
                         _flag(FINISH_FLAG).exists() or \
                         _flag(STOP_FLAG).exists():
                     codes[lane] = code

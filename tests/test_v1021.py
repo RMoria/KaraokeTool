@@ -548,16 +548,26 @@ def test_a_check_skips_the_card_while_the_card_lane_works(
         "card lane" in text
 
 
-def test_1_5_18_only_asks_helpers_of_this_version(tmp_path) -> None:
-    from modules import test_panel
+def test_1_5_18_asks_every_live_helper_and_checks_this_computer(
+        tmp_path, monkeypatch) -> None:
+    """v1.0.32: a helper of any version takes the check (it brings its
+    code); v1.0.34: the program's own installation is checked as well."""
+    from modules import diagnose, test_panel
     from tests.test_v0149 import _project
 
     context = _project(tmp_path / "Tools" / "KaraokeTool", "Een")
     queue = wq.queue_for(context).ensure()
     queue.status("old-cpu", "waiting", "cpu", version="1.0.20")
     queue.status("gone-cpu", "stopped", "cpu", version=__version__)
+    asked: list = []
+    monkeypatch.setattr(diagnose, "run_round", lambda job, q, stop: {
+        "report": "HERE" if job["payload"].get("local") else "THERE"})
+    monkeypatch.setattr(wq, "run_jobs", lambda q, jobs, *a, **k:
+                        asked.extend(jobs))
     text = test_panel.check_helpers(context, lambda *a: None, lambda: False)
-    assert "geen helper" in text.lower() or "no helper" in text.lower()
+    assert [job["for"] for job in asked] == [wq.host_name()]
+    assert "HERE" in text
+    assert (context.paths.logs_dir / "helpers" / wq.host_name()).is_dir()
 
 
 def test_a_bad_priority_does_not_take_a_lane_down(tmp_path) -> None:

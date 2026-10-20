@@ -88,8 +88,14 @@ def determine_offsets(
     logger.info(t("log_global_offset"),
                 global_offset * 1000, global_confidence)
 
-    windows = _window_offsets(features_original, features_karaoke,
-                              global_lag, settings)
+    # v1.0.53 (B757): the offsets along a time warp of the whole song
+    try:
+        warped = _dtw_windows(features_original, features_karaoke, settings)
+    except Exception:  # noqa: BLE001 - the correlation is there
+        logger.exception(t("log_dtw_failed"))
+        warped = []
+    windows = warped or _window_offsets(features_original, features_karaoke,
+                           global_lag, settings)
     regions = _build_regions(windows, duration, global_offset,
                              global_confidence, settings)
     regions = _smooth_regions(regions)
@@ -185,6 +191,75 @@ def _smooth_regions(regions: tuple[OffsetRegion, ...]
                              offset=previous.start + previous.offset - region.start)
         result.append(region)
     return tuple(result)
+
+
+#: B757: frames pooled into one step of the time warp (about 0.19 s).
+DTW_POOL = 8
+#: B757: the length of a window the warp's offset is read over (seconds).
+DTW_WINDOW_S = 8.0
+
+
+def _pool(features: np.ndarray, size: int) -> np.ndarray:
+    frames = features.shape[1] // size
+    return features[:, :frames * size].reshape(
+        features.shape[0], frames, size).mean(axis=2)
+
+
+#: B757: how far the correlation looks around the warp's offset (s).
+DTW_REFINE_S = 0.6
+
+
+def _refined(features_original: np.ndarray, features_karaoke: np.ndarray,
+             start: float, window: float, rough: float) -> WindowOffset:
+    """B757: the warp's rough offset of one window made exact by the
+    correlation, within :data:`DTW_REFINE_S` of it."""
+    size = int(window / _FRAME_S)
+    karaoke_at = int(round((start + rough) / _FRAME_S))
+    segment = features_karaoke[:, max(0, karaoke_at):karaoke_at + size]
+    reach = int(DTW_REFINE_S / _FRAME_S)
+    expected = int(round(start / _FRAME_S))
+    low = max(0, expected - reach)
+    reference = features_original[:, low:expected + size + reach]
+    if segment.shape[1] < size // 2 or reference.shape[1] < segment.shape[1]:
+        return WindowOffset(start, start + window, rough, 0.0)
+    lag, confidence = _correlate_offset(reference, segment)
+    offset = -(low + lag - max(0, karaoke_at)) * _FRAME_S
+    if abs(offset - rough) > DTW_REFINE_S:
+        offset = rough
+    return WindowOffset(start, start + window, float(offset), confidence)
+
+
+def _dtw_windows(features_original: np.ndarray,
+                 features_karaoke: np.ndarray,
+                 settings: AlignSettings) -> list[WindowOffset]:
+    """B757: the offset per window read off a dynamic time warp of the
+    whole song (``librosa.sequence.dtw``) instead of one correlation per
+    window: a karaoke that is locally faster, slower, or leaves out or
+    repeats a bar is followed bar by bar. Empty when it cannot be made
+    (the windows of the correlation are used then)."""
+    import librosa
+
+    left = _pool(features_original, DTW_POOL)
+    right = _pool(features_karaoke, DTW_POOL)
+    if min(left.shape[1], right.shape[1]) < 20:
+        return []
+    _cost, path = librosa.sequence.dtw(X=left, Y=right, metric="cosine",
+                                       global_constraints=True,
+                                       band_rad=0.25)
+    step = DTW_POOL * _FRAME_S
+    path = np.asarray(path[::-1], dtype=float) * step
+    out = []
+    window = DTW_WINDOW_S
+    end = float(path[-1, 0])
+    start = 0.0
+    while start < end:
+        inside = (path[:, 0] >= start) & (path[:, 0] < start + window)
+        if inside.sum() >= 3:
+            rough = float(np.median(path[inside, 1] - path[inside, 0]))
+            out.append(_refined(features_original, features_karaoke, start,
+                                window, rough))
+        start += window
+    return out
 
 
 def project_time(seconds: float, regions: Sequence[OffsetRegion]) -> float:

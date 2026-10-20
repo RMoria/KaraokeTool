@@ -12,10 +12,15 @@ logs/
 config/
 bin/
 helper/kt_work/
+helper/kt_data/
+helper/kt_code/
 venv_separator/
 models/
 _to_delete/
 .write_test
+
+# Parts for home and private use only (never published)
+private/
 
 # Written again on every start
 docs/updates.json

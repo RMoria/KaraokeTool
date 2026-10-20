@@ -246,7 +246,8 @@ def test_the_heavy_action_stands_outside_the_ceiling_of_ten() -> None:
     assert [a.code for a in chores] == ["1.5.1", "1.5.12", "1.5.13",
                                         "1.5.14", "1.5.15", "1.5.16",
                                         "1.5.17", "1.5.18", "1.5.19",
-                                        "1.5.20"]
+                                        "1.5.20", "1.5.21", "1.5.22",
+                                        "1.5.23", "1.5.24"]
 
 
 def test_ticking_everything_skips_the_heavy_one(qapp, monkeypatch) -> None:

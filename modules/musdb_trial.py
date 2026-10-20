@@ -196,6 +196,8 @@ def run(context, report, cancelled) -> str:
     from .separation_trial import local_capabilities, needs_of
 
     queue = work_queue.queue_for(context).ensure()
+    version = work_queue.run_version(
+        queue, "1.5.17", __version__, test_panel.REMEASURE)
     try:
         names = prepare(queue, report)
     except Exception as exc:  # noqa: BLE001 - no data, no test
@@ -228,7 +230,7 @@ def run(context, report, cancelled) -> str:
     steps = test_panel.Steps(report, "1.5.17", len(jobs),
                              plan=[job["class"] for job in jobs],
                              forecast=work_queue.forecaster(queue,
-                                                            __version__))
+                                                            version))
     ids = {job["id"] for job in jobs}
 
     def on_answer(answer: dict) -> None:
@@ -249,9 +251,10 @@ def run(context, report, cancelled) -> str:
             report(0, f"{job.get('label', '')}  ({result['worker']})")
 
     handlers = {JOB_KIND: run_round}
-    work_queue.run_jobs(queue, jobs, __version__, handlers, on_answer,
+    work_queue.run_jobs(queue, jobs, version, handlers, on_answer,
                         cancelled,
                         local_accept=work_queue.accept_for(
                             local_capabilities(), handlers),
-                        can=sorted(local_capabilities()))
+                        can=sorted(local_capabilities()),
+        test="1.5.17")
     return report_text(results, names, chosen, skipped)

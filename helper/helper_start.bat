@@ -1,7 +1,7 @@
 @echo off
 setlocal
 rem KaraokeTool helper - start (v1.0.20).
-set "HELPER_VERSION=1.0.29"
+set "HELPER_VERSION=1.0.65"
 rem
 rem install_helper.bat puts this file in %LOCALAPPDATA%\KaraokeToolHelper
 rem and a shortcut "KaraokeTool helper" on the desktop. At every start it

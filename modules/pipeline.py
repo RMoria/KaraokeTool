@@ -461,7 +461,8 @@ def make_karaoke_from_original(context: AppContext) -> Path:
     # v1.0.28 (B668): where the music falls away while the original plays
     # on - the dips the owner heard in a song - said in the log, kept in
     # the project.
-    dips = music_dips(stems["instrumental"], original_wav)
+    dips = music_dips(stems["instrumental"], original_wav,
+                      stems.get("vocals"))
     context.store.set_meta("music_dips", dips)
     if dips:
         logger.warning(t("log_music_dips"), ", ".join(
@@ -491,10 +492,13 @@ def _clock(seconds: float) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
-def music_dips(music: Path, original: Path) -> list[tuple[float, float]]:
+def music_dips(music: Path, original: Path,
+               vocals: Path | None = None) -> list[tuple[float, float]]:
     """v1.0.28 (B668): the dips of a music track against its original
     (see :func:`separation_trial.dip_spans`); empty when either cannot be
-    read."""
+    read. v1.0.53 (B755): a dip where the voice carries the original (a
+    bar sung alone, the band silent) is the song, not the separation -
+    it is left out."""
     try:
         import soundfile
 
@@ -504,9 +508,16 @@ def music_dips(music: Path, original: Path) -> list[tuple[float, float]]:
                                          always_2d=True)
         right, right_rate = soundfile.read(str(original), dtype="float32",
                                            always_2d=True)
+        spans = separation_trial.dip_spans(left, left_rate, right,
+                                           right_rate)
+        if not spans or vocals is None:
+            return spans
+        voice, voice_rate = soundfile.read(str(vocals), dtype="float32",
+                                           always_2d=True)
+        return separation_trial.without_voice_alone(
+            spans, voice, voice_rate, right, right_rate)
     except Exception:  # noqa: BLE001 - a measure, never a stop
         return []
-    return separation_trial.dip_spans(left, left_rate, right, right_rate)
 
 
 def export_demucs_karaoke(context: AppContext, instrumental_wav: Path) -> Path:
@@ -2254,7 +2265,7 @@ def detect_track(context: AppContext, track: str,
             logger.info(t("log_forced_alignment_started"), language_code)
         else:
             logger.info(t("log_forced_alignment_skipped"))
-        segments = word_alignment.refine(wav_path, segments, language_code)
+        segments = _refine_sung(context, wav_path, segments, language_code)
     # B549: the fingerprint of what Whisper heard and the aligner timed,
     # taken BEFORE the known text below goes in. Where that text goes
     # depends on more than the audio - the hallucination and filler
@@ -2723,7 +2734,7 @@ def fill_transcription_cache(context: AppContext, progress=None,
             cancelled=cancelled, initial_prompt=prompt)
     if (effective_config(context).advanced.forced_alignment
             and word_alignment.is_available()):
-        segments = word_alignment.refine(wav_path, segments, language_code)
+        segments = _refine_sung(context, wav_path, segments, language_code)
     whisper.save_segments(segments, cache_file)
     logger.info(t("log_cache_filled"), context.config.song.title,
                 len(segments))
@@ -3789,7 +3800,81 @@ def _interleaved(segments) -> tuple[Segment, ...]:
 _ALIGNER_PUNCTUATION = str.maketrans("", "", ".,!?;:\"()")
 
 
+#: v1.0.62 (B796): the words an aligner laid for each line span while a
+#: round measures its variants (they lay mostly the same lines again);
+#: ``None`` outside such a round: then every call lays anew.
+_SPAN_MEMO: dict[tuple, list] | None = None
+_SPAN_MEMO_MAX = 50_000
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def lines_laid_once():
+    """B796: within this, an aligner lays a line span only once."""
+    global _SPAN_MEMO
+    before = _SPAN_MEMO
+    _SPAN_MEMO = {} if before is None else before
+    try:
+        yield
+    finally:
+        _SPAN_MEMO = before
+
+
+def _span_key(kind: str, audio, extra: str, span) -> tuple:
+    low, high, words = span
+    try:
+        stamp = Path(audio).stat().st_mtime_ns
+    except OSError:
+        stamp = 0
+    return (kind, str(audio), stamp, extra, round(float(low), 3),
+            round(float(high), 3), tuple(str(w) for w in words))
+
+
+def _by_span(kind: str, audio, extra: str, spans, lay) -> list:
+    """B796: per span what ``lay(spans)`` gives, laying only the spans
+    not laid before in this process (``lay`` returns one entry per span
+    it gets, or ``None`` when it could not)."""
+    memo = _SPAN_MEMO
+    if memo is None:
+        return lay(list(spans))
+    keys = [_span_key(kind, audio, extra, span) for span in spans]
+    missing = [n for n, key in enumerate(keys) if key not in memo]
+    if missing:
+        laid = lay([spans[n] for n in missing])
+        if laid is None:
+            return None
+        if len(memo) > _SPAN_MEMO_MAX:
+            memo.clear()
+        for n, found in zip(missing, laid):
+            memo[keys[n]] = found
+    return [memo.get(key, []) for key in keys]
+
+
 def _align_known_text(wav_path, spans, language: str) -> list[list]:
+    """:func:`_align_known_text_now`, kept in the store (v1.0.60, B792):
+    the same words on the same voice are laid only once - per line span
+    in this process (B796), per call in the store."""
+    if not spans:
+        return []
+    from . import result_store
+
+    def lay(asked):
+        return result_store.kept_piece(
+            "whisperx_words", Path(wav_path),
+            lambda: _align_known_text_now(wav_path, asked, language),
+            describe={"file": Path(wav_path).name},
+            spans=[[float(low), float(high), list(words)]
+                   for low, high, words in asked],
+            language=str(language or ""),
+            whisperx=result_store.package_version("whisperx"))
+
+    return _by_span("whisperx", wav_path, str(language or ""), list(spans),
+                    lay)
+
+
+def _align_known_text_now(wav_path, spans, language: str) -> list[list]:
     """Lay known text on the voice: ``[(low, high, words)]`` in, the timed
     words per span out, as ``[text, start, end, confidence]``.
 
@@ -4771,9 +4856,43 @@ def _is_chant(core_words) -> bool:
             and len(next(iter(unique))) <= _CHANT_MAX_LETTERS)
 
 
+def _refine_sung(context: AppContext, wav_path, segments: tuple,
+                 language: str) -> tuple:
+    """v1.0.55 (B763): the forced aligner gets only the segments that
+    may be singing. A segment the hallucination check would drop later
+    anyway (a subtitle credit, "thanks for watching", a line in no
+    lyrics) cannot be found in the voice: every one of them cost the
+    aligner time and gave a "Failed to align segment" warning. It keeps
+    Whisper's own times and is dropped where it always was."""
+    try:
+        from . import song_text
+
+        path = context.paths.input_dir / song_text.LYRICS_FILENAME
+        lyrics = _effective_lyrics(context, path) if path.exists() else None
+        sung = set(map(id, _filter_hallucinations(
+            segments, lyrics, extra_keys=chanted_keys(context), quiet=True)))
+    except Exception:  # noqa: BLE001 - then everything goes, as before
+        logger.debug(t("log_refine_all"), exc_info=True)
+        return word_alignment.refine(wav_path, segments, language)
+    asked = tuple(seg for seg in segments if id(seg) in sung)
+    if len(asked) == len(segments):
+        return word_alignment.refine(wav_path, segments, language)
+    laid = word_alignment.refine(wav_path, asked, language) if asked else ()
+    if len(laid) != len(asked):
+        # the aligner split or joined segments: they cannot be put back
+        # one for one - everything to the aligner, as before
+        return word_alignment.refine(wav_path, segments, language)
+    logger.info(t("log_refine_skipped"), len(segments) - len(asked))
+    from dataclasses import replace as _replace
+
+    back = iter(laid)
+    return tuple(_replace(next(back), index=seg.index) if id(seg) in sung
+                 else seg for seg in segments)
+
+
 def _filter_hallucinations(
     segments: tuple, lyrics=None, dropped_out: list | None = None,
-    extra_keys=None, song_wide: bool = True,
+    extra_keys=None, song_wide: bool = True, quiet: bool = False,
 ) -> tuple:
     """Remove segments that consist entirely of Whisper hallucinations.
 
@@ -4897,7 +5016,7 @@ def _filter_hallucinations(
                      if w.end is not None and w.start is not None]
             longest = max(timed, key=lambda w: float(w.end) - float(w.start),
                           default=None)
-            logger.info(
+            (logger.debug if quiet else logger.info)(
                 t("log_runaway_filtered"), seg.start, seg.end,
                 (float(longest.end) - float(longest.start))
                 if longest is not None else 0.0,
@@ -4922,13 +5041,14 @@ def _filter_hallucinations(
             dropped += 1
             if dropped_out is not None:
                 dropped_out.append(seg)
-            logger.info(
+            (logger.debug if quiet else logger.info)(
                 t("log_hallucination_filtered"), seg.text, seg.start, seg.end,
                 best_match)
             continue
         kept.append(seg)
     if dropped:
-        logger.info(t("log_hallucinations_filtered"), dropped)
+        (logger.debug if quiet else logger.info)(
+            t("log_hallucinations_filtered"), dropped)
     return tuple(kept)
 
 
@@ -7655,6 +7775,283 @@ def mark_language_word(context: AppContext, kind: str,
     return False, language
 
 
+# -- lines Whisper did not hear (v1.0.48, B740/B741) --------------------------
+
+def _regions(context: AppContext) -> tuple:
+    step = context.store.get_step("align")
+    return align.regions_from_dicts(step["regions"]) if step is not None \
+        else ()
+
+
+#: v1.0.55: what is read and worked out once per song, not for every
+#: variant (a round makes the timing up to a dozen times on one
+#: coupling): ``key -> value``, the key holding the file and its time.
+_ONCE: dict = {}
+_ONCE_MAX = 16
+
+
+def _once(key, make):
+    """``make()`` once per key (the newest few kept)."""
+    if key in _ONCE:
+        return _ONCE[key]
+    value = make()
+    if len(_ONCE) >= _ONCE_MAX:
+        _ONCE.pop(next(iter(_ONCE)))
+    _ONCE[key] = value
+    return value
+
+
+def _stamp(path) -> tuple:
+    try:
+        info = Path(path).stat()
+        return (str(path), info.st_mtime_ns, info.st_size)
+    except OSError:
+        return (str(path), 0, 0)
+
+
+def _heard_words(context: AppContext) -> list[tuple[str, float]]:
+    """The words Whisper heard in the original, on the timing's time line
+    (the karaoke's). v1.0.55: worked out once per transcription and
+    alignment, not for every variant."""
+    step = context.store.get_step("align") or {}
+    key = ("heard", _stamp(transcript_cache(context, TRACK_ORIGINAL)),
+           json.dumps(step.get("regions"), sort_keys=True, default=str))
+    return list(_once(key, lambda: _heard_words_now(context)))
+
+
+def _heard_words_now(context: AppContext) -> list[tuple[str, float]]:
+    from .lyrics_fetch import normal_words
+
+    try:
+        segments = load_segments(context, TRACK_ORIGINAL)
+    except Exception:  # noqa: BLE001 - no transcript, no judgement
+        return []
+    regions = _regions(context)
+    out = []
+    for segment in segments:
+        for word in segment.words:
+            at = align.project_time(float(word.start), regions)
+            out.extend((text, at) for text in normal_words(word.text))
+    return out
+
+
+def song_names(context: AppContext) -> tuple[str, str]:
+    """Artist and title of the song: as filled in for the video credits
+    (the project's own, v1.0.51 - a project opened for reading has them
+    only in its store), else from the original audio's title tag."""
+    saved = context.store.get_meta("video_titles") or {}
+    if str(saved.get("orig_title") or "").strip():
+        return (str(saved.get("orig_artist") or "").strip(),
+                str(saved["orig_title"]).strip())
+    video = context.config.video
+    if video.orig_title:
+        return video.orig_artist, video.orig_title
+    from . import lyrics_fetch, video_trial
+
+    original = filesystem.find_audio_file(context.paths.input_dir,
+                                          TRACK_ORIGINAL)
+    if original is None:
+        return "", ""
+    return lyrics_fetch.clean_title(video_trial._tag_title(original))
+
+
+def original_duration(context: AppContext) -> float | None:
+    """Duration of the original audio in seconds, if determinable
+    (v1.0.51: LRCLIB's version of that length)."""
+    audio = filesystem.find_audio_file(context.paths.input_dir,
+                                       TRACK_ORIGINAL)
+    if audio is None or not ffmpeg.is_available():
+        return None
+    try:
+        return ffmpeg.probe(audio).duration
+    except ffmpeg.FfmpegError:
+        return None
+
+
+def _coupled(context: AppContext, coupling: dict | None
+             ) -> tuple[list[dict], dict[int, int]]:
+    """The lines of the original and which of them each karaoke line is
+    coupled to - from ``coupling`` or as the timing step kept it."""
+    if coupling is None:
+        coupling = context.store.get_step("coupling") or {}
+    items = list(coupling.get("original_items") or [])
+    mapping = {}
+    for key, value in (coupling.get("mapping") or {}).items():
+        try:
+            mapping[int(key)] = int(value)
+        except (TypeError, ValueError):
+            continue
+    return items, mapping
+
+
+def _sung_texts(timed: tuple, items: list[dict], mapping: dict[int, int]
+                ) -> list[str]:
+    """B746: per line the text the original sings there (the karaoke text
+    of the owner's songs is mostly another text)."""
+    out = []
+    for line in timed:
+        item = mapping.get(line.index)
+        out.append(items[item]["text"] if item is not None and
+                   0 <= item < len(items) else line.text)
+    return out
+
+
+def _lrclib_anchors(context: AppContext, timed: tuple,
+                    coupling: dict | None = None) -> tuple:
+    """B740: LRCLIB as a safety net - through the lines of the original
+    the karaoke lines are coupled to (:mod:`modules.line_repair`)."""
+    from . import line_repair, synced_lyrics
+
+    artist, title = song_names(context)
+    if not title or not timed:
+        return timed
+    try:
+        synced = synced_lyrics.get(artist, title,
+                                   original_duration(context))
+    except Exception:  # noqa: BLE001 - a help, never the timing
+        logger.exception(t("log_lrclib_anchor_failed"))
+        return timed
+    if synced is None:
+        return timed
+    items, mapping = _coupled(context, coupling)
+    if not items:
+        return timed
+    paired = line_repair.pair_with_original(
+        [(line.text, line.start) for line in synced.lines
+         if line.text.strip()], [item["text"] for item in items])
+    lines, info = line_repair.lrclib_safety_net(
+        timed, [mapping.get(line.index) for line in timed],
+        [float(item["start"]) for item in items], paired)
+    if info.get("moved"):
+        logger.info(t("log_lrclib_anchored"), info["moved"],
+                    info.get("inliers"))
+    return tuple(lines)
+
+
+def _copy_heard_repeats(context: AppContext, timed: tuple,
+                        coupling: dict | None = None) -> tuple:
+    """B741: a run of lines Whisper did not hear that was heard elsewhere
+    in the song (a chorus) takes that run's timing - heard judged on the
+    original's words (B746)."""
+    from . import line_repair
+
+    if not timed:
+        return timed
+    items, mapping = _coupled(context, coupling)
+    shares = line_repair.heard_shares(timed, _heard_words(context),
+                                      _sung_texts(timed, items, mapping))
+    lines, info = line_repair.copy_heard_runs(timed, shares)
+    if info["moved"]:
+        logger.info(t("log_repeats_copied"), info["moved"], info["runs"])
+    return tuple(lines)
+
+
+def _chorus_by_music(context: AppContext, timed: tuple,
+                     coupling: dict | None = None) -> tuple:
+    """B750: a chorus Whisper did not hear placed where the music of the
+    same chorus, heard elsewhere, comes back (on the karaoke's music)."""
+    from . import line_repair, video_learning
+
+    if not timed:
+        return timed
+    items, mapping = _coupled(context, coupling)
+    shares = line_repair.heard_shares(timed, _heard_words(context),
+                                      _sung_texts(timed, items, mapping))
+    if not any(share < line_repair.NOT_HEARD for share in shares):
+        return timed
+    try:
+        music = prepare_track(context, TRACK_KARAOKE)
+        chroma = _once(("chroma", _stamp(music)),
+                       lambda: video_learning._chroma(music))
+    except Exception:  # noqa: BLE001 - a help, never the timing
+        logger.exception(t("log_lrclib_anchor_failed"))
+        return timed
+    if chroma.shape[1] == 0:
+        return timed
+    rate = video_learning.CHROMA_SR / video_learning.CHROMA_HOP
+    lines, info = line_repair.place_by_music(
+        timed, shares, _sung_texts(timed, items, mapping), chroma, rate)
+    if info["moved"]:
+        logger.info(t("log_chorus_by_music"), info["moved"], info["runs"])
+    return tuple(lines)
+
+
+def _repair_unheard(context: AppContext, timed: tuple,
+                    coupling: dict | None = None) -> tuple:
+    """The lines Whisper did not hear, after the onsets: first by a
+    chorus heard elsewhere (B741), then LRCLIB as a safety net (B740) -
+    in the app and in the yardsticks alike."""
+    before = timed
+    try:
+        timed = _chorus_by_music(context, timed, coupling)
+        timed = _copy_heard_repeats(context, timed, coupling)
+        timed = _lrclib_anchors(context, timed, coupling)
+    except Exception:  # noqa: BLE001 - must never break the timing
+        logger.exception(t("log_lrclib_anchor_failed"))
+        return timed
+    return _words_in_moved_lines(context, before, timed)
+
+
+#: B752: room around a line a source placed, for its words (seconds).
+MOVED_ROOM_S = 0.15
+
+
+def moved_rows(before: Sequence, after: Sequence) -> list[int]:
+    """B752: the lines a repair put elsewhere."""
+    return [n for n, (old, new) in enumerate(zip(before, after))
+            if abs(old.start - new.start) > 0.02
+            or abs(old.end - new.end) > 0.02]
+
+
+def _words_in_moved_lines(context: AppContext, before: tuple,
+                          timed: tuple) -> tuple:
+    """B752: a line a source placed (a chorus, LRCLIB) has a fairly exact
+    start and end; its words were only scaled into it. Lay them on the
+    voice again, but only within that line (and a little room)."""
+    rows = [n for n in moved_rows(before, timed)
+            if not timed[n].bg and not timed[n].disabled]
+    if not rows or not word_alignment.is_available():
+        return timed
+    language = _language_for(context, TRACK_ORIGINAL)
+    vocals = ensure_original_vocals(context)
+    if vocals is None or language in ("", "auto"):
+        return timed
+    from . import block_timing
+    from . import timing as _timing
+
+    step = context.store.get_step("align")
+    regions = (align.regions_from_dicts(step["regions"])
+               if step is not None else ())
+    back = lambda seconds: align.project_time_reverse(  # noqa: E731
+        seconds, regions)
+    project = lambda seconds: align.project_time(seconds, regions)  # noqa: E731
+    spans, kept = [], []
+    for row in rows:
+        line = timed[row]
+        words = _line_words(line)
+        if not words:
+            continue
+        spans.append((back(max(0.0, line.start - MOVED_ROOM_S)),
+                      back(line.end + MOVED_ROOM_S), words))
+        kept.append(row)
+
+    def work():
+        found = _align_known_text(vocals, spans, language)
+        out = list(timed)
+        for row, words in zip(kept, found):
+            line = out[row]
+            laid = block_timing.lay_words(
+                line, [(text, project(start), project(end), score)
+                       for text, start, end, score in words],
+                block_timing.LYRICS_LEAST)
+            # the source's start and end stay; only the words inside move
+            out[row] = _timing._reflow_line(laid, line.start, line.end) \
+                if laid.syllables else laid
+        return out
+
+    return _block_model(context, "b752", timed, work)
+
+
 def _retime_from_templates(context: AppContext, timed: tuple) -> tuple:
     """Repair implausible line timings from a measured template (B380)."""
     from . import timing_template
@@ -7672,6 +8069,285 @@ def _snap_lines_to_onsets(context: AppContext, timed: tuple) -> tuple:
     B633-B635) - the fine-tuning on top of the structure, in the app and
     in the yardstick alike."""
     return _stem_models(context, _snap_vocal_onsets(context, timed))
+
+
+#: B758: room around a line for the two aligners (seconds).
+TWO_ALIGNERS_ROOM_S = 0.30
+
+
+def _words_by_two_aligners(context: AppContext, timed: tuple) -> tuple:
+    """B758: every line's words laid on the voice by WhisperX and by MMS
+    (:mod:`modules.mms_align`); where they agree, their middle."""
+    if not _two_aligners_ready(context, timed):
+        return timed
+
+    def work():
+        laid = _two_aligner_words(context, timed, TWO_ALIGNERS_ROOM_S)
+        # v1.0.59 (B782): in these languages the lines stay where they
+        # were and only their words are laid anew
+        if _language_for(context, TRACK_ORIGINAL) in KEEP_LINES_LANGUAGES:
+            laid = [keep_bounds(new, old) for new, old in zip(laid, timed)]
+        return laid
+
+    return _block_model(context, "b758", timed, work)
+
+
+#: v1.0.59 (B782): the languages in which the two aligners move the
+#: words only, not the lines. Their lines got worse when the aligners
+#: moved them: German -2.8 points in 1.5.16 (v1.0.56), the owner's Dutch
+#: songs -1.8 in 1.5.22 (v1.0.58, 12 songs better without, 5 worse),
+#: while English (+6.6), Spanish (+4.8) and French (+3.3) gained; the
+#: words gained in every language.
+KEEP_LINES_LANGUAGES = ("nl", "de")
+
+
+def _two_aligners_ready(context: AppContext, timed) -> bool:
+    from . import mms_align
+
+    if not (timed and word_alignment.is_available()
+            and mms_align.is_available()):
+        return False
+    language = _language_for(context, TRACK_ORIGINAL)
+    return language not in ("", "auto") and \
+        ensure_original_vocals(context) is not None
+
+
+def _two_aligner_words(context: AppContext, timed, room: float) -> list:
+    """The lines with their words laid by both aligners (B758), each
+    line looked for within ``room`` around it (never past the middle to
+    its neighbour)."""
+    from . import block_timing, mms_align
+
+    language = _language_for(context, TRACK_ORIGINAL)
+    vocals = ensure_original_vocals(context)
+    step = context.store.get_step("align")
+    regions = (align.regions_from_dicts(step["regions"])
+               if step is not None else ())
+    back = lambda seconds: align.project_time_reverse(  # noqa: E731
+        seconds, regions)
+    project = lambda seconds: align.project_time(seconds, regions)  # noqa: E731
+    rows = [i for i, line in enumerate(timed)
+            if not line.bg and not line.disabled and line.end > line.start]
+    spans, kept = [], []
+    for n, row in enumerate(rows):
+        line = timed[row]
+        low = line.start - room
+        high = line.end + room
+        if n > 0:
+            low = max(low, (timed[rows[n - 1]].end + line.start) / 2.0)
+        if n + 1 < len(rows):
+            high = min(high, (line.end + timed[rows[n + 1]].start) / 2.0)
+        words = _line_words(line)
+        if words:
+            spans.append((back(max(0.0, low)), back(high), words))
+            kept.append(row)
+    first = _align_known_text(vocals, spans, language)
+    from . import disk, result_store
+
+    def lay(asked):
+        def second_now():
+            audio = word_alignment._load_mono_16k(vocals)
+            if audio is None:
+                return None
+            return mms_align.align(audio, asked)
+
+        return result_store.kept_piece(
+            "mms_words", Path(vocals), second_now,
+            describe={"file": Path(vocals).name},
+            spans=[[float(low), float(high), list(words)]
+                   for low, high, words in asked],
+            torchaudio=result_store.package_version("torchaudio"))
+
+    try:
+        # v1.0.60 (B792): kept in the store, as the first aligner's words;
+        # v1.0.62 (B796): each line span laid once in a round
+        second = _by_span("mms", vocals, "", list(spans), lay)
+    except disk.NotEnoughRoom:
+        return list(timed)          # said once, by the check itself
+    if second is None:
+        return list(timed)
+    out = list(timed)
+    for row, mine, theirs in zip(kept, first, second):
+        words = mms_align.together(mine, theirs)
+        out[row] = block_timing.lay_words(
+            out[row], [(text, project(a), project(b), score)
+                       for text, a, b, score in words],
+            block_timing.LYRICS_LEAST)
+    return out
+
+
+#: v1.0.59 (B779): around a line kept as it is, its words are looked for
+#: this far (the aligners need a little of the voice around a word).
+KEPT_LINES_ROOM_S = 0.15
+
+
+def words_within_lines(context: AppContext, timed) -> list:
+    """B779: new word times for lines whose start and end stay exactly as
+    they are (the owner's hand timing): both aligners lay the words
+    (B758), then every line is put back on its own bounds
+    (:func:`keep_bounds`). Lines that cannot be done keep their words."""
+    if not _two_aligners_ready(context, timed):
+        return list(timed)
+    laid = _two_aligner_words(context, timed, KEPT_LINES_ROOM_S)
+    return [keep_bounds(new, old) for new, old in zip(laid, timed)]
+
+
+def relay_words(context: AppContext, timed, rows) -> list:
+    """v1.0.61 (B794): the words of the lines ``rows`` (moved by hand in
+    the timing editor) laid anew by both aligners inside their new start
+    and end (:func:`words_within_lines`); the other lines as they are."""
+    timed = list(timed)
+    rows = sorted({int(r) for r in rows if 0 <= int(r) < len(timed)})
+    if not rows:
+        return timed
+    laid = words_within_lines(context, tuple(timed[r] for r in rows))
+    for row, line in zip(rows, laid):
+        timed[row] = line
+    return timed
+
+
+def keep_bounds(new, old):
+    """``new``'s syllables inside ``old``'s start and end: the first
+    starts at the start, the last ends at the end, none outside, in
+    order. With other syllables than ``old`` (it should not happen) or
+    without room, ``old`` itself."""
+    from dataclasses import replace
+
+    start, end = float(old.start), float(old.end)
+    syls = list(new.syllables)
+    if len(syls) != len(old.syllables) or not syls or end <= start:
+        return old
+    least = 0.02
+    if (end - start) < least * len(syls):
+        return old
+    starts = []
+    for n, syl in enumerate(syls):
+        moment = min(max(float(syl.start), start),
+                     end - least * (len(syls) - n))
+        if starts:
+            moment = max(moment, starts[-1] + least)
+        starts.append(moment)
+    starts[0] = start
+    out = []
+    for n, syl in enumerate(syls):
+        nxt = starts[n + 1] if n + 1 < len(syls) else end
+        stop = min(max(float(syl.end), starts[n] + least), nxt)
+        if n + 1 == len(syls):
+            stop = end
+        out.append(replace(syl, start=round(starts[n], 3),
+                           end=round(stop, 3)))
+    return replace(old, syllables=tuple(out))
+
+
+#: B759: how far a doubtful line start is pulled onto the beat grid.
+BEAT_REACH_S = 0.15
+#: B759: the qualities that are no doubt.
+SURE_QUALITIES = ("high", "syllable", "word")
+
+
+def lines_to_grid(timed: Sequence, grid: Sequence[float],
+                  reach: float = BEAT_REACH_S) -> tuple[list, int]:
+    """B759: every line placed with doubt (a weak quality, or laid on)
+    whose start lies within ``reach`` of a beat or half beat starts on
+    it.
+
+    v1.0.59: only the START moves; the end stays (the line's syllables
+    are scaled into it). Before, the whole line was shifted and a shift
+    was refused whenever it would touch a neighbour - and karaoke lines
+    almost always touch: in 178 songs not one line moved. A start that
+    goes earlier now takes it from the end of the line before, as long
+    as that line keeps :data:`GRID_MIN_LINE_S`."""
+    import bisect
+
+    from . import timing as _timing
+
+    grid = sorted(grid)
+    out, moved = list(timed), 0
+    for n, line in enumerate(out):
+        if line.bg or line.disabled or (line.quality in SURE_QUALITIES
+                                        and not line.made):
+            continue
+        at = bisect.bisect_left(grid, line.start)
+        near = [g for g in grid[max(0, at - 1):at + 1]
+                if abs(g - line.start) <= reach]
+        if not near:
+            continue
+        target = min(near, key=lambda g: abs(g - line.start))
+        if abs(target - line.start) < 0.01:
+            continue
+        if line.end - target < GRID_MIN_LINE_S:
+            continue
+        before = _grid_neighbour(out, n)
+        if before is not None and target < out[before].end:
+            if target - out[before].start < GRID_MIN_LINE_S:
+                continue
+            out[before] = _timing._reflow_line(out[before],
+                                               out[before].start, target)
+        out[n] = _timing._reflow_line(line, target, line.end)
+        moved += 1
+    return out, moved
+
+
+#: B759 (v1.0.59): no line is made shorter than this by the beat grid.
+GRID_MIN_LINE_S = 0.6
+
+
+def _grid_neighbour(lines: Sequence, n: int) -> int | None:
+    """The sung line before line ``n`` (not a background line)."""
+    for m in range(n - 1, -1, -1):
+        if not lines[m].bg and not lines[m].disabled:
+            return m
+    return None
+
+
+def beat_grid(beats: Sequence[float]) -> list[float]:
+    """The beats and the half beats between them."""
+    grid = list(beats)
+    grid += [(a + b) / 2.0 for a, b in zip(beats, beats[1:])]
+    return sorted(grid)
+
+
+def _lines_to_beats(context: AppContext, timed: tuple) -> tuple:
+    """B759: see :func:`lines_to_grid`, on the beats of the karaoke."""
+    if not timed:
+        return timed
+    try:
+        from . import rhythm
+
+        track = prepare_track(context, TRACK_KARAOKE)
+        beats = _once(("beats", _stamp(track)),
+                      lambda: rhythm.beat_times(track))
+        if len(beats) < 8:
+            return timed
+        out, moved = lines_to_grid(timed, beat_grid(beats))
+        if moved:
+            logger.info(t("log_lines_on_beat"), moved)
+        return tuple(out)
+    except Exception:  # noqa: BLE001 - a refinement, never the timing
+        logger.exception(t("log_beats_failed"))
+        return timed
+
+
+def _words_on_notes(context: AppContext, timed: tuple) -> tuple:
+    """B756: the syllable starts onto the note starts of the voice
+    (:mod:`modules.note_onsets`). Never breaks the timing."""
+    if not timed:
+        return timed
+    try:
+        from . import note_onsets
+
+        vocals = ensure_original_vocals(context)
+        if vocals is None:
+            return timed
+        step = context.store.get_step("align")
+        regions = (align.regions_from_dicts(step["regions"])
+                   if step is not None else ())
+        return note_onsets.apply(
+            timed, vocals, lambda s: align.project_time(s, regions),
+            context.paths.cache_dir)
+    except Exception:  # noqa: BLE001 - a refinement, never the timing
+        logger.exception(t("log_notes_failed"))
+        return timed
 
 
 def _snap_vocal_onsets(context: AppContext, timed: tuple) -> tuple:
@@ -7883,6 +8559,42 @@ def _stem_models(context: AppContext, timed: tuple) -> tuple:
     return timed
 
 
+def _all_models_on(make):
+    """B791: ``make()`` with every model on that works after the
+    coupling."""
+    from . import model_register
+
+    with model_register.switched(model_register.all_models()):
+        return make()
+
+
+def _choose_by_own_score(context: AppContext, timed: tuple, redo) -> tuple:
+    """v1.0.60 (B791): the timing as made and the one ``redo()`` makes,
+    each given the program's own score (:mod:`modules.self_score`); the
+    better one is kept (on a tie the timing as made). Anything that goes
+    wrong keeps the timing as made."""
+    try:
+        other = tuple(redo())
+        from . import self_score
+
+        heard, onsets, envelope = self_score.signals(context)
+        mine = self_score.score(timed, heard, onsets, envelope).get(
+            self_score.CHOOSE_BY)
+        theirs = self_score.score(other, heard, onsets, envelope).get(
+            self_score.CHOOSE_BY)
+    except Exception:  # noqa: BLE001 - must never break the timing
+        logger.exception(t("log_own_choice_failed"))
+        return timed
+    if mine is None or theirs is None or \
+            theirs <= mine + self_score.CHOOSE_MARGIN:
+        logger.info(t("log_own_choice"), "baseline", mine, theirs)
+        context.store.set_meta("own_choice", "baseline")
+        return timed
+    logger.info(t("log_own_choice"), "all_models", mine, theirs)
+    context.store.set_meta("own_choice", "all_models")
+    return other
+
+
 def generate_timing(context: AppContext) -> tuple[Path, int, str]:
     """Make best-effort timing (``timing.json``) from the karaoke text.
 
@@ -7929,49 +8641,73 @@ def generate_timing(context: AppContext) -> tuple[Path, int, str]:
     # WHERE a line becomes shorter instead of only that it is short.
     stages: dict[str, list[tuple[float, float]]] = {
         "koppeling": [(line.start, line.end) for line in timed]}
+    coupled_lines = timed
 
-    # Smart clean-up: bound the durations to the base tempo, keep the order
-    # monotone, anchor the first sentence on the vocal onset (B106/B130/B133).
-    onset = ensure_vocal_onset(context)
-    duration = _karaoke_duration(context)
-    _gav = context.config.advanced
-    timed = timing_module.sanitize_timing(
-        timed, first_start=float(onset) if onset is not None else None,
-        song_duration=duration,
-        block_barrier=_gav.block_anchor_barrier,
-        weight_map={"syllable": _gav.anchor_weight_syllable,
-                   "high": _gav.anchor_weight_high,
-                   "word": _gav.anchor_weight_word,
-                   "onset": _gav.anchor_weight_onset},
-        active_windows=_vocal_windows(context))          # B336
-    # Fine-tuning on top of the sentence structure (B330): an estimated
-    # line start moves to the onset of the singing it belongs to. Never
-    # before the structure - see the docstring of ``snap_to_onsets``.
-    stages["zinnen"] = [(line.start, line.end) for line in timed]   # B408
-    timed = _snap_lines_to_onsets(context, timed)
-    # B415: snapping to the vocal onset is a step of its own and should
-    # therefore have a column of its own - otherwise two steps that can
-    # both shorten a line cannot be told apart.
-    stages["inzet"] = [(line.start, line.end) for line in timed]
-    # B380: a line whose duration cannot be right takes its timing from
-    # the same line elsewhere in the song, where it WAS heard properly.
-    # That is exactly where the error sits: repeated lines carry 1.89 s
-    # against 0.48 s for unique ones, and towards the end of a song the
-    # repetitions pile up.
-    timed = _retime_from_templates(context, timed)
-    # Default stress per word (B151); manually correctable. The
-    # stress weighs in immediately in the best-effort duration division.
-    timed = timing_module.apply_default_stress(timed)
-    timed = timing_module.redistribute_by_stress(timed)
-    # Mark inline crowd words (red) at syllable level (B179a).
-    timed = timing_module.apply_inline_crowd(timed, lines)
-    # Word/pause timing within the lines on the vocal energy (B234): pauses
-    # between words thus come into the timing. Falls back neatly.
-    try:
-        timed = _apply_energy_word_timing(context, timed)
-    except Exception:  # noqa: BLE001 - must never break the timing
-        logger.exception(t("log_energy_word_skipped"))
-    stages["woorden"] = [(line.start, line.end) for line in timed]   # B408
+    def shape(timed, stages):
+
+        # Smart clean-up: bound the durations to the base tempo, keep the order
+        # monotone, anchor the first sentence on the vocal onset (B106/B130/B133).
+        onset = ensure_vocal_onset(context)
+        duration = _karaoke_duration(context)
+        _gav = context.config.advanced
+        timed = timing_module.sanitize_timing(
+            timed, first_start=float(onset) if onset is not None else None,
+            song_duration=duration,
+            block_barrier=_gav.block_anchor_barrier,
+            weight_map={"syllable": _gav.anchor_weight_syllable,
+                       "high": _gav.anchor_weight_high,
+                       "word": _gav.anchor_weight_word,
+                       "onset": _gav.anchor_weight_onset},
+            active_windows=_vocal_windows(context))          # B336
+        # Fine-tuning on top of the sentence structure (B330): an estimated
+        # line start moves to the onset of the singing it belongs to. Never
+        # before the structure - see the docstring of ``snap_to_onsets``.
+        stages["zinnen"] = [(line.start, line.end) for line in timed]   # B408
+        timed = _snap_lines_to_onsets(context, timed)
+        # v1.0.48 (B740/B741): the lines Whisper did not hear
+        timed = _repair_unheard(context, timed, coupling or {})
+        # B415: snapping to the vocal onset is a step of its own and should
+        # therefore have a column of its own - otherwise two steps that can
+        # both shorten a line cannot be told apart.
+        stages["inzet"] = [(line.start, line.end) for line in timed]
+        # B380: a line whose duration cannot be right takes its timing from
+        # the same line elsewhere in the song, where it WAS heard properly.
+        # That is exactly where the error sits: repeated lines carry 1.89 s
+        # against 0.48 s for unique ones, and towards the end of a song the
+        # repetitions pile up.
+        timed = _retime_from_templates(context, timed)
+        # Default stress per word (B151); manually correctable. The
+        # stress weighs in immediately in the best-effort duration division.
+        timed = timing_module.apply_default_stress(timed)
+        timed = timing_module.redistribute_by_stress(timed)
+        # Mark inline crowd words (red) at syllable level (B179a).
+        timed = timing_module.apply_inline_crowd(timed, lines)
+        # Word/pause timing within the lines on the vocal energy (B234): pauses
+        # between words thus come into the timing. Falls back neatly.
+        try:
+            timed = _apply_energy_word_timing(context, timed)
+        except Exception:  # noqa: BLE001 - must never break the timing
+            logger.exception(t("log_energy_word_skipped"))
+        # v1.0.53 (B758): the words laid by a second aligner as well (MMS)
+        timed = _words_by_two_aligners(context, timed)
+        # v1.0.53 (B759): a line placed with doubt pulled onto the beat
+        timed = _lines_to_beats(context, timed)
+        # v1.0.53 (B756): a syllable start onto where the voice begins a note
+        timed = _words_on_notes(context, timed)
+        stages["woorden"] = [(line.start, line.end) for line in timed]   # B408
+        return timed
+
+    timed = shape(coupled_lines, stages)
+    # v1.0.60 (B791): the same steps once more with every model on, and
+    # the program keeps the timing its own score likes best (1.5.16 on
+    # v1.0.59: +0.8 points, 1.5.22: +1.5).
+    other_stages: dict[str, list[tuple[float, float]]] = dict(stages)
+    chosen = _choose_by_own_score(
+        context, timed, lambda: _all_models_on(
+            lambda: shape(coupled_lines, other_stages)))
+    if chosen is not timed:
+        timed = chosen
+        stages = other_stages
     # Phonetic segments within each word (B241): vowels longer, final
     # vowel stretched; language-independent. Falls back neatly.
     if context.config.advanced.phonetic_timing:
@@ -8837,7 +9573,7 @@ def next_video_target(target: Path) -> Path:
 
 
 def video_render_inputs(context: AppContext, text_source: str = "karaoke",
-                        audio_source: str = "karaoke"):
+                        audio_source: str = "karaoke", sync: bool = True):
     """Everything a render needs, as plain values (v1.0.21, so that a
     helper can render too): ``(context, lines, audio, logo, title,
     options)``; ``options`` are the keyword arguments of
@@ -8855,7 +9591,11 @@ def video_render_inputs(context: AppContext, text_source: str = "karaoke",
     # titles of whatever project happened to be open - or nothing at
     # all. Every render route now loads them itself.
     context = apply_project_titles(context)
-    sync_input_changes(context)          # B311
+    # v1.0.60 (B785): a render beside the project's own work (1.5.24) may
+    # not bring the project up to date: that rewrote timing.json and
+    # timing_auto.json and threw derived steps away in every project
+    if sync:
+        sync_input_changes(context)      # B311
     items = video_input_status(context)
     missing = [name for key, name, present, _ in items
                if not present and key not in VIDEO_INPUT_OPTIONAL]

@@ -55,12 +55,25 @@ WRITES_ON_PURPOSE = {
     "1.5.16": "fetches JamendoLyrics once into kt_data next to the "
               "program and makes every song in a scratch folder of its "
               "own; no project is read or written (tests/test_v1019.py)",
+    "1.5.21": "makes small copies of the karaoke videos in kt_data next "
+              "to the program and writes logs\\video_trial.json; the "
+              "projects are only read (title tags)",
     "1.5.18": "sends every helper a check through the work queue and "
               "keeps its report in logs\\helpers; no project is read or "
               "written (tests/test_v1021.py)",
     "1.5.14": "separates every song again from a copy next to the work "
               "queue and keeps the stems there; no project is written "
               "(tests/test_v1014.py)",
+    "1.5.23": "copies 45 seconds of one Jamendo song into a scratch "
+              "folder on every computer and works there; no project is "
+              "read or written",
+    "1.5.24": "writes, only after 1.5.16 measured a gain, a new "
+              "timing_words_<date>.json beside timing.json and a new "
+              "numbered video in each project's output; timing.json, the "
+              "input and the old videos are not touched",
+    "1.5.22": "copies every own song with a hand timing next to the "
+              "work queue and makes it there, through the helpers; the "
+              "projects are only read",
     "1.5.17": "fetches the MUSDB18 sample once into kt_data next to the "
               "program and separates it there; no project is read or "
               "written (tests/test_v1019.py)",
@@ -181,6 +194,10 @@ def _not_the_queue(names: list[str]) -> list[str]:
     return [name for name in names
             if name not in ("helper/", "helper/kt_work/")
             and not name.startswith("helper/kt_work/")
+            # v1.0.40 (B712): every answer of a test kept for analysis,
+            # next to the queue - the program's own record, no project.
+            and name not in ("helper/kt_data/", "helper/kt_data/analysis/")
+            and not name.startswith("helper/kt_data/analysis/")
             # v1.0.28 (B663): the yardstick's error per song, for the
             # test set - the program's own record, no project.
             and name not in ("config/", "config/song_errors.json")]

@@ -40,6 +40,13 @@ from .pipeline import AppContext, AnalyseResult, PipelineError
 
 logger = logging.getLogger(__name__)
 
+#: v1.0.51 (B749): how often the row of helpers is read again.
+HELPER_LOOK_MS = 5000
+#: v1.0.55 (B764): a helper with less free disk than this says so.
+LOW_ROOM_GB = 5.0
+#: v1.0.59 (B780): a round this long past its expected end is called late.
+LATE_S = 15 * 60.0
+
 #: B477: which outline setting belongs to which text colour. The video
 #: background gets none - that is not a letter. "After the singing" does
 #: have one: on the ACTIVE line that colour is still being read. A line
@@ -320,6 +327,10 @@ class MainWindow(QMainWindow):
         # v1.0.28 (B673): tests a closed or fallen program was running go
         # on, once the window stands.
         QTimer.singleShot(self.RESUME_AFTER_MS, self._resume_tests)
+        # v1.0.56 (B771): what the private parts watch for the owner
+        QTimer.singleShot(self.RESUME_AFTER_MS, self._start_watchers)
+        # v1.0.35: say it when the laptop's disk is nearly full.
+        QTimer.singleShot(self.RESUME_AFTER_MS, self._check_store_room)
 
     #: v1.0.28 (B673): how long after the start interrupted tests go on.
     RESUME_AFTER_MS = 4000
@@ -400,7 +411,93 @@ class MainWindow(QMainWindow):
         self._delete_button.clicked.connect(self._delete_project)
         self._delete_button.setEnabled(bool(self._context.config.song.title))
         layout.addWidget(self._delete_button)
+        # v1.0.46 (B736): a karaoke video of this song on YouTube
+        self._links_button = QPushButton(t("song_links_button"))
+        self._links_button.setToolTip(t("song_links_tip"))
+        self._links_button.clicked.connect(self._show_song_links)
+        self._links_button.setEnabled(bool(self._context.config.song.title))
+        layout.addWidget(self._links_button)
+        # v1.0.60 (B787): the new words of 1.5.24 taken over
+        self._words_button = QPushButton(t("adopt_words_button"))
+        self._words_button.setToolTip(t("adopt_words_tip"))
+        self._words_button.clicked.connect(self._adopt_words)
+        layout.addWidget(self._words_button)
+        self._update_words_button()
         return group
+
+    def _song_names(self) -> tuple[str, str]:
+        """Artist and title of the open project: from its original audio,
+        else the project's name."""
+        from . import lyrics_fetch, video_trial
+
+        folder = Path(self._context.paths.input_dir)
+        original = next((f for f in sorted(folder.glob("original.*"))
+                         if f.suffix.lower() in video_trial.ORIGINAL_SUFFIXES),
+                        None)
+        if original is not None:
+            artist, title = lyrics_fetch.clean_title(
+                video_trial._tag_title(original))
+            if title:
+                return artist, title
+        return "", self._context.config.song.title.replace("_", " ")
+
+    def _update_words_button(self) -> None:
+        from . import word_retime
+
+        found = None
+        if self._context.config.song.title:
+            try:
+                found = word_retime.newest_words(self._context)
+            except Exception:  # noqa: BLE001 - a button, not the window
+                found = None
+        self._words_button.setEnabled(found is not None)
+
+    def _adopt_words(self) -> None:
+        """B787: the newest new words (1.5.24) become the project's
+        timing, after asking; the old timing is kept beside it."""
+        from PySide6.QtWidgets import QMessageBox
+
+        from . import word_retime
+
+        source = word_retime.newest_words(self._context)
+        if source is None:
+            return
+        answer = QMessageBox.question(
+            self, t("adopt_words_button"),
+            t("adopt_words_ask").format(file=source.name))
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        kept = word_retime.adopt(self._context)
+        if kept is not None:
+            self._log(t("adopt_words_done").format(file=source.name,
+                                                   kept=kept.name))
+
+    def _show_song_links(self) -> None:
+        from PySide6.QtCore import Qt, QUrl
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtWidgets import QMenu
+
+        from . import song_links
+
+        artist, title = self._song_names()
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            found = song_links.links(artist, title, look_up=True)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if len(found) == 1:
+            QDesktopServices.openUrl(QUrl(found[0].url))
+            return
+        menu = QMenu(self)
+        for link in found:
+            text = (t("song_links_direct") if link.kind == "direct"
+                    else "") + link.label
+            action = menu.addAction(text)
+            action.triggered.connect(
+                lambda _on=False, url=link.url:
+                QDesktopServices.openUrl(QUrl(url)))
+        menu.exec(self._links_button.mapToGlobal(
+            self._links_button.rect().bottomLeft()))
 
     def _ask_yes_no(self, title: str, text: str) -> bool:
         """Yes/No question with translated buttons (Qt would otherwise
@@ -520,6 +617,10 @@ class MainWindow(QMainWindow):
         self._song_combo.blockSignals(False)
         if hasattr(self, "_delete_button"):
             self._delete_button.setEnabled(bool(current))
+        if hasattr(self, "_links_button"):
+            self._links_button.setEnabled(bool(current))
+        if hasattr(self, "_words_button"):
+            self._update_words_button()
 
     def _open_selected_project(self) -> None:
         """Switch to the chosen existing project (or the root)."""
@@ -1117,6 +1218,10 @@ class MainWindow(QMainWindow):
                                                 context)),
                                         block_links=pipeline.block_links(
                                             context),           # B601
+                                        # v1.0.61 (B794)
+                                        on_relay_words=lambda lines, rows:
+                                        pipeline.relay_words(context, lines,
+                                                             rows),
                                         parent=self)
             dialog.exec()
 
@@ -1955,8 +2060,68 @@ class MainWindow(QMainWindow):
 
         outer.addWidget(self._build_video_colors_group())
         outer.addWidget(self._build_theme_group())
+        outer.addWidget(self._build_word_timed_group())    # v1.0.55
+        # v1.0.42 (B715): where the original lyrics are fetched from
+        from . import lyrics_sites
+
+        outer.addWidget(lyrics_sites.build_group(tab))
+        outer.addWidget(self._build_store_group())         # B728
+        # v1.0.46 (B735): the groups of the private parts, when they are
+        # there (the YouTube key, the song lists)
+        from . import plugins
+
+        for build in plugins.registry().settings:
+            try:
+                outer.addWidget(build(tab, self._context))
+            except Exception:  # noqa: BLE001 - a plug-in, not the window
+                logger.exception(t("log_plugin_failed"),
+                                 getattr(build, "__module__", "?"))
         outer.addStretch()
         return tab
+
+    def _build_store_group(self) -> QGroupBox:
+        """v1.0.44 (B728): where separations and transcriptions are kept -
+        beside the data, or a disk in the network that the laptop and the
+        helpers reach by its network address."""
+        from . import result_store, work_queue
+
+        data_root = work_queue.data_root(work_queue.queue_for(self._context))
+        group = QGroupBox(t("store_group"))
+        layout = QVBoxLayout(group)
+        note = QLabel(t("store_group_note"))
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #666;")
+        layout.addWidget(note)
+        row = QHBoxLayout()
+        field = QLineEdit()
+        try:
+            field.setText((data_root / result_store.LOCATION_FILE).read_text(
+                encoding="utf-8").strip())
+        except OSError:
+            pass
+        field.setPlaceholderText(str(data_root / "store"))
+        row.addWidget(field, 1)
+        choose = QPushButton(t("store_choose"))
+        choose.clicked.connect(lambda: field.setText(
+            QFileDialog.getExistingDirectory(group, t("store_group"),
+                                             field.text()) or field.text()))
+        row.addWidget(choose)
+        keep = QPushButton(t("store_keep"))
+
+        def store_it() -> None:
+            wrong = result_store.set_location(data_root, field.text())
+            if wrong:
+                QMessageBox.warning(group, t("store_group"),
+                                    t("store_wrong").format(error=wrong))
+                return
+            result_store.configure(result_store.location(data_root))
+            QMessageBox.information(group, t("store_group"), t(
+                "store_kept").format(where=result_store.root()))
+
+        keep.clicked.connect(store_it)
+        row.addWidget(keep)
+        layout.addLayout(row)
+        return group
 
     def _color_button(self, hex_value: str,
                       handler) -> QPushButton:
@@ -2139,6 +2304,41 @@ class MainWindow(QMainWindow):
         self._populate_font_combo()
         self._log(t("video_colors_reset_log"))
 
+    def _build_word_timed_group(self) -> QGroupBox:
+        """v1.0.55: which own songs have a hand timing per word (the
+        tests compare words only for those)."""
+        from . import front_to_back, jamendo_trial, work_queue
+
+        group = QGroupBox(t("word_timed_group"))
+        group.setToolTip(t("word_timed_tip"))
+        layout = QVBoxLayout(group)
+        try:
+            queue = work_queue.queue_for(self._context)
+            chosen = jamendo_trial.word_timed(queue)
+            songs = front_to_back.songs_with_hand_timing(self._context)
+        except Exception:  # noqa: BLE001 - a setting, never the window
+            logger.exception(t("log_word_timed_failed"))
+            return group
+        boxes: dict[str, QCheckBox] = {}
+
+        def keep() -> None:
+            try:
+                jamendo_trial.set_word_timed(
+                    queue, [name for name, box in boxes.items()
+                            if box.isChecked()])
+            except OSError:
+                logger.exception(t("log_word_timed_failed"))
+
+        for song in songs:
+            box = QCheckBox(song)
+            box.setChecked(song in chosen)
+            box.toggled.connect(lambda _on: keep())
+            boxes[song] = box
+            layout.addWidget(box)
+        if not songs:
+            layout.addWidget(QLabel(t("word_timed_none")))
+        return group
+
     def _build_theme_group(self) -> QGroupBox:
         group = QGroupBox(t("theme_group"))
         layout = QVBoxLayout(group)
@@ -2218,6 +2418,8 @@ class MainWindow(QMainWindow):
             button.clicked.connect(handler)
             layout.addWidget(button)
             self._step_buttons.append(button)
+            if handler == self._do_fill_cache:
+                self._tests_button = button      # v1.0.60 (B786)
         return group
 
     def _do_fill_cache(self) -> None:
@@ -2242,6 +2444,41 @@ class MainWindow(QMainWindow):
         self._start_tests(actions, panel.scope(), panel.remeasure(),
                           panel.heavy_choice(), panel.stop_helpers())
 
+    def _check_store_room(self) -> None:
+        from . import result_store
+
+        text = result_store.say_if_low(force=True)
+        if text:
+            self._log(text)
+
+    def _start_watchers(self) -> None:
+        from . import plugins
+
+        for start in plugins.registry().watchers:
+            try:
+                start(self)
+            except Exception:  # noqa: BLE001 - a private part, not the window
+                logger.exception(t("log_plugin_failed"), getattr(
+                    start, "__module__", "?"))
+
+    def tests_busy(self) -> bool:
+        """v1.0.56: a test (or other work) runs in the window."""
+        return self._worker is not None and self._worker.isRunning()
+
+    def start_tests_by_code(self, codes, scope: str = "all",
+                            remeasure: bool = False) -> list[str]:
+        """v1.0.56 (B771): the tests with these codes, as if ticked in the
+        panel and started; the codes it started. Only codes of the panel."""
+        from . import test_panel
+
+        known = {a.code: a for a in test_panel.runnable_actions()}
+        actions = [known[code] for code in codes if code in known]
+        if not actions or self.tests_busy():
+            return []
+        scope = scope if scope in test_panel.SCOPES else "all"
+        self._start_tests(actions, scope, bool(remeasure), [], False)
+        return [a.code for a in actions]
+
     def _resume_tests(self) -> None:
         """v1.0.28 (B673): the tests a closed or fallen program was
         running go on at once - the queue keeps every answer that came
@@ -2253,12 +2490,15 @@ class MainWindow(QMainWindow):
         found = test_panel.interrupted(self._context.paths.logs_dir)
         if found is None:
             return
-        actions = [a for a in test_panel.visible_actions()
+        actions = [a for a in test_panel.runnable_actions()
                    if a.code in found["codes"]]
         self._log(t("tests_resumed").format(
             codes=", ".join(a.code for a in actions), at=found.get("at", "")))
+        # v1.0.65: never measure again on a resume - that gave up the run
+        # that was going on and began all its rounds anew (17 Oct: 79
+        # rounds of 1.5.16 again beside 41 that still waited)
         self._start_tests(actions, str(found.get("scope") or "all"),
-                          bool(found.get("remeasure")),
+                          False,
                           list(found.get("heavy") or ()),
                           bool(found.get("stop_helpers")))
 
@@ -2275,9 +2515,24 @@ class MainWindow(QMainWindow):
     def _start_tests(self, actions, scope: str, remeasure: bool,
                      heavy, stop_helpers: bool = False) -> None:
         context = self._context
-        from . import test_panel, work_queue
+        from . import plugins, test_panel, work_queue
 
         work_queue.clear_finish()
+        # v1.0.63 (B798): a private part may ask first (this computer away
+        # from home: does it compute along?)
+        for hook in plugins.registry().before_tests:
+            try:
+                hook(self)
+            except Exception:  # noqa: BLE001 - a question, never the start
+                logger.exception(t("log_plugin_failed"), "before_tests")
+        # v1.0.60 (B786): button 1.5 yellow however the tests began - by
+        # hand, through the command file or carried on after a restart
+        button = getattr(self, "_tests_button", None)
+        if button is not None:
+            if not hasattr(self, "_busy_buttons"):
+                self._busy_buttons = set()
+            self._busy_buttons.add(button)
+            self._apply_busy_style(button, True)
         # B359: the radio buttons at the bottom of the panel did
         # nothing. The choice applies to this run and is set afresh every
         # time, so a previous choice never lingers.
@@ -2311,9 +2566,13 @@ class MainWindow(QMainWindow):
 
         def task(progress: Any, message: Any) -> list[tuple[str, str]]:
             results: list[tuple[str, str]] = []
-            for action in actions:
-                if cancel.is_set() or work_queue.finishing():
-                    break
+            active: list = []           # [thread, box, action]
+
+            def busy_others() -> bool:
+                return sum(1 for item in active
+                           if item[0].is_alive()) > 1
+
+            def run_one(action) -> tuple[str, str]:
                 # v1.0.22: a job (filling the cache, the videos) is for
                 # every project; only the measurements take the test set.
                 test_panel.limit_to("all" if scope == "set"
@@ -2350,12 +2609,21 @@ class MainWindow(QMainWindow):
                 # report. B436: the CPU time beside the wall clock - runs
                 # far apart mean the machine was doing something else and
                 # the number cannot be compared with an earlier one.
-                test_panel.reset_alarms()
-                self._clear_slot_chips()
+                if not busy_others():
+                    test_panel.reset_alarms()
+                    self._clear_slot_chips()
                 started = _time.monotonic()
                 started_cpu = _time.process_time()
+                from . import work_queue as _queue
+
                 try:
                     text = action.function(context, report, cancel.is_set)
+                except _queue.StoppedEarly as exc:
+                    # B712: its rounds gave nothing usable - said, not
+                    # waited for.
+                    logger.warning(t("log_test_failed"), action.code)
+                    text = t("test_stopped_early").format(code=action.code,
+                                                          why=str(exc))
                 except Exception:  # noqa: BLE001 - one test may not stop the rest
                     logger.exception(t("log_test_failed"), action.code)
                     text = t("test_failed").format(code=action.code)
@@ -2381,10 +2649,51 @@ class MainWindow(QMainWindow):
                     test_panel.alarm_rows())
                 # B399: the worker processes may go once an action is done.
                 from . import measure_pool as _pool
-                _pool.close_pool()
+                if not busy_others():
+                    _pool.close_pool()
                 test_panel.remember_duration(action.code, seconds)
                 self._test_result.emit(action.code, text)
-                results.append((action.code, text))
+                return action.code, text
+
+            # v1.0.55 (B766): the next test begins as soon as the one
+            # before has no rounds waiting any more (only rounds being
+            # worked on, on the helpers) and this computer has no round of
+            # it running: the free computers go on with the next test, and
+            # each test still writes its own report when its last round is
+            # in.
+            pending = list(actions)
+            while pending or active:
+                for item in list(active):
+                    if not item[0].is_alive():
+                        active.remove(item)
+                        if "result" in item[1]:
+                            results.append(item[1]["result"])
+                if cancel.is_set() or work_queue.finishing():
+                    pending.clear()
+                may_start = pending and (
+                    not active or (work_queue.TAIL.is_set()
+                                   and work_queue.local_free()))
+                if may_start:
+                    action = pending.pop(0)
+                    work_queue.TAIL.clear()
+                    work_queue.NEWEST[0] = f"action:{action.code}"
+                    box: dict = {}
+
+                    def go(action=action, box=box) -> None:
+                        box["result"] = run_one(action)
+
+                    thread = threading.Thread(target=go, daemon=True)
+                    active.append([thread, box, action])
+                    thread.start()
+                    if active and len(active) > 1:
+                        logger.info(t("log_test_overlaps"), action.code,
+                                    active[0][2].code)
+                    continue
+                if not pending and active:
+                    for item in list(active):
+                        item[0].join(timeout=2.0)
+                else:
+                    cancel.wait(2.0)
             # B673: the run ended - all done, stopped, or stopped after
             # the current rounds: nothing to go on with at the next start.
             test_panel.forget_running(logs_dir)
@@ -2499,6 +2808,77 @@ class MainWindow(QMainWindow):
         else:
             second.setRange(0, 0)
 
+    def _helper_chip_busy(self) -> str:
+        color = self._context.config.theme.button_active or "#f2c200"
+        return (f"background:{color}; border:1px solid #c9a400;"
+                " border-radius:8px; padding:1px 6px;")
+
+    def _show_helpers(self) -> None:
+        """B749: who takes part in the running test, and who is busy."""
+        if not self._progress_rows[0].isVisible():
+            self._helper_row.setVisible(False)
+            return
+        try:
+            from . import work_queue
+
+            statuses = work_queue.queue_for(self._context).active_workers()
+        except Exception:  # noqa: BLE001 - a view, never the run
+            statuses = []
+        statuses = [st for st in statuses
+                    if st.get("state") in ("working", "waiting")]
+        statuses.sort(key=lambda st: (st.get("state") != "working",
+                                      str(st.get("worker", ""))))
+        while len(self._helper_chips) < len(statuses):
+            chip = QLabel("")
+            self._helper_layout.addWidget(chip)
+            self._helper_chips.append(chip)
+        for number, chip in enumerate(self._helper_chips):
+            if number >= len(statuses):
+                chip.setVisible(False)
+                continue
+            status = statuses[number]
+            name = str(status.get("worker", "?"))
+            busy = status.get("state") == "working"
+            job = str(status.get("job") or "")
+            text = f"{name}  {job}" if busy and job else name
+            # v1.0.59 (B778): waiting for an update
+            if status.get("state") == "updating":
+                text += "  " + t("helper_chip_update").format(
+                    have=status.get("version") or "?",
+                    coming=status.get("offered") or "?")
+            # v1.0.57 (B774): since when it is on this round
+            since = status.get("since")
+            if busy and isinstance(since, (int, float)):
+                import time as _time
+
+                text += "  " + t("helper_chip_since").format(
+                    at=_time.strftime("%H:%M", _time.localtime(since)))
+                # B777: and when it should be done
+                until = status.get("until")
+                if isinstance(until, (int, float)):
+                    text += ", " + t("helper_chip_until").format(
+                        end=_time.strftime("%H:%M", _time.localtime(until)))
+                    # v1.0.59 (B780): well past it - it may hang
+                    if _time.time() > until + LATE_S:
+                        text += "  " + t("helper_chip_late")
+            # v1.0.55 (B764): a computer short of room says so
+            free = status.get("free_gb")
+            if isinstance(free, (int, float)) and free < LOW_ROOM_GB:
+                text += "  " + t("helper_chip_low_room").format(
+                    free=f"{free:.0f}")
+            # v1.0.60 (B792): a computer that cannot reach the store
+            if status.get("store") is False:
+                text += "  " + t("helper_chip_no_store")
+            chip.setText(text)
+            chip.setStyleSheet(self._helper_chip_busy() if busy
+                               else self._CHIP_IDLE)
+            left = status.get("left_s")
+            chip.setToolTip(t("helper_chip_tip").format(
+                worker=name, job=job or "-",
+                left=f"{float(left) / 60:.0f}" if left else "-"))
+            chip.setVisible(True)
+        self._helper_row.setVisible(bool(statuses))
+
     def _show_slot_chips(self, count: int) -> None:
         """Make sure there are exactly ``count`` chips (B402)."""
         while len(self._slot_chips) < count:
@@ -2560,6 +2940,22 @@ class MainWindow(QMainWindow):
         self._slot_row.setVisible(False)
         outer.addWidget(self._slot_row)
 
+        # v1.0.51 (B749): the computers that take part in a test through
+        # the work queue - yellow while busy (with what), faint while they
+        # wait. Read every few seconds from the status every worker keeps
+        # in the queue; one that said nothing lately is not shown.
+        self._helper_row = QWidget()
+        self._helper_layout = QHBoxLayout(self._helper_row)
+        self._helper_layout.setContentsMargins(0, 0, 0, 0)
+        self._helper_layout.setSpacing(4)
+        self._helper_chips: list[QLabel] = []
+        self._helper_row.setVisible(False)
+        outer.addWidget(self._helper_row)
+        self._helper_timer = QTimer(self)
+        self._helper_timer.setInterval(HELPER_LOOK_MS)
+        self._helper_timer.timeout.connect(self._show_helpers)
+        self._helper_timer.start()
+
         #: Coupling track -> bar during (parallel) detection.
         self._track_bars: dict[str, QProgressBar] = {}
 
@@ -2574,9 +2970,20 @@ class MainWindow(QMainWindow):
         self._finish_button.setToolTip(t("stop_after_current_hint"))
         self._finish_button.setEnabled(False)
         self._finish_button.clicked.connect(self._finish_tests)
+        # v1.0.65 (B799): done before a moment, then the program closes
+        self._before_button = QPushButton(t("stop_before_button"))
+        self._before_button.setToolTip(t("stop_before_tip_program"))
+        self._before_button.clicked.connect(self._ask_stop_before)
+        self._stop_before_at: float | None = None
+        self._stop_before_busy = False
+        self._before_timer = QTimer(self)
+        self._before_timer.setInterval(15000)
+        self._before_timer.timeout.connect(self._check_stop_before)
+        self._before_timer.start()
         self._status = QLabel(t("ready"))
         bottom.addWidget(self._stop_button)
         bottom.addWidget(self._finish_button)
+        bottom.addWidget(self._before_button)
         bottom.addWidget(self._status, stretch=2)
         outer.addLayout(bottom)
         return container
@@ -2631,6 +3038,59 @@ class MainWindow(QMainWindow):
     #: stops within a second; ffmpeg and Demucs look at nothing at all
     #: and would otherwise finish their three minutes.
     HARD_STOP_MS = 5000
+
+    def _ask_stop_before(self) -> None:
+        from . import stop_before, work_queue
+
+        if self._stop_before_at is not None:
+            # set: one click takes it back, as "stop after the current"
+            chosen, moment = True, None
+        else:
+            chosen, moment = stop_before.ask(self, None)
+        if not chosen:
+            return
+        self._stop_before_at = moment
+        self._stop_before_busy = self.tests_busy()
+        work_queue.STOP_BEFORE = moment
+        if moment is None:
+            self._before_button.setText(t("stop_before_button"))
+            self._log(t("stop_before_taken_back"))
+            return
+        self._before_button.setText(t("stop_before_undo_at").format(
+            at=stop_before.label(moment)))
+        self._log(t("stop_before_program").format(
+            at=stop_before.label(moment)))
+
+    def _check_stop_before(self) -> None:
+        """B799: the moment come, the work stopped and the program closed;
+        before it, closed once the work that ran is done."""
+        import time as _time
+
+        moment = self._stop_before_at
+        if moment is None:
+            return
+        busy = self.tests_busy()
+        if _time.time() >= moment:
+            if busy:
+                if getattr(self, "_active_cancel", None) is not None and \
+                        not self._active_cancel.is_set():
+                    self._log(t("stop_before_now"))
+                    self._stop_current()
+                return              # closed at the next look, when stopped
+            self._close_for_stop_before()
+            return
+        if busy:
+            self._stop_before_busy = True
+        elif self._stop_before_busy:
+            self._close_for_stop_before()
+
+    def _close_for_stop_before(self) -> None:
+        from . import work_queue
+
+        logger.info(t("log_stop_before_close"))
+        work_queue.STOP_BEFORE = None
+        self._stop_before_at = None
+        self.close()
 
     def _stop_current(self) -> None:
         """Cancel the running (cancellable) task."""

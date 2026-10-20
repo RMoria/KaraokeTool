@@ -533,6 +533,10 @@ def _parse_search_words(value: Any) -> tuple[str, ...]:
     return words
 
 
+#: Settings older versions wrote and this one no longer has.
+RETIRED_KEYS = frozenset({"separation"})
+
+
 def _dataclass_from_mapping(cls: type, mapping: Any) -> Any:
     """Build a dataclass from a dict and ignore unknown keys."""
     if not isinstance(mapping, dict):
@@ -541,8 +545,13 @@ def _dataclass_from_mapping(cls: type, mapping: Any) -> Any:
         )
     known = {f.name for f in fields(cls)}
     unknown = set(mapping) - known
-    if unknown:
-        logger.warning(t("log_unknown_keys"), cls.__name__, sorted(unknown))
+    # v1.0.53: a setting the program itself retired is no news each start
+    retired = unknown & RETIRED_KEYS
+    if retired:
+        logger.debug(t("log_unknown_keys"), cls.__name__, sorted(retired))
+    if unknown - retired:
+        logger.warning(t("log_unknown_keys"), cls.__name__,
+                       sorted(unknown - retired))
     return cls(**{key: mapping[key] for key in mapping if key in known})
 
 

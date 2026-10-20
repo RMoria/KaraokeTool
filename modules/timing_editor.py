@@ -1438,9 +1438,12 @@ class TimingEditorDialog(QDialog):
                  restore_words: Sequence[tuple[int, int]] = (),
                  moved_word_restores: Sequence[tuple[int, int]] = (),
                  block_links: Sequence[Sequence[int]] = (),
+                 on_relay_words: Callable[..., list] | None = None,
                  parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(t("editor_timing_title"))
+        # v1.0.61 (B794): the words of lines moved here laid anew
+        self._on_relay_words = on_relay_words
         self.setWindowFlags(Qt.WindowType.Window
                             | Qt.WindowType.WindowMinMaxButtonsHint
                             | Qt.WindowType.WindowCloseButtonHint)
@@ -1467,6 +1470,8 @@ class TimingEditorDialog(QDialog):
         repaired = spread_flattened(self._lines)
         if repaired:
             logger.info(t("log_timing_flat_repaired"), repaired)
+        self._initial_bounds = {n: line_bounds(line)
+                                for n, line in enumerate(self._lines)}
         self._originals = originals or []
         self._initial_original = {
             o["line_no"]: (round(o["start"], 3), round(o["end"], 3))
@@ -1520,6 +1525,11 @@ class TimingEditorDialog(QDialog):
         # on the one song where the user really had moved syllables by
         # hand; a button that promises something it does not deliver is
         # worse than no button.
+        if on_relay_words is not None:
+            relay_button = QPushButton(t("relay_words_button"))
+            relay_button.setToolTip(t("relay_words_tip"))
+            relay_button.clicked.connect(self._relay_words)
+            toolbar.addWidget(relay_button)
         reset_button = QPushButton(t("reset_original"))
         save_button = QPushButton(t("save_timing"))
         close_button = QPushButton(t("close"))
@@ -1713,6 +1723,35 @@ class TimingEditorDialog(QDialog):
         self._shutdown_playback()
         super().closeEvent(event)
 
+    def moved_rows(self) -> list[int]:
+        """B794: the lines whose start or end differs from when the
+        editor opened."""
+        return [n for n, line in enumerate(self._lines)
+                if line_bounds(line) != self._initial_bounds.get(n)]
+
+    def _relay_words(self) -> None:
+        rows = self.moved_rows()
+        if not rows or self._on_relay_words is None:
+            self._notice(t("relay_words_none"))
+            return
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            laid = self._on_relay_words(
+                tuple(_from_dict(line) for line in self._lines), rows)
+            changed = apply_relaid(self._lines, laid, rows)
+        except Exception as exc:  # noqa: BLE001 - the editor stays
+            logger.exception(t("log_relay_words_failed"))
+            self._notice(t("relay_words_failed").format(
+                error=str(exc)[:200]))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._canvas.update()
+        self._notice(t("relay_words_done").format(lines=changed,
+                                                  moved=len(rows)))
+
     def _save(self) -> None:
         overrides: dict[str, list[float]] = {}
         for original in self._originals:
@@ -1767,6 +1806,42 @@ class TimingEditorDialog(QDialog):
                 line["restore_words"] = words.get(int(line["index"]), [])
             self._canvas.set_lines(self._lines)
         self._canvas.set_originals(originals)
+
+
+def line_bounds(line: dict) -> tuple[float, float] | None:
+    syllables = line.get("syllables") or []
+    if not syllables:
+        return None
+    return (round(float(syllables[0]["start"]), 3),
+            round(float(syllables[-1]["end"]), 3))
+
+
+def apply_relaid(lines: list[dict], laid: Sequence, rows: Sequence[int]
+                 ) -> int:
+    """B794: the new word times of ``laid`` into the editor's ``lines``
+    on ``rows`` (only the times; the marks stay). A line whose start or
+    end would move, or whose pieces differ, is left. Returns how many
+    lines changed."""
+    changed = 0
+    for row in rows:
+        if not 0 <= row < len(lines) or row >= len(laid):
+            continue
+        mine = lines[row]["syllables"]
+        theirs = list(laid[row].syllables)
+        if len(mine) != len(theirs) or not mine:
+            continue
+        if abs(float(theirs[0].start) - float(mine[0]["start"])) > 0.001 \
+                or abs(float(theirs[-1].end) - float(mine[-1]["end"])) \
+                > 0.001:
+            continue
+        moved = False
+        for piece, new in zip(mine, theirs):
+            if abs(float(new.start) - float(piece["start"])) > 0.001 or \
+                    abs(float(new.end) - float(piece["end"])) > 0.001:
+                moved = True
+            piece["start"], piece["end"] = float(new.start), float(new.end)
+        changed += moved
+    return changed
 
 
 def _to_dict(line: TimedLine) -> dict:

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from modules import __version__, cuda, heat_guard, separation
+from modules import __version__, cuda, separation
 from modules import work_queue as wq
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -254,115 +254,6 @@ def test_what_is_big_enough() -> None:
         small["too_small"] and small["card"] == "GTX 1650"
     big = {"gpu_ok": True, "memory_gb": 12.0, "device": "cuda"}
     assert cuda.for_the_program(big) == big
-
-
-# -- B642: the heat ---------------------------------------------------------------------
-
-class _Clock:
-    def __init__(self):
-        self.now = 1000.0
-
-    def __call__(self):
-        return self.now
-
-
-def test_a_hot_computer_waits_until_it_has_cooled() -> None:
-    clock = _Clock()
-    degrees = {"now": 75.0}
-    guard = heat_guard.HeatGuard(read=lambda: degrees["now"], clock=clock)
-    assert guard.must_wait() is None
-    degrees["now"] = 82.0
-    clock.now += 61
-    assert guard.must_wait() == 82.0
-    degrees["now"] = 74.0
-    clock.now += 61
-    assert guard.must_wait() == 74.0, "not below 70 yet"
-    degrees["now"] = 69.0
-    clock.now += 61
-    assert guard.must_wait() is None
-
-
-def test_a_round_that_stays_too_hot_is_stopped_and_cools_first() -> None:
-    clock = _Clock()
-    degrees = {"now": 90.0}
-    guard = heat_guard.HeatGuard(read=lambda: degrees["now"], clock=clock)
-    assert not guard.watch()
-    clock.now += 30
-    assert not guard.watch()
-    clock.now += 31
-    assert guard.watch()
-    guard.aborted()
-    degrees["now"] = 50.0
-    clock.now += 61
-    assert guard.must_wait() == 50.0, "the cool-down lasts, cold or not"
-    clock.now += heat_guard.COOL_S
-    assert guard.must_wait() is None
-    no_card = heat_guard.HeatGuard(read=lambda: None, clock=clock)
-    assert no_card.must_wait() is None and not no_card.watch()
-
-
-class _Heat:
-    WATCH_S = 0.01
-
-    def __init__(self, hot_first=0):
-        self.waits = hot_first
-        self.aborts = 0
-
-    def must_wait(self):
-        if self.waits:
-            self.waits -= 1
-            return 85.0
-        return None
-
-    def watch(self):
-        return True
-
-    def aborted(self):
-        self.aborts += 1
-
-
-def test_a_too_hot_round_goes_back_into_the_queue(tmp_path) -> None:
-    import time
-
-    queue = _queue(tmp_path)
-    queue.publish(_job("a"))
-    said = []
-    heat = _Heat(hot_first=1)
-    rounds = []
-
-    def handler(job, queue_, stop):
-        rounds.append(job["id"])
-        for _n in range(200):        # Whisper, say: it listens to a stop
-            if stop():
-                return {"cancelled": True}
-            time.sleep(0.01)
-        return {"ok": True}
-
-    outcome = wq.work(queue, "pc-gpu", "gpu", "1.0", {"k": handler},
-                      lambda: len(rounds) >= 1 and heat.aborts >= 1,
-                      say=lambda key, v: said.append(key), idle_s=0,
-                      sleep=lambda s: None, heat=heat)
-    assert outcome == "stopped"
-    assert said[0] == "helper_cooling", "no round while it is hot"
-    assert "helper_too_hot" in said and heat.aborts == 1
-    (waiting,) = queue.jobs.glob("*.json")
-    import json
-    assert json.loads(waiting.read_text())["tries"] == 0, \
-        "the heat is not the round's fault: no try counted"
-    assert not queue.answers()
-
-
-def test_a_round_done_while_too_hot_keeps_its_answer(tmp_path) -> None:
-    queue = _queue(tmp_path)
-    queue.publish(_job("a"))
-    heat = _Heat()
-    outcome = wq.work(queue, "pc-gpu", "gpu", "1.0",
-                      {"k": lambda job, q, stop: __import__("time").sleep(
-                          0.1) or {"ok": True}},
-                      lambda: heat.aborts >= 1, idle_s=0,
-                      sleep=lambda s: None, heat=heat)
-    assert outcome == "stopped" and len(queue.answers()) == 1
-    assert heat.aborts == 1, "it cools down all the same"
 
 
 def test_the_owners_stop_goes_before_an_update(tmp_path) -> None:

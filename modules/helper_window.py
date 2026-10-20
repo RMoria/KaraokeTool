@@ -35,7 +35,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QCheckBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .translations import t
@@ -85,8 +85,14 @@ class HelperWindow(QWidget):
                  finish: Callable[[bool], None], stop_now: Callable[[], None],
                  finished: Callable[[], bool],
                  remove: Callable[[], None] | None = None,
-                 ended: Callable[[], bool] | None = None) -> None:
+                 ended: Callable[[], bool] | None = None,
+                 options=None, stop_before=None) -> None:
         super().__init__()
+        # v1.0.31: the parts the owner can switch off on this computer
+        # (:mod:`modules.helper_options`): ``options`` has ``keys``,
+        # ``is_on(key)`` and ``change(key, on) -> text``.
+        self._options = options
+        self._done: list[str] = []
         self.setWindowTitle(title)
         self.setWindowIcon(icon())
         # v1.0.24: the lanes may come in later (a list, or what gives it).
@@ -115,6 +121,19 @@ class HelperWindow(QWidget):
         self._log.setReadOnly(True)
         self._log.setMaximumBlockCount(MAX_LINES)
         outer.addWidget(self._log, stretch=1)
+        self._boxes: dict[str, QCheckBox] = {}
+        if options is not None:
+            parts = QHBoxLayout()
+            for key in options.keys:
+                box = QCheckBox(t(f"helper_part_{key}"))
+                box.setToolTip(t(f"helper_part_{key}_hint"))
+                box.setChecked(options.is_on(key))
+                box.toggled.connect(
+                    lambda on, key=key: self._option_changed(key, on))
+                parts.addWidget(box)
+                self._boxes[key] = box
+            parts.addStretch(1)
+            outer.addLayout(parts)
         row = QHBoxLayout()
         self._note = QLabel("")
         row.addWidget(self._note, stretch=1)
@@ -124,6 +143,13 @@ class HelperWindow(QWidget):
         self._stop_button = QPushButton(t("helper_stop_now"))
         self._stop_button.clicked.connect(self._ask_stop_now)
         row.addWidget(self._stop_button)
+        # v1.0.65 (B799): done before a moment, then closed
+        self._stop_before = stop_before
+        self._before_button = QPushButton(t("stop_before_button"))
+        self._before_button.setToolTip(t("stop_before_tip"))
+        self._before_button.clicked.connect(self._ask_stop_before)
+        self._before_button.setVisible(stop_before is not None)
+        row.addWidget(self._before_button)
         self._remove_button = QPushButton(t("helper_remove"))
         self._remove_button.clicked.connect(self._ask_remove)
         self._remove_button.setVisible(remove is not None)
@@ -136,6 +162,24 @@ class HelperWindow(QWidget):
         self._status_every = 0
 
     # -- what happens --------------------------------------------------------
+
+    def _option_changed(self, key: str, on: bool) -> None:
+        """A switch clicked: done on a thread of its own (taking an
+        environment away takes a while); the answer comes in the log."""
+        import threading
+
+        box = self._boxes[key]
+        box.setEnabled(False)
+
+        def work() -> None:
+            try:
+                text = self._options.change(key, on)
+            except Exception as exc:                    # noqa: BLE001
+                text = str(exc)[:200]
+            self._lines.put(text)
+            self._done.append(key)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def add_line(self, text: str) -> None:
         self._log.appendPlainText(str(text).rstrip())
@@ -152,6 +196,10 @@ class HelperWindow(QWidget):
         self._table.setMaximumHeight(40 + 30 * max(1, len(lanes)))
 
     def _tick(self) -> None:
+        while self._done:
+            box = self._boxes.get(self._done.pop())
+            if box is not None:
+                box.setEnabled(True)
         for _n in range(500):
             try:
                 self.add_line(self._lines.get_nowait())
@@ -168,7 +216,8 @@ class HelperWindow(QWidget):
             self._ended_said = True
             self._stopping = True
             self._note.setText(t("helper_ended_note"))
-            for button in (self._finish_button, self._stop_button):
+            for button in (self._finish_button, self._stop_button,
+                           self._before_button):
                 button.setEnabled(False)
         if self._finished():
             self._timer.stop()
@@ -198,6 +247,34 @@ class HelperWindow(QWidget):
                                     else t("helper_finish"))
         self._note.setText(t("helper_finish_note") if self._finishing
                            else "")
+
+    def _ask_stop_before(self) -> None:
+        from . import stop_before
+
+        if self._stop_before.get() is not None:
+            # set: one click takes it back, as "stop after the current"
+            self._stop_before.set(None)
+            self._show_stop_before()
+            return
+        chosen, moment = stop_before.ask(self, None)
+        if not chosen:
+            return
+        self._stop_before.set(moment)
+        self._show_stop_before()
+
+    def _show_stop_before(self) -> None:
+        from . import stop_before
+
+        moment = self._stop_before.get() if self._stop_before else None
+        if moment is None:
+            self._before_button.setText(t("stop_before_button"))
+            if not self._finishing:
+                self._note.setText("")
+            return
+        self._before_button.setText(t("stop_before_undo_at").format(
+            at=stop_before.label(moment)))
+        self._note.setText(t("stop_before_note").format(
+            at=stop_before.label(moment)))
 
     def _ask_stop_now(self) -> None:
         answer = QMessageBox.question(self, t("helper_stop_now"),
@@ -258,13 +335,14 @@ class HelperWindow(QWidget):
 
 
 def run(title: str, lanes, status_of, lines, finish, stop_now,
-        finished, remove=None, ended=None) -> None:
+        finished, remove=None, ended=None, options=None,
+        stop_before=None) -> None:
     """Show the window until the lanes are done."""
     _own_taskbar_icon()
     app = QApplication.instance() or QApplication([])
     app.setWindowIcon(icon())
     window = HelperWindow(title, lanes, status_of, lines, finish, stop_now,
-                          finished, remove, ended)
+                          finished, remove, ended, options, stop_before)
     window.show()
     # The start file runs minimized, and Windows gives its way of showing
     # to the first window it opens; the second time counts.

@@ -142,10 +142,11 @@ def test_mutation_an_ordinary_failure_is_not_tried_again() -> None:
     assert tries == [1]
 
 
-def test_the_mixed_lane_has_no_temperature_rules_of_its_own() -> None:
+def test_no_lane_has_temperature_rules_any_more() -> None:
+    """v1.0.34: the owner - the computer slows itself down."""
     source = _read(ROOT / "tools" / "helper.py")
-    assert "heat_guard.HeatGuard() if heat_guard.present() and \\\n" \
-        "        lane != MIXED else None" in source
+    assert "heat_guard" not in source and "heat=" not in source
+    assert not (ROOT / "modules" / "heat_guard.py").exists()
     assert 'have.add("processor")' in source
     assert 'env["KT_WHISPER_COMPUTE"] = SMALL_CARD_COMPUTE' in source
     helper = _helper()
@@ -153,47 +154,6 @@ def test_the_mixed_lane_has_no_temperature_rules_of_its_own() -> None:
 
 
 # -- B656: the card profile -----------------------------------------------------------------
-
-class _Hot:
-    WATCH_S = 0.01
-
-    def __init__(self):
-        self.aborts = 0
-
-    def must_wait(self):
-        return None
-
-    def watch(self):
-        return True
-
-    def aborted(self):
-        self.aborts += 1
-
-
-def test_the_check_is_not_stopped_by_the_lanes_heat_guard(tmp_path) -> None:
-    import time
-
-    from modules import diagnose
-
-    queue = wq.Queue(tmp_path / "kt_work").ensure()
-    job = diagnose.check_job(wq.host_name(), "1.0")
-    assert job["own_heat"] is True
-    job["for"] = None
-    queue.publish(job)
-    heat = _Hot()
-
-    def slow(job, queue_, stop):
-        time.sleep(0.2)
-        return {"report": "done", "stopped": stop()}
-
-    outcome = wq.work(queue, "pc-cpu", "cpu", "1.0",
-                      {diagnose.JOB_KIND: slow},
-                      lambda: len(queue.answers()) >= 1, idle_s=0,
-                      sleep=lambda s: None, heat=heat)
-    assert outcome == "stopped"
-    (answer,) = queue.answers()
-    assert answer["result"]["stopped"] is False and heat.aborts == 0
-
 
 def test_a_task_says_why_it_ended() -> None:
     from modules import diagnose
@@ -260,6 +220,14 @@ def test_the_start_fetches_a_newer_version(helper, tmp_path,
     (share / "helper").mkdir(parents=True)
     (share / "helper" / "install_helper.bat").write_text(
         'set "HELPER_VERSION=9.9.9"\r\n')
+    # v1.0.41 (B714): the program on the share is that version, left alone
+    (share / "modules").mkdir()
+    (share / "modules" / "__init__.py").write_text('__version__ = "9.9.9"\n')
+    import os
+    import time
+
+    for path in share.rglob("*"):
+        os.utime(path, (time.time() - 3600, time.time() - 3600))
     (helper.HOME / helper.INSTALLED_FILE).write_text("1.0.24\n")
     started = []
     code = helper.session("auto", _Window(), find=lambda s: str(share),

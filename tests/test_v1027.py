@@ -98,8 +98,10 @@ def test_a_crashed_round_goes_to_a_helper(tmp_path, monkeypatch) -> None:
     wq.run_jobs(queue, jobs, "1.0", {"k": lambda job, q, s: {}},
                 lambda answer: None, cancelled, local_lanes=2, poll_s=1,
                 sleep=lambda s: None, stuck_s=10_000)
-    assert len(tries) == 1, "after one crash this computer takes no more"
-    assert released[0] == (tries[0], False)
+    # v1.0.31: a round that fell over is done by a helper, this computer
+    # goes on with the next one - and tries no round twice
+    assert sorted(tries) == sorted(j["id"] for j in jobs)
+    assert all(count is False for _id, count in released[:2])
 
 
 def test_the_pool_writes_into_the_crash_log(tmp_path, monkeypatch) -> None:

@@ -228,6 +228,30 @@ def dip_spans(music: np.ndarray, music_rate: int, mix: np.ndarray,
     return spans
 
 
+#: B755: a dip where the voice is within this of the original (dB) is a
+#: bar sung (nearly) alone.
+VOICE_ALONE_DB = 4.0
+
+
+def without_voice_alone(spans: list[tuple[float, float]], voice: np.ndarray,
+                        voice_rate: int, mix: np.ndarray, mix_rate: int,
+                        frame_s: float = FRAME_S
+                        ) -> list[tuple[float, float]]:
+    """B755: the dips where the voice does not carry the original."""
+    sung = _envelope_db(voice, voice_rate, frame_s)
+    whole = _envelope_db(mix, mix_rate, frame_s)
+    count = min(len(sung), len(whole))
+    kept = []
+    for low, high in spans:
+        a, b = int(low / frame_s), min(count, int(high / frame_s))
+        if b <= a:
+            continue
+        alone = float(np.median(sung[a:b] - whole[a:b])) >= -VOICE_ALONE_DB
+        if not alone:
+            kept.append((low, high))
+    return kept
+
+
 def dip_seconds(music: np.ndarray, music_rate: int, mix: np.ndarray,
                 mix_rate: int, frame_s: float = FRAME_S) -> float:
     """Seconds where the music falls far below its own level while the
@@ -593,6 +617,17 @@ def local_capabilities() -> set[str]:
 
     if word_alignment.is_available():
         have.add("whisperx")
+    # v1.0.31: the text reader, for reading karaoke videos.
+    from . import video_lyrics
+
+    if video_lyrics.ocr_available():
+        have.add("ocr")
+    if video_lyrics.newest_ocr_available():
+        have.add("ocr3")                    # v1.0.45: for E.3
+    # v1.0.59 (B781): enough memory for a whole song round
+    from . import proc
+
+    have |= proc.ram_capabilities()           # v1.0.60 (B789)
     return have
 
 
@@ -990,11 +1025,16 @@ def _share_out(context, songs, ways, todo_of, inputs_of, runs, stored,
                    kind=job["payload"].get("way") or PART)
         report(0, job.get("label", ""))
 
-    work_queue.run_jobs(queue, jobs, __version__, {JOB_KIND: run_round},
+    # v1.0.32: the run of 1.5.14 carries on with the code it began with
+    # (and the label of the version that began it) until it is done.
+    version = work_queue.run_version(queue, "1.5.14", __version__,
+                                     test_panel.REMEASURE)
+    work_queue.run_jobs(queue, jobs, version, {JOB_KIND: run_round},
                         on_answer, cancelled, on_local=on_local,
                         local_accept=work_queue.accept_for(
                             local_capabilities(), {JOB_KIND: run_round}),
-                        poll_s=_POLL_S, can=sorted(local_capabilities()))
+                        poll_s=_POLL_S, can=sorted(local_capabilities()),
+                        test="1.5.14")
     _clear_files(queue, "sep")
     return failed
 

@@ -1356,6 +1356,13 @@ class Steps:
                         finish_text(left))
         self.tick(0)
 
+    def more(self, count: int) -> None:
+        """v1.0.42 (B717): rounds that turned out to be wanted while the
+        test runs (a video that is also read wider)."""
+        if count > 0:
+            self._total += int(count)
+            self._send()
+
     def name(self, label: str, kind: str | None = None) -> None:
         """Rename the running round (B409), and say what kind it is."""
         self._label = label
@@ -3256,6 +3263,34 @@ def jamendo_trial(context, report: Reporter, cancelled) -> str:
     return trial.run(context, report, cancelled)
 
 
+def own_songs_trial(context, report: Reporter, cancelled) -> str:
+    """1.5.22 - the own songs front to back, through the helpers."""
+    from . import jamendo_trial as trial
+
+    return trial.run_own(context, report, cancelled)
+
+
+def pc_compare_trial(context, report: Reporter, cancelled) -> str:
+    """1.5.23 - the computers side by side, step by step (v1.0.55)."""
+    from . import pc_compare
+
+    return pc_compare.run(context, report, cancelled)
+
+
+def word_retime_action(context, report: Reporter, cancelled) -> str:
+    """1.5.24 - the words of the projects laid anew (v1.0.59, B779)."""
+    from . import word_retime
+
+    return word_retime.run(context, report, cancelled)
+
+
+def video_read_trial(context, report: Reporter, cancelled) -> str:
+    """1.5.21 - karaoke videos read for text and timing (v1.0.31)."""
+    from . import video_trial
+
+    return video_trial.run(context, report, cancelled)
+
+
 def musdb_trial(context, report: Reporter, cancelled) -> str:
     """1.5.17 - the separations against real stems (MUSDB18)."""
     from . import musdb_trial as trial
@@ -3734,6 +3769,22 @@ ACTIONS: tuple[TestAction, ...] = (
     # lines, all further from the hand timing; it stays off.
     TestAction("1.5.20", "test_lyrics_on_voice", "test_lyrics_on_voice_hint",
               True, lyrics_on_voice_trial, on_request=True, done=True),
+    # v1.0.31: the karaoke videos read for text and timing, through the
+    # helpers that have the text reader.
+    TestAction("1.5.21", "test_video_read", "test_video_read_hint",
+              True, video_read_trial, on_request=True),
+    # v1.0.40 (B713): the owner's own songs made the normal way, every
+    # line with the cause of its error, through the helpers - what 1.5.13
+    # did on this computer alone, with what 1.5.16 learned to tell.
+    TestAction("1.5.22", "test_own_songs", "test_own_songs_hint",
+              True, own_songs_trial, on_request=True),
+    # v1.0.55 (B767): why computers give other results
+    TestAction("1.5.23", "test_pc_compare", "test_pc_compare_hint",
+              True, pc_compare_trial, on_request=True),
+    # v1.0.59 (B779): the words of the projects laid anew inside the
+    # owner's lines, a new video beside the old ones
+    TestAction("1.5.24", "test_word_retime", "test_word_retime_hint",
+              True, word_retime_action, on_request=True),
 )
 
 
@@ -3959,12 +4010,21 @@ def interrupted(logs_dir: Path) -> dict | None:
         return None
     if not isinstance(found, dict):
         return None
-    known = {action.code for action in visible_actions()}
+    # v1.0.37: the experiments too (E.1 was forgotten after a restart).
+    known = {action.code for action in runnable_actions()}
     codes = [code for code in found.get("codes") or () if code in known]
     if not codes:
         forget_running(logs_dir)
         return None
     return dict(found, codes=codes)
+
+
+def runnable_actions() -> tuple[TestAction, ...]:
+    """The tests of the panel and the experiments (v1.0.34): what a run
+    that was cut off can go on with."""
+    from . import experiments
+
+    return visible_actions() + tuple(experiments.actions())
 
 
 def visible_actions() -> tuple[TestAction, ...]:
@@ -4053,11 +4113,32 @@ class TestPanel(QDialog):
                     inner.addWidget(letter)
                     self._letters.append((letter, trial))
                 tick.toggled.connect(self._heavy_toggled)
+        # v1.0.34: the experiments, in a box of their own below the tests
+        # (modules.experiments): never ticked with "all", not counted.
+        from . import experiments as _experiments
+
+        self._experiments = tuple(_experiments.actions())
+        self._experiment_ticks: list[QCheckBox] = []
+        trials = None
+        if self._experiments:
+            trials = QGroupBox(t("test_experiments_group"))
+            box = QVBoxLayout(trials)
+            for action in self._experiments:
+                tick = QCheckBox(f"{action.code}  {t(action.name_key)}")
+                tick.setChecked(False)
+                explanation = QLabel(t(action.explanation_key))
+                explanation.setWordWrap(True)
+                explanation.setStyleSheet("color: #666; margin-left: 22px;")
+                box.addWidget(tick)
+                box.addWidget(explanation)
+                self._experiment_ticks.append(tick)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         holder = QWidget()
         holder.setLayout(QVBoxLayout())
         holder.layout().addWidget(group)
+        if trials is not None:
+            holder.layout().addWidget(trials)
         scroll.setWidget(holder)
         outer.addWidget(scroll, stretch=1)
 
@@ -4181,7 +4262,10 @@ class TestPanel(QDialog):
     def chosen(self) -> list[TestAction]:
         """The ticked actions, in numeric order."""
         return [action for action, tick in zip(self._actions, self._ticks)
-                if tick.isChecked()]
+                if tick.isChecked()] + [
+            action for action, tick in zip(self._experiments,
+                                           self._experiment_ticks)
+            if tick.isChecked()]
 
     def only_this_project(self) -> bool:
         return self._current.isChecked()

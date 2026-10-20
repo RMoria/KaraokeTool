@@ -22,16 +22,32 @@ def _worker(queue: wq.Queue, name: str, can) -> None:
         json.dumps({"worker": name, "can": list(can)}), encoding="utf-8")
 
 
-def test_the_aligner_is_left_to_a_helper(tmp_path) -> None:
+def test_this_computer_keeps_the_aligner_in_every_test(tmp_path) -> None:
+    """v1.0.31: nothing is left to the helpers; the owner wants this
+    computer in every test."""
     queue = wq.Queue(tmp_path / "kt_work").ensure()
     local = {"ffmpeg", "whisper", "whisperx"}
-    assert wq.program_capabilities(queue, local) == local, \
-        "nobody else has it: the program keeps it"
-    _worker(queue, f"Laptop-{wq.OWN_LANE}", ["whisperx"])
-    assert "whisperx" in wq.program_capabilities(queue, local), \
-        "the program's own status is no helper"
+    assert wq.program_capabilities(queue, local) == local
     _worker(queue, "Pav-mixed", ["ffmpeg", "whisperx"])
-    assert wq.program_capabilities(queue, local) == {"ffmpeg", "whisper"}
+    assert wq.program_capabilities(queue, local) == local
+
+
+def test_a_round_that_needs_the_aligner_runs_in_a_process_of_its_own(
+        tmp_path, monkeypatch) -> None:
+    queue = wq.Queue(tmp_path / "kt_work").ensure()
+    monkeypatch.setattr(wq, "_pool", lambda lanes: None)
+    isolated, inside = [], []
+    monkeypatch.setattr(wq, "_isolated_round",
+                        lambda job, q: isolated.append(job["id"]) or {})
+    jobs = [{"id": wq.job_id(k), "kind": "k", "class": "c",
+             "needs": needs, "label": k, "payload": {}}
+            for k, needs in (("a", ["whisperx"]), ("b", []))]
+    wq.run_jobs(queue, jobs, "1.0",
+                {"k": lambda job, q, stop: inside.append(job["id"]) or {}},
+                lambda answer: None, lambda: False, local_lanes=1,
+                poll_s=1, sleep=lambda s: None)
+    assert isolated == [wq.job_id("a")]
+    assert inside == [wq.job_id("b")]
 
 
 class _Future:

@@ -117,7 +117,9 @@ class Model:
 def _build() -> tuple[Model, ...]:
     """The register, built late so the imports stay circular-free."""
     from . import listen_again as again
+    from . import align
     from . import pipeline
+    from . import whisper as whisper_module
     from . import song_text as song
     from . import timing as tim
     from . import timing_rules as rules
@@ -320,6 +322,58 @@ def _build() -> tuple[Model, ...]:
         Model("B635", "zin", default_on=False,
               targets=((pipeline, "_bg_on_choir",
                         lambda ctx, timed, *a, **k: timed),)),
+        # v1.0.48/49: LRCLIB as a safety net through the lines of the
+        # original (checked on 14 own songs: 13 lines moved, 12 better,
+        # 1 worse), and a chorus heard elsewhere. Off until the rounds of
+        # 1.5.16 and 1.5.22 (B742) confirm them.
+        Model("B740", "zin", default_on=False,
+              targets=((pipeline, "_lrclib_anchors",
+                        lambda ctx, timed, *a, **k: timed),)),
+        Model("B741", "zin", default_on=False,
+              targets=((pipeline, "_copy_heard_repeats",
+                        lambda ctx, timed, *a, **k: timed),)),
+        # v1.0.51: a chorus not heard, found by its music. Off until the
+        # rounds of 1.5.22 and 1.5.16 (variant "chorus_music") measure it.
+        Model("B750", "zin", default_on=False,
+              targets=((pipeline, "_chorus_by_music",
+                        lambda ctx, timed, *a, **k: timed),)),
+        # v1.0.53 (B752): the words of a line a source placed laid on the
+        # voice again within that line; measured (variant "sources_words").
+        Model("B752", "woord", default_on=False,
+              targets=((pipeline, "_words_in_moved_lines",
+                        lambda ctx, before, timed: timed),)),
+        # v1.0.53 (B756): syllables onto the notes of the voice; measured
+        # (variant "notes").
+        Model("B756", "woord", default_on=False,
+              targets=((pipeline, "_words_on_notes",
+                        lambda ctx, timed: timed),)),
+        # v1.0.53 (B758, B759): a second aligner; doubtful lines onto the
+        # beat. Measured (variants "two_aligners", "beats").
+        # v1.0.57: on - 1.5.16 on v1.0.56: lines on time 76.1% -> 79.4%,
+        # words within 0.3 s 79.1% -> 87.4% (56 songs better, 15 worse);
+        # measured now as the variant without it ("no_two_aligners").
+        Model("B758", "woord", default_on=True,
+              targets=((pipeline, "_words_by_two_aligners",
+                        lambda ctx, timed: timed),)),
+        # v1.0.53 (B757): the offsets by a time warp of the whole song. It
+        # changes the coupling, so a round's variants cannot measure it:
+        # switch it on and run 1.5.16 once to compare.
+        Model("B757", "zin", default_on=False,
+              targets=((align, "_dtw_windows", lambda *a, **k: []),)),
+        # v1.0.57 (B773): Whisper on the processor in float32 instead of
+        # int8 (the same words on every computer, 1.5.23). Before the
+        # coupling, so no variant of a round: switch it on and run 1.5.16
+        # and 1.5.22 once.
+        Model("B773", "woord", default_on=False,
+              targets=((whisper_module, "cpu_float32", lambda: False),)),
+        Model("B759", "zin", default_on=False,
+              targets=((pipeline, "_lines_to_beats",
+                        lambda ctx, timed: timed),)),
+        # v1.0.60 (B791): the timing made twice (as it is, and with every
+        # model on) and the better by the program's own score kept.
+        Model("B791", "zin", default_on=True,
+              targets=((pipeline, "_choose_by_own_score",
+                        lambda ctx, timed, redo: timed),)),
     )
 
 
@@ -392,6 +446,38 @@ def apply_disabled() -> tuple[str, ...]:
         logger.info(t("log_model_disabled"), model.code,
                     model.display_name, model.display_reason or "-")
     return disabled_now()
+
+
+#: v1.0.60 (B791): models that work before the coupling (a variant made
+#: on one coupling cannot switch them), and the ones the 1.5.16 rounds
+#: before v1.0.48 never ran.
+BEFORE_COUPLING = ("B757", "B773")
+NEVER_ALL = ("B740", "B741", "B750", "B752", "B756", "B759")
+
+
+def all_models() -> dict:
+    """B744/B791: every model that is off by default switched on (the
+    "all_models" variant of 1.5.16)."""
+    return {model.code: True for model in register()
+            if not model.default_on
+            and model.code not in NEVER_ALL + BEFORE_COUPLING}
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def switched(changes: dict):
+    """v1.0.48 (B742): the models as ``changes`` say for a while (a
+    variant measured in the same round), then as they were."""
+    before = current_settings()
+    apply_settings(dict(before, **changes))
+    apply_disabled()
+    try:
+        yield
+    finally:
+        apply_settings(before)
+        apply_disabled()
 
 
 def current_settings() -> dict:

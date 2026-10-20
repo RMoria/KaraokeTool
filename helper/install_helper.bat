@@ -12,7 +12,7 @@ rem v1.0.24: the shortcut starts the helper without a console, in its
 rem window from the first moment (pythonw, helper.py --start); what the
 rem helper installed itself is written down, for "Helper verwijderen",
 rem which install_helper.bat /remove does as well).
-set "HELPER_VERSION=1.0.29"
+set "HELPER_VERSION=1.0.65"
 rem
 rem By hand: run this from the share, e.g.
 rem   \\10.0.0.18\Tools\KaraokeTool\helper\install_helper.bat
@@ -48,6 +48,24 @@ if not exist "%HOME_DIR%\logs" mkdir "%HOME_DIR%\logs"
 set "SHARE="
 if defined UPDATE if exist "%HOME_DIR%\share.txt" set /p SHARE=<"%HOME_DIR%\share.txt"
 if not defined SHARE for %%I in ("%~dp0..") do set "SHARE=%%~fI"
+rem v1.0.42 (B720): never two installations at once. One that started less
+rem than three hours ago and is still going: an update stops here (the
+rem running one starts the helper when it is done); by hand it is asked.
+set "OTHER="
+if exist "%HOME_DIR%\installing.lock" (
+    powershell -NoProfile -Command "if((Get-Item '%HOME_DIR%\installing.lock').LastWriteTime -gt (Get-Date).AddHours(-3)){exit 1}" >nul 2>nul
+    if errorlevel 1 set "OTHER=1"
+)
+if defined OTHER if defined UPDATE (
+    echo Another installation of the helper is running on this computer; this one stops.
+    timeout /t 10 >nul
+    exit /b 0
+)
+if defined OTHER (
+    echo Another installation of the helper seems to be running on this computer.
+    choice /C YN /M "Install anyway [Y/N]"
+    if errorlevel 2 exit /b 0
+)
 set "LOG=%HOME_DIR%\logs\install_helper.log"
 if exist "%LOG%" move /y "%LOG%" "%HOME_DIR%\logs\install_helper_previous.log" >nul 2>nul
 > "%LOG%" echo KaraokeTool helper - install_helper.bat %HELPER_VERSION% %~1 - %DATE% %TIME%
@@ -57,6 +75,9 @@ ver >> "%LOG%"
 title KaraokeTool helper - installation %HELPER_VERSION%
 rem While this runs, helper_start.bat does not start a second one.
 > "%HOME_DIR%\installing.lock" echo %DATE% %TIME%
+rem v1.0.42 (B720): a helper still running here stops first - its rounds go
+rem back to the queue - so its files are not changed under it.
+call :stop_running_helper
 
 echo ============================================
 echo  KaraokeTool helper %HELPER_VERSION% - installation
@@ -74,10 +95,25 @@ if not exist "%SHARE%\KaraokeTool.py" (
 
 rem ---- The program, fetched from the share -------------------------------
 echo Fetching the program from the share...
-robocopy "%SHARE%" "%APP%" /MIR /XD venv venv_separator models input output cache logs config _to_delete __pycache__ .git kt_work /XF *.log /NFL /NDL /NJH /NJS /NP >> "%LOG%" 2>&1
-if errorlevel 8 (
+rem v1.0.37: kt_data (the data sets, the videos, the store of separations)
+rem and kt_code (copies of the code of test runs) grow next to the queue on
+rem the laptop; they are no part of the program and are never copied.
+robocopy "%SHARE%" "%APP%" /MIR /XD venv venv_separator models input output cache logs config _to_delete __pycache__ .git kt_work kt_data kt_code /XF *.log /NFL /NDL /NJH /NJS /NP >> "%LOG%" 2>&1
+set "COPIED=%ERRORLEVEL%"
+rem What an earlier installation copied of them goes again.
+if exist "%APP%\helper\kt_data" rd /s /q "%APP%\helper\kt_data" >nul 2>nul
+if exist "%APP%\helper\kt_code" rd /s /q "%APP%\helper\kt_code" >nul 2>nul
+if %COPIED% GEQ 8 (
     echo Could not fetch the program from %SHARE%.
     >> "%LOG%" echo robocopy failed.
+    goto :error
+)
+rem v1.0.40 (B714): the program fetched must be the version this installer
+rem is - when the share was still being updated, it is tried again later.
+findstr /c:"__version__ = \"%HELPER_VERSION%\"" "%APP%\modules\__init__.py" >nul 2>nul
+if errorlevel 1 (
+    echo The program on the share is not complete yet.
+    >> "%LOG%" echo The fetched program is not version %HELPER_VERSION% yet.
     goto :error
 )
 
@@ -130,8 +166,24 @@ rem is taken from the card's (its local version label sorts higher).
 set "TORCHIDX="
 if defined CUDA set "TORCHIDX=--extra-index-url https://download.pytorch.org/whl/cu126"
 
+rem v1.0.55 (B764): room first. BarWin10 ran out of disk on 29 September
+rem halfway a model download, and a cut-off model file then spoilt every
+rem Roformer round. Below MIN_FREE_GB nothing new is installed; Roformer
+rem (several GB with its models) only with ROFORMER_FREE_GB free.
+set "MIN_FREE_GB=3"
+set "ROFORMER_FREE_GB=8"
+call :free_gb
+call :say Free disk space for the helper: %FREEGB% GB.
+if %FREEGB% LSS %MIN_FREE_GB% (
+    call :say Not enough disk space to install: %FREEGB% GB free, at least %MIN_FREE_GB% GB needed. Make room and start the installer again.
+    goto :error
+)
 rem ---- The program's environment -----------------------------------------
 set "VENV=%APP%\venv"
+rem v1.0.33: a helper that found a part of itself broken asks for it to be
+rem built again: repair.flag in %HOME_DIR%, one part per line (main,
+rem roformer, ocr). The environment goes and is made anew below.
+if exist "%HOME_DIR%\repair.flag" findstr /x /i /c:"main" "%HOME_DIR%\repair.flag" >nul 2>nul && call :repair_env "%VENV%"
 if exist "%VENV%\Scripts\python.exe" (
     %PYCMD% "%APP%\tools\setup_check.py" --same-python "%VENV%" >nul 2>nul || call :renew "%VENV%"
 )
@@ -147,10 +199,28 @@ rem v1.0.23 (B652): WhisperX, the forced aligner, as on the laptop - and
 rem first, as there: it pins its PyTorch, and Demucs is content with it.
 %TEE% "%VENV%\Scripts\python.exe" -m pip install whisperx %TORCHIDX% || call :say Note: installing WhisperX failed; this helper then takes no rounds that lay the text on the voice.
 %TEE% "%VENV%\Scripts\python.exe" -m pip install -U "demucs>=4.1" %TORCHIDX% || call :say Note: installing Demucs failed.
+rem v1.0.33: PyAV 19 no longer takes what faster-whisper asks of it
+rem (metadata_errors): every transcription failed on BarWin10.
+%TEE% "%VENV%\Scripts\python.exe" -m pip install "av>=11,<19" || call :say Note: installing a fitting PyAV failed; Whisper may not read audio.
 call :torch_check "%VENV%"
 
 rem ---- The Roformer environment ---------------------------------------------
 set "SEPENV=%APP%\venv_separator"
+if exist "%HOME_DIR%\repair.flag" findstr /x /i /c:"roformer" "%HOME_DIR%\repair.flag" >nul 2>nul && call :repair_env "%SEPENV%"
+rem v1.0.31: a computer with little room keeps Roformer off with the file
+rem no_roformer.txt in %HOME_DIR%; what was installed goes (the program
+rem folder on the share holds none of it: robocopy leaves both alone).
+if exist "%HOME_DIR%\no_roformer.txt" (
+    call :say Roformer is skipped: no_roformer.txt is in %HOME_DIR%.
+    if exist "%SEPENV%" rd /s /q "%SEPENV%" >nul 2>nul
+    if exist "%APP%\models\audio_separator" rd /s /q "%APP%\models\audio_separator" >nul 2>nul
+    goto :after_roformer
+)
+call :free_gb
+if not exist "%SEPENV%\Scripts\python.exe" if %FREEGB% LSS %ROFORMER_FREE_GB% (
+    call :say Roformer is skipped for now: %FREEGB% GB free, %ROFORMER_FREE_GB% GB needed for it and its models.
+    goto :after_roformer
+)
 if exist "%SEPENV%\Scripts\python.exe" (
     %PYCMD% "%APP%\tools\setup_check.py" --same-python "%SEPENV%" >nul 2>nul || call :renew "%SEPENV%"
 )
@@ -180,6 +250,35 @@ echo Trial separation of three seconds of tone; this also fetches the first mode
 %TEE% "%SEPENV%\Scripts\python.exe" "%APP%\tools\roformer_separate.py" --selftest "%APP%\models\audio_separator" model_bs_roformer_ep_317_sdr_12.9755.ckpt || call :say Note: the trial separation with Roformer failed; see the message above.
 :after_roformer
 
+rem ---- The text reader for karaoke videos (v1.0.31) ---------------------------
+rem Needed for the rounds that read a karaoke video (about 90 MB with OpenCV).
+rem Left out with the file no_ocr.txt in %HOME_DIR%, and when the disk has
+rem less than 4 GB free: a computer with little room is not filled up.
+if exist "%HOME_DIR%\no_ocr.txt" (
+    call :say The text reader is skipped: no_ocr.txt is in %HOME_DIR%.
+    "%VENV%\Scripts\python.exe" -m pip show rapidocr-onnxruntime >nul 2>nul && "%VENV%\Scripts\python.exe" -m pip uninstall -y rapidocr-onnxruntime >> "%LOG%" 2>&1
+    goto :after_ocr
+)
+if exist "%HOME_DIR%\repair.flag" findstr /x /i /c:"ocr" "%HOME_DIR%\repair.flag" >nul 2>nul && (
+    call :say Repair: the text reader is installed again.
+    "%VENV%\Scripts\python.exe" -m pip uninstall -y rapidocr-onnxruntime opencv-python onnxruntime >> "%LOG%" 2>&1
+)
+"%VENV%\Scripts\python.exe" -c "from rapidocr_onnxruntime import RapidOCR; RapidOCR()" >nul 2>nul && (
+    call :say [OK] The text reader is there.
+    goto :ocr_newer
+)
+%PYCMD% "%APP%\tools\setup_check.py" --free-gb "%HOME_DIR%" 4 >> "%LOG%" 2>&1
+if errorlevel 1 (
+    call :say Note: less than 4 GB free; the text reader is not installed, so this helper takes no rounds that read karaoke videos.
+    goto :after_ocr
+)
+%TEE% "%VENV%\Scripts\python.exe" -m pip install rapidocr-onnxruntime || call :say Note: installing the text reader failed; this helper then takes no rounds that read karaoke videos.
+:ocr_newer
+rem v1.0.45 (E.3): the newest text reader beside it, for the experiment that
+rem compares them; the program keeps using the one above until that says.
+"%VENV%\Scripts\python.exe" -c "import rapidocr" >nul 2>nul || %TEE% "%VENV%\Scripts\python.exe" -m pip install "rapidocr>=3.4" || call :say Note: the newest text reader could not be installed; this helper does not take part in E.3.
+:after_ocr
+
 rem ---- What this computer will do -------------------------------------------
 echo.
 echo Checking the card and the lanes...
@@ -206,7 +305,7 @@ rem The old folder goes when nothing holds it (its window may still be open;
 rem then helper_start.bat tries again at every start).
 if exist "%OLD_HOME%" rd /s /q "%OLD_HOME%" >nul 2>nul
 "%VENV%\Scripts\python.exe" "%APP%\tools\helper.py" --installed %HELPER_VERSION%
-call :say Helper %HELPER_VERSION% geinstalleerd.
+call :say Helper %HELPER_VERSION% installed.
 echo.
 echo ============================================
 echo  Helper %HELPER_VERSION% installed; it starts now.
@@ -215,6 +314,8 @@ echo ============================================
 echo Everything above is also in %LOG%
 echo and on the laptop in %SHARE%\logs\helpers\%HOST%.
 call :mirror
+del "%HOME_DIR%\reinstall.flag" >nul 2>nul
+del "%HOME_DIR%\repair.flag" >nul 2>nul
 del "%HOME_DIR%\installing.lock" >nul 2>nul
 start "" "%PYW%" "%APP%\tools\helper.py" --start
 if not defined UPDATE timeout /t 15 >nul
@@ -283,6 +384,25 @@ if not errorlevel 1 exit /b 0
 %TEE% winget install -e --id Microsoft.VCRedist.2015+.x64 --silent --force --accept-source-agreements --accept-package-agreements
 exit /b 0
 
+rem ---- A helper that still runs here stops (v1.0.42, B720) -----------------------
+:stop_running_helper
+set "HPID="
+if exist "%HOME_DIR%\helper.pid" set /p HPID=<"%HOME_DIR%\helper.pid"
+if not defined HPID exit /b 0
+tasklist /FI "PID eq %HPID%" 2>nul | find "%HPID%" >nul || exit /b 0
+call :say A helper still runs here; it is asked to stop first.
+> "%HOME_DIR%\stop_now.flag" echo %DATE% %TIME%
+set "WAITED=0"
+:stop_running_helper_wait
+timeout /t 2 /nobreak >nul
+tasklist /FI "PID eq %HPID%" 2>nul | find "%HPID%" >nul || goto :stop_running_helper_done
+set /a WAITED+=1
+if %WAITED% LSS 90 goto :stop_running_helper_wait
+call :say Note: the helper did not stop within three minutes; installing anyway.
+:stop_running_helper_done
+del "%HOME_DIR%\stop_now.flag" >nul 2>nul
+exit /b 0
+
 rem ---- What the helper installed itself, written down (v1.0.24, B655) --------
 :record
 findstr /x /i /c:"%~1" "%REC%" >nul 2>nul || >> "%REC%" echo %~1
@@ -305,6 +425,23 @@ if exist "%HOME_DIR%" echo Could not remove all of %HOME_DIR%; remove that folde
 exit /b 0
 
 rem ---- An environment made with another Python goes ---------------------------
+:repair_env
+rem v1.0.33: an environment built again on the helper's own request. The
+rem helper may still be closing: a few tries before giving up.
+call :say Repair: %~1 is built again.
+set "TRIES=0"
+:repair_env_again
+if not exist "%~1" exit /b 0
+rd /s /q "%~1" >nul 2>nul
+if not exist "%~1" exit /b 0
+set /a TRIES+=1
+if %TRIES% GEQ 12 (
+    call :say Note: %~1 is still in use and could not be removed.
+    exit /b 1
+)
+timeout /t 5 /nobreak >nul
+goto :repair_env_again
+
 :renew
 %PYCMD% "%APP%\tools\setup_check.py" --python-of "%~1" > "%HOME_DIR%\logs\python_of_env.txt" 2>nul
 set /p OLDPY=<"%HOME_DIR%\logs\python_of_env.txt"
@@ -317,6 +454,19 @@ rem (v1.0.21; newer files only, the share may be away)
 :mirror
 if not exist "%SHARE%\KaraokeTool.py" exit /b 0
 robocopy "%HOME_DIR%\logs" "%SHARE%\logs\helpers\%HOST%" /E /XO /R:1 /W:1 /NFL /NDL /NJH /NJS /NP >nul 2>nul
+exit /b 0
+
+rem ---- Free space on the helper's drive, whole GB, in FREEGB ------------------
+:free_gb
+set "FREEGB=0"
+for /f "delims=" %%F in ('powershell -NoProfile -Command "[math]::Floor((Get-PSDrive -Name '%LOCALAPPDATA:~0,1%').Free/1GB)" 2^>nul') do set "FREEGB=%%F"
+if "%FREEGB%"=="" set "FREEGB=0"
+rem An answer that is no number (PowerShell missing) counts as plenty: the
+rem check may never stop an install it cannot judge.
+echo %FREEGB%| findstr /r "^[0-9][0-9]*$" >nul || set "FREEGB=999"
+if "%FREEGB%"=="0" (
+    powershell -NoProfile -Command "exit 0" >nul 2>nul || set "FREEGB=999"
+)
 exit /b 0
 
 rem ---- A line on the screen and in the log -------------------------------

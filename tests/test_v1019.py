@@ -311,9 +311,11 @@ def test_a_round_an_older_helper_gave_back_is_put_out_again(
     assert _old_round_given_back(tmp_path, monkeypatch, 0.0) == ["a"]
 
 
-def test_mutation_without_putting_out_again_the_test_waits(
+def test_a_round_of_an_older_version_is_taken_without_putting_it_out_again(
         tmp_path, monkeypatch) -> None:
-    assert _old_round_given_back(tmp_path, monkeypatch, 1e9) == []
+    """v1.0.32: a round is taken of any version (it brings its code), so
+    the test no longer waits for ever for such a round."""
+    assert _old_round_given_back(tmp_path, monkeypatch, 1e9) == ["a"]
 
 
 def test_the_last_round_is_not_left_to_a_worker_that_never_did_one(

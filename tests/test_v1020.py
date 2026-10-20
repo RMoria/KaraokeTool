@@ -85,6 +85,16 @@ def _share_with(tmp_path, version: str) -> Path:
     (share / "helper").mkdir(parents=True)
     (share / "helper" / "install_helper.bat").write_text(
         f'@echo off\r\nset "HELPER_VERSION={version}"\r\n', encoding="utf-8")
+    # v1.0.40 (B714): the program on the share is that version, and was
+    # put there a while ago
+    (share / "modules").mkdir()
+    (share / "modules" / "__init__.py").write_text(
+        f'__version__ = "{version}"\n', encoding="utf-8")
+    import os
+    import time
+
+    for path in share.rglob("*"):
+        os.utime(path, (time.time() - 3600, time.time() - 3600))
     return share
 
 
@@ -275,8 +285,10 @@ def test_old_helpers_are_told_to_update(tmp_path) -> None:
     legacy.status("oldpc-cpu", "waiting", "cpu")          # keeps it there
     wq.run_jobs(queue, [_job("a")], "1.0.20", _handlers([]), lambda a: None,
                 lambda: False, poll_s=1, sleep=lambda s: None)
-    job, newer = legacy.claim("oldpc-cpu", "1.0.18")
-    assert job is None and newer, "a v1.0.18 worker sees a newer version"
+    # a worker of v1.0.18 to v1.0.22 sees the marker job of a newer
+    # version in its folder and stops to update (its own claim code).
+    marker = json.loads((legacy.jobs / "update.json").read_text())
+    assert marker["version"] == "1.0.20" and marker["kind"] == "update"
 
 
 # -- who can take a round over -------------------------------------------------------
@@ -729,7 +741,9 @@ def test_a_newer_job_alone_does_not_restart_a_helper_that_knows_its_share(
     assert outcome == "stopped", "no newer installer: it waits"
     outcome = wq.work(queue, "pc-cpu", "cpu", "1.0", {}, lambda: False,
                       idle_s=0, sleep=lambda s: None, once=True)
-    assert outcome == "update", "without a share the job is the sign"
+    # v1.0.59 (B778): a round of a newer version is not taken; without a
+    # share to ask, it is the sign to update
+    assert outcome == "update"
 
 
 def test_the_program_is_on_standby_when_its_helper_works_here(
@@ -747,7 +761,7 @@ def test_old_helpers_hear_of_the_new_version_at_the_start(tmp_path) -> None:
     assert not old.exists()
     legacy = wq.Queue(old).ensure()
     wq.announce(queue, "1.0.20")
-    assert legacy.claim("oldpc-cpu", "1.0.18") == (None, True)
+    assert (legacy.jobs / "update.json").exists()
     source = _read(ROOT / "KaraokeTool.py")
     assert "work_queue.announce(" in source
 

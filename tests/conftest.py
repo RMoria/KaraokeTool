@@ -42,6 +42,8 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 #: ``(module name, attribute, file name under the temporary folder)`` for
 #: everything a test could write into the user's documents folder.
 _REDIRECTED = (
+    # v1.0.52: lyrics fetched (or not found) in a test stay out of cache/.
+    ("modules.lyrics_fetch", "CACHE_DIR", "reference_lyrics"),
     ("modules.test_panel", "MATRIX_REPORT", "modelmatrix.md"),
     ("modules.test_panel", "COMBINATION_REPORT", "modelcombinaties.md"),
     ("modules.test_panel", "CHUNK_WORDS", "knipwoorden.txt"),
@@ -254,8 +256,10 @@ def demucs_installed(monkeypatch, tmp_path):
 
     def fake_run(command, *args, **kwargs):
         parts = [str(part) for part in command]
-        if "demucs" not in parts:          # ffmpeg and the rest stay real
-            return real_run(command, *args, **kwargs)
+        # v1.0.56 (B768): Demucs is started seeded, through ``-c``
+        if "demucs" not in parts and not any(
+                "demucs.separate" in part for part in parts):
+            return real_run(command, *args, **kwargs)  # ffmpeg and the rest
         state["runs"].append(parts)
         out = Path(parts[parts.index("-o") + 1])
         model = parts[parts.index("-n") + 1]
@@ -273,3 +277,22 @@ def demucs_installed(monkeypatch, tmp_path):
     monkeypatch.setattr(models, "is_available", fake_is_available)
     monkeypatch.setattr(proc, "run", fake_run)
     return state
+
+
+@pytest.fixture(autouse=True)
+def _private_files_stay_out(tmp_path_factory, monkeypatch):
+    """v1.0.46 (B736): the YouTube part keeps its key and what it found in
+    the program's ``config`` and ``cache`` - never during a test."""
+    module = sys.modules.get("private.youtube")
+    if module is None:
+        try:
+            from modules import plugins
+
+            if not plugins.installed():
+                return
+            import private.youtube as module
+        except Exception:  # noqa: BLE001 - no private parts here
+            return
+    folder = tmp_path_factory.mktemp("youtube")
+    monkeypatch.setattr(module, "CONFIG_FILE", folder / "youtube.json")
+    monkeypatch.setattr(module, "CACHE_FILE", folder / "links.json")

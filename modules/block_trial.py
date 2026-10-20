@@ -340,6 +340,8 @@ def run(context, report, cancelled) -> str:
         folder = test_panel._paths_for(context, song).output_dir
         shapes[song] = (line_blocks(folder), block_kinds(folder))
     queue = work_queue.queue_for(context).ensure()
+    version = work_queue.run_version(
+        queue, "1.5.15", __version__, test_panel.REMEASURE)
     snapshots = {song: snapshot(context, song, queue) for song in songs}
     from . import separation_trial, stem_trial
 
@@ -358,7 +360,7 @@ def run(context, report, cancelled) -> str:
     for variant in variants:
         states = states_for(variant)
         for song in songs:
-            key = f"blk|{__version__}|{variant.label}|{song}|" \
+            key = f"blk|{version}|{variant.label}|{song}|" \
                   f"{snapshots[song]}"
             jobs.append({"id": work_queue.job_id(key), "kind": JOB_KIND,
                          "class": f"blk:{variant.kind}",
@@ -375,7 +377,7 @@ def run(context, report, cancelled) -> str:
                              plan=[variant.kind for variant in variants
                                    for _song in songs],
                              forecast=work_queue.forecaster(queue,
-                                                            __version__))
+                                                            version))
 
     def on_answer(answer: dict) -> None:
         job = answer["job"]
@@ -392,10 +394,11 @@ def run(context, report, cancelled) -> str:
 
     handlers = {JOB_KIND: run_round}
     work_queue.run_jobs(
-        queue, jobs, __version__, handlers, on_answer, cancelled,
+        queue, jobs, version, handlers, on_answer, cancelled,
         local_accept=work_queue.accept_for(local, handlers),
         local_lanes=measure_pool.worker_count(len(jobs)),
-        can=sorted(local))
+        can=sorted(local),
+        test="1.5.15")
     results = [(variant, figures(sorted(rows[variant.label],
                                         key=lambda r: r.get("project", "")),
                                  shapes))

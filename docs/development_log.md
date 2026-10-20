@@ -5242,6 +5242,1443 @@ What of the list is NOT in it, and why:
   pause lasts about two. Changing either without measuring is guessing;
   the yardstick (1.5.5/1.5.10) can say what it does.
 
+Included in v1.0.65:
+
+- **What goes over the relay is checked and comes in pieces.** Every
+  file is sent with its SHA-256 and the relay keeps it only when what
+  came is what was sent; every file fetched is checked against the
+  SHA-256 the relay gives (kept beside the file while it stays the
+  same). A file that did not come whole, or a break of the connection,
+  is fetched or sent again (three times, after 10, 30 and 60 seconds);
+  fetching goes in pieces of 4 MB, so a slow connection far away goes on
+  where it broke. The page shows per helper how often it had to try
+  again (`relay_retries` in its status). The installer of the web site
+  fetches the program the same way (a PowerShell script from the relay:
+  pieces, resumed after a break, ten tries, SHA-256 checked, three
+  rounds).
+- **Helpers on the relay show in the program.** The program fetches their
+  status from the relay every minute into the queue here, so the window
+  shows them beside the others and the forecast counts them (17 Oct:
+  MiniPC2 worked through the relay but did not show).
+- **B799 - stop before a moment.** Beside "stop" and "stop after the
+  current round", the program's window and a helper's window have "Stop
+  before...": a time (24 hours, hours:minutes; tomorrow when it has
+  passed today; a second click takes it back, as with "stop after the
+  current round"). Until then only rounds that are expected to end in time
+  are taken (by what rounds of that kind took on that computer,
+  `work_queue.estimate`; a kind never timed counts as an hour). A helper
+  closes after its last round that fits; the program closes when the
+  work that ran is done. A round still running at the moment itself is
+  stopped (back into the queue) and the program or helper closes
+  (`modules.stop_before`; the helper keeps the moment in
+  `stop_before.json` in its folder, cleared at every start).
+- **The program for helpers goes first.** The program put it on the
+  relay after all the rounds; a helper being installed from the web site
+  waited for it (17 Oct: 404 at the first install).
+- **A resume never measures again.** Tests that went on after a restart
+  kept "measure again" and so gave up the run that was going on: 79
+  rounds of 1.5.16 began anew beside 41 that still waited.
+- Texts: the heading of a hanging round's stacks, the yes/no of
+  "computes along" and the outcome of W.1 go through the translations.
+
+Included in v1.0.64:
+
+- **Helpers of the web site try again, then stop.** A helper installed
+  from the web site that cannot reach it waits ten minutes and tries
+  again, five times; then it switches itself off and says so (started
+  again by hand). Its lanes end after their round when the site has not
+  answered for ten minutes, so the start does the trying. A helper of
+  the share keeps looking every minute (for the site and its laptop).
+- **W.1 - a short check for helpers through the web site (private).**
+  Four rounds of a minute (`relay_check`), marked `relay_only`: the
+  program and the helpers of the share leave them, only a helper through
+  the web site takes them. The report says who did each and in how many
+  seconds. Private parts can now add kinds of rounds (`kinds` in the
+  plug-in registry).
+
+Included in v1.0.63:
+
+- **B798 - the work queue over the internet (private part).** The queue
+  of the helpers lives on the laptop; when the laptop was taken along,
+  the helpers stood still, and no helper outside the home network could
+  join. Now a relay on the owner's web site (`private/web_relay`, PHP
+  8.3, its data on the network storage) holds the same queue once more:
+  - the program keeps both queues in step once a minute
+    (`relay.Publisher`): new waiting rounds go to the relay with the
+    files and the code they name, rounds a helper took there are marked
+    taken here (and back when they come free), rounds taken or done here
+    leave the relay (a helper there working on one stops), answers and
+    their files come back into the queue here, and the program for
+    helpers goes up as a zip with every new version;
+  - a helper of the share goes on through the relay when the share has
+    been gone 5 minutes (`relay.RelayQueue`: the waiting rounds are
+    fetched before every claim, the claim is made on the relay, the
+    round's files and code come along, beats, answers, status and logs
+    go there), and back to the share after its round when the share is
+    there again; the program offers the relay's address and a helper key
+    in the queue (`relay_helper.json`);
+  - a helper installed from the web site (a page makes a key and an
+    installer that fetches the program from the relay) always works
+    through the relay and updates from there;
+  - tests can be started on the web page too ("the main computer
+    computes along" or not), and tests begun on a computer away from home
+    ask that question (`work_queue.LOCAL_OFF`; `"local"` in
+    `start.json`);
+  - every address answers "not found" without a valid key; keys of
+    helpers can be revoked on the page.
+  Not through the relay: the store of separations and transcriptions,
+  and twin rounds.
+
+Included in v1.0.62:
+
+- **1.5.16 on v1.0.60, stopped after 15 hours** (52 of 77 rounds still
+  waiting): with the leave-one-out variants a round took 2.5 times as
+  long (EDE: 117 to 184 minutes against 67 before).
+- **B795 - a long round that still computes goes on.** On EDE a round
+  was stopped after 280 minutes as "hanging"; its stacks (B788) showed it
+  in the MMS aligner, computing, in the last step of the round. The time
+  limit (four times the usual time) now first asks whether the round
+  computed in the last 15 minutes: then it goes on, up to three times
+  that limit, and the progress watch (B780) still stops it the moment it
+  stalls.
+- **B796 - the aligners lay a line span once per round.** Every variant
+  laid all lines again with WhisperX and MMS, though most lines are the
+  same in every variant. While a round measures its variants
+  (`lines_laid_once` in `make_song`) the words are kept per line span;
+  only spans not laid before go to the aligner. Outside a round (the
+  program, the editor) every call lays anew, as before. (WhisperX
+  gives a word to the span its middle falls in; with fewer spans per
+  call a word on the edge of two overlapping spans can land otherwise
+  than before - a small difference, the same for every variant.)
+- **B797 - the tests stopped at a moment (private part).** The laptop
+  with the program goes away at times. `stop.json` in
+  `kt_work/commands` (`{"at": "2026-10-18 07:30"}`, empty: at once)
+  stops the tests then, as the Stop button does; what was done is kept.
+
+Included in v1.0.61:
+
+- **B793 - the memory a round needs, as measured now.** The rounds of
+  1.5.16 on v1.0.60 were made before anything was measured and kept
+  asking `ram12`, so the 8 GB computers stood by. A helper now holds a
+  waiting round against the memory measured at the moment it looks
+  (`Queue.with_ram_need` in `claim` and `claim_twin`): once rounds of
+  its class held little enough (peak + 2.5 GB), a smaller computer takes
+  it. A song round of a class not measured yet (1.5.22, E.7) takes the
+  most any song round held, since they all make a whole song.
+- **B794 - words laid anew in the timing editor.** "Lay words anew" lays
+  the words of the lines moved in the editor on the singing again, with
+  both aligners, inside the new start and end (`pipeline.relay_words`,
+  the same as 1.5.24 per line). Start and end stay where the owner put
+  them, the marks of the pieces stay, nothing is saved until "Save".
+  Not built: keeping the coupling in the store (it changes with every
+  edit of the texts and costs little next to the aligners).
+
+Included in v1.0.60:
+
+- **1.5.16 run 25 on v1.0.59** (79 songs): lines on time 79.95% (+4.28
+  against run 21 on the same computer), words within 0.3 s 87.2%. With
+  every model on +0.87, the own choice per song +0.79, without the
+  pause back -0.52. Without the second aligner per language: English
+  -5.8, Spanish -5.7, French -3.8, German 0.0. Words laid anew inside
+  lines kept where they are (B779): 79.9% -> 96.3% of the words, 78 of
+  79 songs better. **1.5.22 run 24**: 71.40% (+1.45 same computer); own
+  choice +1.50, every model on +1.29, without the second aligner -0.04.
+  **E.6**: a karaoke video laid on the original 72.1% of the lines
+  within 0.3 s of the hand, the program 78.1%, both together 74.7%.
+  **E.7**: 42.2% of 481 lines on 18 of 20 originals.
+- **B784 - every model off once.** "All models on" gained in both tests;
+  which of them carries that is now measured: per model a variant with
+  every other one on (`leave_one_out`, "all_but_<model>"). The variants
+  that measured nothing for several runs are gone (lrclib, both, notes,
+  beats).
+- **B785 - 1.5.24 leaves the input alone.** Making the new video ran
+  `sync_input_changes`, which rewrote the timing of a project whose text
+  file did not parse to the same lines (Lied O: 55 -> 41 lines;
+  restored from its history). `video_render_inputs(sync=False)`.
+- **B786 - the test button busy also when tests start by file.**
+- **B787 - the new words taken over.** "New words" beside the song: the
+  newest `timing_words_<date>.json` becomes `timing.json`; the old one
+  is kept as `timing_before_words_<date>.json` (never overwritten). Not
+  built: laying the words anew in the editor when a line is moved.
+- **B788 - where a hanging round stands.** Before a round is stopped for
+  hanging, it is asked to write the stacks of all its threads to its
+  output (`faulthandler`), so the log says where it stood.
+- **B789 - one model in memory at a time, memory measured.** Whisper is
+  let go after the transcription, before the aligners load. Every round
+  measures the most memory its process tree held (`proc.tree_rss_mb`,
+  every 30 s) and gives it as `peak_mb`; the queue keeps the highest per
+  class (`kt_work/memory.json`). A computer says `ram<N>` for every size
+  it has (4 to 64 GB), and a round asks for its measured peak plus 2.5
+  GB (`ram12` while nothing is measured): the 8 GB computers take song
+  rounds again once they fit.
+- **B790 - E.7 with three texts.** Every original is made with the
+  lyrics found online, with the text read from its karaoke video, and
+  with both together (online as the base; lines the video shows
+  differently and lines only the video has from the video). The program
+  chooses per song by its own score (the rise); the report compares all
+  three and the choice with the video.
+- **B791 - the own choice in the program.** The timing is made twice
+  after the coupling - as it is and with every model on - and the one
+  with the higher own score (rise) is kept (`own_choice` in the project
+  says which). A model of its own, on.
+- **B792 - the store keeps more and looks after itself.** The words laid
+  by WhisperX and by MMS are kept per song, line spans and step version
+  (`kept_piece`, "pieces"), so a round after a crash or another
+  computer does not lay them again. A result that cannot be written to
+  the store waits in `kt_work/store_pending` and the program moves it on
+  every five minutes (also what older versions left in `kt_data/store`
+  while the network disk was away). A helper that cannot reach the store
+  says so and the program names it in its log; its chip says "(no
+  store)". When less than 5% of the store's disk is free, results
+  superseded by a newer one of the same kind go first, then what was
+  used longest ago (nothing used in the last hour).
+
+Included in v1.0.59:
+
+- **1.5.22 on v1.0.58** (22 own songs, 19 measured): lines on time
+  71.1%. Without the second aligner +1.76 (12 songs better, 5 worse) -
+  in Dutch the aligners moving the lines costs; the own choice per song
+  +2.16 (it picked "without the second aligner" 7 times); notes +0.24,
+  beats -0.09, chorus_music -0.37, sources -0.51, no_pause_back -0.73.
+  Against v1.0.54 on the same computer (16 songs) -2.35. Three rounds
+  failed: their process died with an access violation at the end of the
+  round, on MiniPC3 and BarWin10 (8 GB) after 2.5 to 3 hours.
+- **B781 - song rounds where the memory holds them.** The 8 GB computers
+  crashed at the end of song rounds (Demucs, Whisper, WhisperX and the
+  MMS aligner in one process) and hung on others for hours. A helper or
+  the program now says `ram12` among what it can when the computer has
+  at least 11 GB (`proc.total_ram_gb`), and the rounds of 1.5.16, 1.5.22
+  and E.7 ask for it; the small computers keep the other work (reading
+  videos, separations, renders). A round whose process died on a helper
+  is no longer counted as failed: it goes back for another computer
+  (this one leaves it), and after `MAX_TRIES` it ends.
+- **B782 - Dutch and German lines stay where they were.** The second
+  aligner (B758) moved the lines too: English +6.6, Spanish +4.8, French
+  +3.3 in 1.5.16, but German -2.8 there and the owner's Dutch songs
+  -1.8 in 1.5.22. In those two languages it now lays the words anew
+  inside lines that keep their start and end (`keep_bounds`); the words
+  gained in every language.
+- **B780 - a round that hangs is seen by its progress, not its clock.**
+  On 14 October EDE stood 188 minutes on an own song it does in 38: a
+  round only counted as hanging after four times what the usual
+  computer takes. Now the helper watches the round's progress: a round
+  that says nothing for 15 minutes and whose process, with everything
+  it started, computed less than 3 processor seconds meanwhile hangs
+  (`run_code._stalled`; `proc.tree_cpu_seconds`: `/proc` on Linux, the
+  Windows API through ctypes) and is stopped and handed on at once. A
+  computer that is busy with something else still gives a working round
+  tens of processor seconds a minute, so it is not taken for a hang;
+  when the whole computer was over 90% busy (`proc.system_cpu_times`)
+  the starved round gets 45 minutes and is then handed on as crowded
+  out, not as hung. A computer that slept (standby, a Windows restart
+  that was undone) is seen by the gap in the helper's own looks: the
+  watch begins again and that time does not count towards the round's
+  limit, which stays the far backstop. The helper's label in the window
+  says "(running late)" 15 minutes past its expected end.
+- **B778 - helpers on the right version.** On 14 October the helpers
+  had fetched v1.0.57 when v1.0.58 went on the share, and began rounds
+  of the new test on the old version: a helper only looked for an update
+  when it had nothing to do, and waited two minutes for the copy to be
+  complete. Now a helper begins no round while a newer installer is on
+  the share, also while it is still being copied (`update_coming`): it
+  says so, waits and updates. A round of a test begun by a newer program
+  is never taken by an older helper (`too_new`); without a share to ask
+  it is the sign to update. The window says "waiting for the update
+  (1.0.58 -> 1.0.59)".
+- **B778 - a round meant for a busy computer.** A round meant for the
+  computer that made the song last time (B761) was left to it for 20
+  minutes whenever it was there - while Pav had eight such rounds, hours
+  of work, EDE stood idle. Now it is left to it only when that computer
+  would begin it within 20 minutes: what it still has of its round plus
+  a round for every one meant for it that waits before this one
+  (`prefer_wait_s`).
+- **B759 - lines onto the beat, also when they touch.** In 178 songs the
+  variant "beats" moved not one line: a line was only shifted as a whole
+  and never when it would touch a neighbour, and karaoke lines almost
+  always touch. Now only the start moves (the end stays, the syllables
+  are scaled into it), and a start that goes earlier takes the room from
+  the end of the line before, as long as that keeps 0.6 s.
+- **B779 - the words laid anew inside the owner's lines (1.5.24).** The
+  owner times lines by hand; the words in them were laid by the program
+  of the day and scaled along. Every 1.5.16 round now also puts the
+  program's lines on the hand's starts and ends and lays the words in
+  them anew with both aligners (`pipeline.words_within_lines`; a line's
+  start and end never move, `keep_bounds`), against the words scaled
+  along - both held against the hand's words. 1.5.24 reads that from the
+  newest 1.5.16 and, when the new words are better by half a point or
+  more, gives every project with a hand timing the new words: kept as
+  `settings/timing_words_<date>.json` beside `timing.json` (which is not
+  touched), and a new video numbered after the highest there is.
+- **E.6 and E.7 - karaoke videos laid on the original through their
+  text** (`modules/video_on_original`). Most karaoke videos play music
+  made anew, so their sound cannot be laid on the original (58 of 87 own
+  videos). The words Whisper heard in the original are the words the
+  reader sees, so they are paired by text and the straight line most
+  pairs lie on (shift and tempo, 0.85-1.18) carries the video onto the
+  original. E.6: per own song, through the coupling, every karaoke line
+  gets the video's start of its line of the original, held against the
+  hand timing (lines only), beside the program's own timing and the two
+  together. E.7: the originals in `karaokevideo\originelen` (20 songs
+  without a project) made into a karaoke the normal way with the lyrics
+  found online, on the helpers; its line starts held against the video.
+  The videos the program rendered of own songs are no measure and are
+  left out.
+  Tried beforehand on the 43 videos of own songs that were read: 37
+  lay on the original through their text (tempo 0.98-1.04). Their line
+  starts were within 0.3 s of the hand for 59% of the lines; leaving out
+  a start more than 2 s from where Whisper heard the line (a line paired
+  with the wrong one of its repeats, `EXPECTED_REACH_S`) made that 72%
+  on 78% of the lines - against 78% for the program made from scratch
+  (1.5.22) on the same lines, and 74% for the two together. Through the
+  coupling to a parody's lines the video does not beat the program; E.7
+  tells what it does for a song with only its original.
+- **Texts follow the timing.** For three projects the karaoke text no
+  longer matched `timing.json`, where the owner had corrected words by
+  hand; the texts were set to the timing (old texts in `_to_delete`).
+- Tests: `tests/test_v1059.py`; `test_v1018`, `test_v1020` follow B778.
+
+Included in v1.0.58:
+
+- **B777 - the expected end of a round.** A helper says, when it begins
+  a round, when it should be done ("began 11:20, expected done 12:05"),
+  from how long this computer takes rounds of this kind (a question
+  mark when it never did one and nothing is known). The same for a
+  round it also does beside a slower helper, and for the program's own
+  rounds in its log; the helper's label in the window shows it too.
+- **B776 - the private parts packed apart.** The program's zip no longer
+  carries `private/`; those parts get a zip of their own per version
+  (`KaraokeTool_private_v<version>.zip`), kept as a backup, since they
+  never go to GitHub. A test sees to it that no public code imports a
+  private part other than through the plug-in loader.
+- **Why a version of its own.** Both were first added to v1.0.57 after
+  the helpers had already fetched it; a helper only fetches a higher
+  version, so they came along as v1.0.58.
+
+Included in v1.0.57:
+
+- **B775 - a restart from afar (private part).** A file `restart.json`
+  in `kt_work/commands` restarts the program once it runs nothing: it
+  starts `KaraokeToolGUI.bat` anew (so a changed setup is installed
+  first), writes `restart.done.json` and closes. The new window writes
+  its status, with its version, at once; a `start.json` lying beside it
+  is left for the new window, so an update and the next tests can both
+  be asked for from afar. The new program outlives the old one: it is
+  started in a process group of its own and not registered for Stop.
+- **1.5.23 on v1.0.56.** With Demucs' chance fixed, Pav and Probook gave
+  the same voice twice; between computers the voice still differs (every
+  processor and card rounds its own way), and on the laptop (12 cores)
+  even twice on one computer. Whisper in int8 then heard 50 to 74 words
+  in the same 45 seconds; in float32 three computers with three
+  different voices heard exactly the same 50 words at the same times.
+  The int8 of the processor is what makes computers differ. Computers
+  with 8 GB (BarWin10, MiniPC3) could not load a float32 model beside an
+  int8 one.
+- **B773 - Whisper on the processor in float32** (switchable, off until
+  measured): instead of int8. It is before the coupling, so no variant
+  of a round can measure it: switch it on and run 1.5.16 and 1.5.22
+  once. Its transcriptions are kept apart in the store. Whisper keeps
+  one model in memory at a time.
+- **B772 - no round left to a computer that is late.** On 14 October
+  three computers stood idle for an hour beside three waiting rounds,
+  two of them meant for one of the three: they left them to Pav and
+  EDE, whose time left said 0 - past their estimate, which the rule read
+  as "nearly free". Now a computer past its estimate (or without one) is
+  no reason to leave a round; a round meant for a computer (B761) is
+  never left by it; and a computer that has left waiting rounds to
+  others for 10 minutes takes them after all. The next test then also
+  begins in time (it waits until nothing of the one before waits).
+- **B758 on: the second aligner.** 1.5.16 on v1.0.56 (76 songs): lines
+  on time 76.1% -> 79.4% with WhisperX and MMS together, words within
+  0.3 s 79.1% -> 87.4%; 56 songs better, 15 worse; every language gains
+  words (+5.5 to +11.2), German loses lines (-2.8). It is on now; every
+  round measures the program without it (variant "no_two_aligners").
+  The choice by the own score (+2.7) took it for only 18 songs; always
+  taking it gives more.
+- **B774 - when a round began.** The helper's window says "Bezig: <round>
+  (gestart 10:25)" and "Klaar: <round> (gestart 10:25, 47 min)", and the
+  label of a busy computer in the program's window shows since when it is
+  on its round.
+- **The second aligner quietly.** torchaudio's forced alignment warns on
+  every piece that it goes in version 2.9; the warning is no longer
+  shown, and without the function there is no second aligner (no
+  failures).
+
+Included in v1.0.56:
+
+- **What 1.5.23 found.** Five computers, the same 45 seconds: the sound
+  (ffmpeg) exactly the same on all five; the voice (Demucs) different on
+  every one, also on two with the same processor and the same torch
+  (about 0.1% in level); and from that small difference Whisper heard
+  49, 51, 73, 73 and 76 words, two groups that share only 57-63% of
+  their words. Where two computers heard the same word, its time was
+  the same (0.00 s apart): what differs is what is heard, not when. The
+  hardware does not explain the groups (the same instruction sets
+  everywhere; the versions the same but on BarWin10). Demucs shifts the
+  sound by a chance amount before it separates, and that chance was
+  never fixed. That the score stayed the same on one computer came from
+  the store giving back what was made before - Probook, which could not
+  reach the store on 8 and 9 October, is the one that changed.
+- **B768 - Demucs with a fixed chance.** Demucs is started with its
+  chance seeded, so every computer and every run shifts the same.
+  Separations kept so far stay as they are (their key is unchanged).
+- **B769 - an own compute type kept apart.** A transcription asked with
+  a device or compute type of its own (not ``auto``) has its own key in
+  the store; 1.5.23's float32 check had got the int8 run back. The usual
+  ``auto`` keeps its key: nothing kept is made again.
+- **1.5.23 on one computer.** Every computer also separates once more
+  with the same chance (the same voice?) and once with another chance,
+  and lets Whisper hear that one: how much of what Whisper hears hangs
+  on Demucs' chance alone, on that computer. That number decides whether
+  hearing twice (two chances, the words heard in both counting as sure)
+  is worth building.
+- **B771 - tests started by a file (private part).** A file
+  ``kt_work/commands/start.json`` (``{"tests": [...], "scope": ...,
+  "remeasure": ...}``) starts tests as if they were ticked in the panel,
+  when the window runs nothing; when busy, the file waits. The file is
+  then moved aside and an answer written beside it (``start.done.json``);
+  ``status.json`` says every ten seconds whether the window is busy and
+  with what. Only test codes of the panel are taken. A private part may
+  now watch something for the owner (``Registry.watchers``); this one
+  is never published.
+
+Included in v1.0.55:
+
+- **The test rounds run the later models.** The rounds of 1.5.16 and
+  1.5.22 made the timing up to the repair of the lines not heard; the
+  word and line models after it (B756 notes, B758 two aligners, B759 on
+  the beat) never ran there, and their variants measured exactly 0
+  change on v1.0.54. `timing_regression.finish_for` now runs them too
+  (off, they change nothing).
+- **What 1.5.16 and 1.5.22 on v1.0.54 said.** The computer of the last
+  time worked: 56 of 79 and 16 of 21 songs on the same one, 49 and 14
+  of them with exactly the same score; the songs on another computer
+  carried the whole apparent loss (-3.2 points). On the same computer
+  only Probook changed (8 songs, -28.6 to +5.9): its environment
+  changed, not the code. The own score per part: the rise of the voice
+  at a line start goes with the real score best (Spearman 0.31 and
+  0.67), the heard words least (0.30 and 0.04). Choosing per song among
+  all variants by the rise alone: 77.5% against 76.3% (1.5.16) and
+  73.3% against 72.4% (1.5.22), of a ceiling of 78.4% and 75.0% - about
+  half of what choosing per song could give, without the hand timing.
+  E.5: of 21 own songs, 19 karaoke videos with subtitles were found,
+  one fitted (87% on time, as the program); not taken further.
+- **B762 - the program chooses by its own score.** In every round the
+  timing with the highest own score (the rise) among the program and its
+  variants is measured as the variant "self_choice"; when it holds again,
+  the program does so itself.
+- **Words only where the hand timed words.** The owner's songs are timed
+  per line; their words were only spread over the line, and comparing
+  words against that measured nothing (58%). The settings list the own
+  songs with a hand timing; ticked ones are word-timed and only their
+  words are compared.
+- **B763 - hallucinations do not go to the aligner.** Whisper's
+  hallucinations (subtitle credits, "thanks for watching", lines in no
+  lyrics) went to the forced aligner before the hallucination check
+  dropped them, each costing time and a "Failed to align segment"
+  warning. The segments the check would drop keep Whisper's times and
+  are not sent; when the aligner splits or joins segments, everything
+  goes as before.
+- **B764 - room before a download.** BarWin10 ran out of disk on 29
+  September halfway a Roformer model; the cut-off file spoilt every
+  Roformer round after it (B754). Now a model download (Roformer, MMS)
+  or a package install that would not leave 2 GB free is not started:
+  the part is skipped on that computer and said once; the installer
+  needs 3 GB to install and 8 GB for Roformer. Every helper says its
+  free space in its status, and its label in the window shows it when
+  below 5 GB. A variant that could not run for want of room is left out
+  for that song instead of counting as no change.
+- **B765 - the end of a test.** A free computer now also does a round
+  whose computer is past its own estimate (its time left says 0), a
+  round of over 20 minutes when it does not know its own speed for it
+  yet, and two computers may join one round (three on it at most), the
+  longest-running round first. The first answer counts; the others stop
+  by themselves, as before.
+- **B766 - tests one after the other, overlapping.** The next selected
+  test begins as soon as the one before has no rounds waiting any more
+  (only rounds being worked on) and this computer has no round of it
+  running; each test still writes its own report when its last round is
+  in. This computer does one round at a time across the tests.
+- **B767 - 1.5.23, the computers compared.** Every lane does the same 45
+  seconds of the same song, step by step (sound, voice, Whisper as set,
+  the aligner, Whisper on the processor in float32), and keeps a
+  fingerprint per step beside what the computer is (processor and
+  instruction sets, cores, memory, card, compute type, threads,
+  versions). The report shows per step which computers give exactly the
+  same and where they part.
+- **Quicker rounds.** A round makes the timing a dozen times on one
+  coupling (the variants); the heard words, the chroma of the karaoke and
+  its beats are now worked out once per song instead of once per
+  variant.
+
+Included in v1.0.54:
+
+- **Why some songs score low, and always the same ones.** Analysis of
+  the rounds of 1.5.16 (79 songs, v1.0.47/52/53) and 1.5.22 (22 own
+  songs, v1.0.44-53): the songs keep their place (Spearman 0.70-0.94
+  between runs; 79-100% of the worst quarter is in every run's worst
+  quarter). Not the language (es 82%, en 79%, fr 77%, de 74%), not the
+  genre, and songs with backing vocals do better, not worse. What goes
+  with a low score: few lines placed with certainty (quality "high",
+  +0.52), little of the text heard by Whisper (+0.46); in the own songs
+  many lines (-0.52) and repeats (-0.30), with "not heard" the cause of
+  45% of the lines of the worst quarter against 7% in the best.
+- **The computer matters as much as most ideas.** The same song on the
+  same code gives exactly the same score on the same computer, and on
+  another 2.4 points apart (median; 17 of 79 songs more than 5 points).
+  No computer is better: it differs per song. The variants of one round
+  share a computer, so they are fair; versions against each other were
+  not.
+- **B761 - a song to the computer of the last time.** A round carries
+  the computer that made that song last (`prefer`); others leave it to
+  that computer while it is there, and take it only when nothing else is
+  left and it waited 20 minutes. The report shows this run beside the
+  one before, on the same computer and on another.
+- **B760 - the program's own score.** Ideas that help some songs and
+  hurt others: a variant's best-per-song is +1.4 points (all models,
+  1.5.16) where its mean is +0.5. Whether the program can tell for
+  itself which timing is better is measured first: for the program and
+  every variant an own score without the hand (line starts near a word
+  Whisper heard of the line, near an onset of the voice, where the
+  voice rises), and in the report per variant how often it moves the
+  way the hand does, and what choosing per song by it would give -
+  beside always the program, always the variant and the best per song.
+  Only when that holds does the program choose per song itself.
+- **Words per variant.** B752 moves words, not lines; the variants
+  "sources" and "sources_words" had the same line starts and so the
+  same score. Words within 0.3 s are now reported per variant too.
+- **B756 - syllables on the notes of the voice** (`modules/note_onsets`).
+  The pitch of the voice stem is followed (`librosa.pyin`, already
+  there); where voicing begins or the pitch steps (0.8 semitone, held
+  60 ms) a note begins, and a syllable start within 0.1 s moves onto it.
+  Off; measured (variant "notes").
+- **B757 - the offset karaoke/original by a time warp** (`align.
+  _dtw_windows`): a dynamic time warp of the whole song (librosa,
+  cosine, about 0.19 s a step) and its offset read per 8 s, instead of a
+  correlation per window - for karaoke versions locally faster, slower,
+  or with a bar left out. It changes the coupling, so the variants of a
+  round cannot measure it: switch it on and run 1.5.16 once.
+- **B758 - a second aligner** (`modules/mms_align`): every line's words
+  laid on the voice by WhisperX and by MMS (torchaudio's multilingual
+  aligner, already installed with WhisperX; its model, about 1.2 GB, is
+  fetched once per computer). Where they place a word within 0.3 s,
+  their middle. Off; measured (variant "two_aligners").
+- **B759 - a doubtful line onto the beat**: a line placed with doubt
+  (not heard well, or laid on) whose start is within 0.15 s of a beat or
+  half beat of the karaoke moves onto it. madmom does not build on
+  Windows; librosa's beats are used. Off; measured (variant "beats").
+- **E.5 - karaoke videos on YouTube with subtitles** (private part).
+  Per own song with a hand timing: a search (the owner's key, once per
+  song) for karaoke videos with subtitles their maker uploaded, the
+  subtitles of the first three fetched with yt-dlp (never the video),
+  held against the song as E.4 holds a source; per channel how often it
+  fits.
+- **Measured, not built: a fixed offset per model.** Of the 3,072 lines
+  of 1.5.22 on v1.0.47 the program's median error is -0.007 s, and the
+  best fixed shift (-0.04 s) adds 0.1 point. Nothing to learn there.
+- **B753 on the existing results**: 1,548 pairs of repeated lines in
+  the owner's songs give a hand margin of 0.10 s per line start (two
+  songs above 0.15 s); 0.3 s as "on time" is fair to the hand.
+
+Included in v1.0.53:
+
+- **B752 - the words of a line a source placed, laid on the voice
+  again.** A line the chorus (B741, B750) or LRCLIB (B740) put elsewhere
+  has a fairly exact start and end, but its words were only scaled into
+  it. Now the forced aligner lays the line's words on the voice within
+  that line (and 0.15 s around it); the line's start and end stay.
+  Off; measured in every round as the variants "sources" (the three
+  sources) and "sources_words" (the same with their words laid again).
+- **B753 - the margin of the hand timing.** The owner's hand timing is
+  not exact either. Two lines in a row that come back later in a row (a
+  chorus) have the music's time between them, both times the same; the
+  difference between the two is the hand's (or a singer singing it
+  differently - so it is an upper bound). From all such pairs: the
+  hand's error per line start (robust, one sigma), per song and for all
+  songs, and how many lines the program puts within the song's own
+  margin (at least 0.3 s, else twice the margin). A table in the reports
+  of 1.5.16 and 1.5.22.
+- **B754 - a broken model file set aside.** A Roformer model whose
+  download was cut off made every separation on BarWin10 fail
+  ("failed finding central directory"); the file is now moved aside as
+  `.broken`, so the next separation fetches it anew.
+- **B755 - music dips where the voice sings alone are left out.** 52
+  warnings in two days that the music falls away while the original plays
+  on - mostly bars sung (nearly) alone, which is the song, not the
+  separation. A dip where the voice stem is within 4 dB of the original
+  is no longer said.
+- **Fewer repeated warnings.** A setting older versions wrote
+  (`separation`) is dropped silently; a store place that cannot be
+  reached is said once per run.
+
+Included in v1.0.52:
+
+- **Tests keep out of `cache/`.** A test that asked LRCLIB (and found
+  nothing) wrote its "nothing" into the program's own
+  `cache/reference_lyrics`; the cache folder of lyrics is now pointed at
+  a throwaway folder in every test.
+
+Included in v1.0.51:
+
+- **LRCLIB's version of the original's length.** LRCLIB keeps several
+  versions of a song with times (Copacabana: seven, 237 to 346 s; Black or
+  White: seven, 256 to 383 s), and the program took the first with the
+  right name. Now every hit is fetched (by artist and title, and as free
+  text) and the timed version within 3 s of the original's length is
+  taken (`lyrics_fetch.lrclib_page(duration=)`); times of another length
+  are not used (`synced_lyrics.fits`, `get`). That is a likely reason why
+  LRCLIB looked rough (only 51% of its lines within 0.3 s).
+- **The project's own names.** `pipeline.song_names` takes the credits the
+  owner filled in for the project (`video_titles` in its store) before the
+  original's title tag, which is often polluted ("… lyrics", "(Official
+  Video)", a cut-off "[Official Video") or lacks the artist. `clean_title`
+  also strips a bracket cut off at the end and a part that is only such
+  words.
+- **E.4 asks by better names, tells errors from nothing, and does the
+  videos.** E.4 on v1.0.50 found LRCLIB for 7 of 19 songs, NetEase for 9,
+  Musixmatch and Megalobiz for none - while LRCLIB has eight timed
+  versions of Jailhouse Rock that the package's own LRCLIB search missed.
+  Now LRCLIB goes through the program's own search (by length), the other
+  sources through their providers directly (an exception is an "error",
+  apart from "none"), every song is asked by its credits and by its
+  cleaned file name, and the karaoke videos are asked too, each source's
+  times laid on the lines the reader saw begin (hit against chance).
+  Musixmatch is no longer asked (its times need a paid plan). Asked
+  anew (`kt_data/synced_sources/v2`).
+- **B749 - the helpers in the window.** Below the progress of a test, one
+  label per computer taking part: yellow with what it is on while busy,
+  faint while waiting; a computer that said nothing lately is left out.
+- **B750 - a chorus not heard, found by its music** (`line_repair.
+  place_by_music`, `pipeline._chorus_by_music`). Of the 308 lines of the
+  owner's songs that are off (1.5.22 on v1.0.49), 107 were not heard -
+  81% of them repeated lines, 56% in the last third: choruses at the end.
+  A run of lines not heard whose ORIGINAL lines are a run that was heard
+  elsewhere: the karaoke's music of that heard run is looked for within
+  20 s of where the run sits (chroma, cosine likeness at least 0.80 and
+  0.04 above the best place a second away), and the run takes the heard
+  run's timing there. Off; measured in every round (variant
+  "chorus_music").
+
+Included in v1.0.50:
+
+- **B747 - a round hangs no longer for hours because one helper is slow.**
+  A round counted as hanging after four times what the SLOWEST worker
+  takes for its class: BarWin10 takes two hours for an own song, so a
+  round on the Probook (39 minutes usually) could stand for eight hours
+  (1.5.22 on v1.0.49 waited on one). Now four times what a usual worker
+  takes (the median of the workers), the slowest one its own time and a
+  half; an idle worker takes a round over at twice the usual time.
+- **B748 - E.4, timed lyrics online compared** (private part,
+  `private/synced_sources.py`). Through the package `syncedlyrics`
+  (installed the first time) LRCLIB, Musixmatch (with word times),
+  NetEase and Megalobiz are asked for every own song with a hand timing,
+  and each source is held against it the way LRCLIB was (B740): paired
+  with the original's lines by text, laid on with a shift and a tempo,
+  then how exact it is, how often it is on time against the hand, and
+  what it does as a safety net on the kept automatic timing. What the
+  sources gave stays in `kt_data/synced_sources`. The private parts can
+  now add experiments to the test panel (`Registry.tests`).
+
+Included in v1.0.49:
+
+- **B746 - heard, judged on what the original sings.** The karaoke text of
+  the owner's songs is mostly another text than the original's: in the
+  kept transcripts 86-98% of what Whisper hears is in `lyrics.txt`, but
+  4-50% in the karaoke text. The cause "not heard" held Whisper's words
+  against the karaoke line and so said "not heard" for lines that were
+  on time. Now a line is judged on the lyrics line it is coupled to
+  (`coupling["mapping"]`, `original_items`): in the trials' diagnosis
+  (`sung_by_hand`), in B741 (`_sung_texts`) and in the heard check of a
+  round (`in_original` beside `in_text`).
+- **B740, second form - LRCLIB as a safety net.** LRCLIB's entries of the
+  owner's songs are the originals (75% of their lines pair with
+  `lyrics.txt` by text) - the first form held them against the karaoke
+  text and found nothing in common. Now an LRCLIB line is paired with the
+  original's line by text, in order (`pair_with_original`), shift and
+  tempo are fitted on the pairs that agree, and a karaoke line goes to
+  the LRCLIB time of its original's line only when the program put it
+  3-12 s from there (`lrclib_safety_net`): LRCLIB itself is rough - of its
+  lines only 51% lie within 0.3 s of the line as heard in the original
+  (median 0.29 s, a quarter more than 1.3 s off), so as a replacement it
+  made 72% on time into 60%. Checked on the kept automatic timings of 14
+  own songs: 13 lines moved, 12 better and 1 worse; 70.0% to 71.3% on
+  time, lines more than 2 s off 16.3% to 15.0%. Off until the rounds of
+  1.5.22 and 1.5.16 confirm it.
+- The run of 1.5.22 on v1.0.48 took the test set (9 songs): on those 9,
+  61.2% on time with v1.0.44 against 65.3% now, lines more than 2 s off
+  18.6% against 13.3%. Variants: LRCLIB (first form) 63.4% (+5/-13), the
+  chorus moved nothing (it leaned on "heard"), no move back after a pause
+  63.4% (+8/-21: B351 stays), all models 67.7% (+34/-46).
+
+Included in v1.0.48:
+
+- **B740 - lines not heard on LRCLIB's line times** (`line_repair.
+  place_on_lrclib`, `pipeline._lrclib_anchors`). LRCLIB's line times laid
+  on the lines Whisper heard (a shift and a tempo within 2%, believed
+  only when they fit clearly); a line not heard moves to the LRCLIB start
+  nearest it within 2 s. The first estimate on 1.5.22 (63% to 77% on time
+  in ten songs) took the lines to move from the hand timing; simulated
+  with only what the program itself knows it moved as many lines the
+  wrong way as the right way (81 lines: 36 better, 41 worse). Why: the
+  LRCLIB entries of the owner's songs are the songs whose tune they
+  follow - the texts are alike for 0-29% of the lines - so the times fit
+  the tune, not line for line. Off (model register), measured in every
+  round (B742).
+- **B741 - a chorus not heard takes the timing of one heard**
+  (`line_repair.copy_heard_runs`, `pipeline._copy_heard_repeats`): a run
+  of lines not heard that is, line by line, a run heard elsewhere, laid
+  between the heard lines on either side of it (a tempo within 10%). Off,
+  measured in every round.
+- **B742 - variants in every round of 1.5.16 and 1.5.22.** The steps
+  after the coupling (`timing_regression.finish_for`) are made once more
+  per variant on the same coupling: LRCLIB on, the chorus on, both, no
+  move back after a pause (B351 off - 1.5.16 shows lines after a pause
+  15-20% too early against 3-5% too late), and all models on as the
+  rounds were until now. The report has a table: on time, error, lines
+  more than 2 s off, lines better and worse than the program as it is.
+- **B743 - what Whisper heard, checked.** For the owner's songs the cause
+  "not heard" said 30% of the lines; but the share of a line's words
+  heard near it is below 0.3 for 670 of the 745 lines that are on time,
+  and near zero in whole songs - while a project's own transcript holds
+  98% words of its lyrics. That cause is therefore no explanation for the
+  own songs (it is for JamendoLyrics: 3%). A round now keeps how many
+  words Whisper heard, how many are words of the text, and the shift
+  between them and the hand lines that makes the most of them meet - a
+  time line that is off shows there.
+- **B744 - a round runs the program's models.** The round runner never
+  switched off the models that are off in the program (B602-B605, B633-
+  B635, B651, B258/B285, B380): every helper round ran them all. Now it
+  does (`model_register.apply_disabled`); the variant "all models" ties
+  the new figures to the old ones (for the steps after the coupling).
+- **B745 - E.2 holds a kind of video against its own settings.** A kind
+  (a maker) was held against the general settings, so it took whatever
+  beat those - KaraFun went from 0.544 to 0.491 and 0.479 while every
+  round said it improved. Now its own settings are the measure, and
+  nudges of them are tried too (`STYLE_CANDIDATES`).
+- E.3: a line truth's starts are its "on time" (the column was empty) and
+  a text's lines found are counted as 1.5.21 counts them (the column said
+  0%). Maker names: "duration", "services", "records" and the like are
+  general words.
+
+Included in v1.0.47:
+
+- **B738 - LRCLIB's times.** LRCLIB, the open lyrics database the program
+  already asks, often has a time per line of a song (LRC), sometimes per
+  word (enhanced LRC, or its newer `lyricsfile` with `hasWordSync`), and
+  the duration of the recording they belong to. `synced_lyrics` reads all
+  three forms; LRCLIB's hits with times now come before hits without
+  (word times first), and a song kept before is asked again for times
+  only. Uses:
+  - E.2: a video of a song that has no hand timing (the owner's KaraFun
+    videos), or one the sound and the harmony could not lay on, gets
+    LRCLIB's times laid on the moments the reader saw lines being sung: a
+    straight line (the intro as shift, a tempo within 5% for a
+    re-recording), refined on the lines that hit, believed from a hit rate
+    of 0.5 that is at least twice what a random shift gives. With word
+    times it is a full word truth, else a line truth; the text still
+    teaches the misread words. Tried on 60 of the owner's videos with
+    LRCLIB times: 19 believed (median hit 0.74 against chance 0.24, tempo
+    0.965-1.017); at 0.4, 31 - several only just, at an odd tempo.
+  - E.2's report holds LRCLIB against the owner's hand timings: per song
+    with a hand timing whether LRCLIB has times and how many of its lines
+    fall within 0.3 s of a hand line once laid on
+    (`video/learning/lrclib_vs_hand.json`). That measure decides whether
+    LRCLIB's times may help the program's own timing (as anchors in 2.2)
+    - built when they prove good enough, not before.
+- **B739 - apostrophes.** File names lose their apostrophes ("nexistais");
+  the song list's names now lose them too: 56 of the 59 KaraFun videos
+  and 131 of the 152 others are named from the list (were 54 and 128).
+
+Included in v1.0.46:
+
+- **B735 - parts for home use kept apart.** Some parts serve the owner at
+  home but may not be published: the readers of lyrics sites whose terms
+  forbid fetching by a program (songteksten.net, Genius, Letras,
+  Songtexte.com, AZLyrics), links found with the owner's own key, a
+  maker's song list. They now live in the folder `private` beside
+  `modules`; `modules/plugins.py` loads every module there that has a
+  `register(registry)` (sites with their finders and readers, link
+  providers, groups for the settings tab). The GitHub export and its
+  `.gitignore` leave the folder out; the helpers get it with the code of a
+  run. Without it the program works with LRCLIB (an open database) and
+  search links; a site of the private parts is then not marked as asked,
+  so it is asked when they are back. `KT_NO_PRIVATE=1` tests the program
+  without them (the tests of the private parts skip then).
+- **B736 - a karaoke video of a song.** A button "YouTube" beside the
+  project gives a link to a karaoke video of the open song. Without
+  anything it is a search on YouTube (nothing fetched; the owner clicks).
+  With the private part and the owner's YouTube Data API key (settings
+  group "YouTube", or `config/youtube.json` by hand, with a short guide in
+  English) the song is searched once and the video that fits is kept in
+  `cache/youtube_links.json`: every word of the title and "karaoke" in
+  its title, never "in the style of", never an avoided channel (Zoom
+  Karaoke records the music anew), preferred channels first. A search
+  costs 100 of the 10,000 units a day; the program keeps to its own
+  daily number and stops for the day when YouTube says the quota is used
+  up - search links meanwhile. The 1.5.21 report lists the projects that
+  have no video in the folder yet, each with a link (nothing is searched
+  for the report). The settings group "KaraFun song list" tells where the
+  list is published and what list is in the videos folder.
+- **B737 - more names from the song list.** A video name that holds every
+  word of a song's artist and title ("Sweet Caroline Neil Diamond
+  KaraFun") now finds it too - the song with the most words, when no
+  other with as many is in it. Of the owner's 152 videos the KaraFun list
+  (89,667 songs) now names 128, before 95.
+
+Included in v1.0.45:
+
+- **B729 - a video laid on the karaoke track by its harmony.** Of the
+  owner's videos of songs with a hand timing, those with another recording
+  than the original (most karaoke videos are made anew) could not be laid
+  on the original and gave E.2 nothing. Now the chroma of the video and of
+  the project's karaoke track (the music without the voice, like the
+  video) are followed with dynamic time warping (subsequence), and the
+  straight line most of that path lies on (at least 60%, speed 0.85-1.18)
+  gives the time map (`chroma_map`). It is believed only when the line
+  starts it gives fall on the moments the reader saw lines being sung,
+  clearly more often than at a random shift (`check_with_fronts`: hit
+  rate at least 0.4 and twice chance). Tried on 8 videos that had failed:
+  6 laid, hit 0.45-0.76 against chance 0.20-0.37. A truth that failed
+  before is made again once (`chroma_tried`).
+- **B730 - E.3, the text readers compared.** On 632 pictures RapidOCR 3
+  (PP-OCRv6 small) found as much text as RapidOCR 1.2 and read the spaces
+  between words in 98% against 90% of the lines - a word run together
+  with the next gets no time of its own. E.3 reads the videos of E.2
+  (10 JamendoLyrics, 8 own with a hand timing, 10 own with the text of
+  the sites) with `rapid1`, `rapid3` and `rapid3_latin` on the helpers that
+  have both ("ocr3": the installer adds `rapidocr>=3.4`), and reports
+  line starts and word times on time, words found, spaces read and seconds
+  per video per reader.
+- **B731 - a maker's song list.** A `.csv` with "catalog" in its name in
+  the videos folder (e.g. the song list KaraFun publishes for home and
+  private use, close to 90,000 songs) tells artist and title of a video
+  without a project (`song_catalog`, token-sorted score 90+, clearly better
+  than the next song). Nothing is downloaded by the program.
+- **B732 - a folder on a network disk.** Putting a finished transcription
+  or separation in its place in the store is a folder rename; on a
+  network disk Windows often refuses it for a moment ("access denied",
+  seen on EDE-JS6X0J4 and Probook). Now tried again with waits up to 4 s,
+  then the files are moved one by one, the file that marks the folder
+  complete last (`filesystem.settle_folder`).
+- **B733 - a round's warnings in the helper's log.** Lines of a round that
+  start with WARNING/ERROR were only shown in the helper's window; now
+  they are written in its log too (other lines at DEBUG), and so reach
+  the laptop.
+- **B734 - where the colour leaves a word.** The reader always gave a word
+  an end (where the colour front reaches 85% of the word, `word_end`), but
+  only the starts were held against the hand timing. Now the ends are too
+  (`ends_on_time`, `median_end_error`; in E.1 and E.3), and they count for
+  a fifth of a video's score in E.2, so `word_end` is learned as well.
+- E.2: `event_share` may go from 0.03 to 0.6 and `word_start` from -0.15
+  (both sat at a bound).
+
+Included in v1.0.44:
+
+- **B723 - a round that hangs.** In the first full 1.5.21 three rounds hung
+  for hours (MiniPC3 from 22:06, BarWin10 from 00:31, PAV from 02:09)
+  while two helpers had nothing to do from 03:00: the round's own process
+  stood still (most likely out of memory: a line was followed in whole
+  pictures, and a watermark that stays a whole song at 1280 wide is
+  gigabytes), the helper went on saying it was busy, and nobody noticed.
+  Now (1) a line is followed in its own strip - ffmpeg cuts it out
+  (`read_frames(crop=...)`), a few megabytes, and ffmpeg itself gets 15
+  minutes at most; (2) a round may take four times as long as rounds of
+  its class take the slowest worker, at least 30 minutes (3 hours while
+  nothing is known yet) - then its worker stops it, hands it back, and
+  leaves it to the others (`round_limit`, `too_long`, after three tries
+  it is reported failed); (3) at the end of a test an idle worker does a
+  round that has taken twice as long as usual too - before, a hanging
+  round said it had 0 s left, and nobody would ever take it on
+  (`overdue`, `twin_worth_it`); (4) a line of a round that sounds like
+  an error is also written in the helper's log, which goes to the laptop.
+- **B724 - a line read in pieces.** While the colour runs through a line
+  the text reader often sees the sung and the unsung part as two texts.
+  A piece inside a line read whole at the same time goes (its word times
+  go to the whole line when that has none); pieces side by side on one
+  row become one line (`_pieces_together`). On 111 videos of 1.5.21: 89 to
+  76 lines read per video, the share of lines read that are lyrics +3
+  points.
+- **B725 - a fair count of the lines a video breaks up.** A video often
+  breaks the text into shorter lines than a site does; such a line read
+  counted as "not in the song" (30% of all lines read in 1.5.21 were
+  pieces of a reference line). Now a piece of a reference line is lyrics,
+  and a reference line whose pieces were read is found; lines are also
+  compared on their letters (the reader often misses a space). The
+  figures of 1.5.21 on 111 videos: lines found 59% -> 75%, lines read that
+  are lyrics 34% -> 70%. That is the yardstick being fair, not the reader
+  being better.
+- **B726 - a line that fades in.** The colour of a line was held against
+  how it looked when it first stood still - for a line that fades in, a
+  moment it was still half there, so every column "changed" before the
+  singing started and no front was found. Now the look is taken once the
+  letters stop growing (`PLATEAU_RISE`). On 14 videos of 1.5.21: words
+  with a time 56% -> 68%, nothing else lost; E.1 unchanged. What was
+  measured is measured again (`MEASURE_VERSION` 3; the readings of the
+  text reader are kept, so only the following is redone - in the strip
+  of B723 that is about 30-120 s a video on two processor cores here).
+- **B727 - what the sites put around a text.** Of the texts kept from the
+  sites, songteksten.net put a heading, "artist - title" and a permission
+  notice in every text, and Genius gave its own translations (Turkish)
+  for 12 of 82 songs, which the comparison dropped. Now lines that name a web
+  site, "... | Genius Lyrics", a line that is just the artist and title,
+  section marks and the phrases sites add go (`clean_text`, also when a
+  kept text is read again - the files stay as they were fetched), and
+  Genius' translation pages are no hits. When the sites' versions fit
+  what the reader saw almost equally (within 0.03), the sites' choice
+  stays (`CHOICE_MARGIN`).
+- **B728 - the store elsewhere.** The settings have a place for the store
+  of separations and transcriptions: a folder on a network disk, by its
+  network address (`kt_data/store_location.txt`); the laptop and every
+  helper read the same choice and each uses it when it reaches it, else
+  the store beside the data. A link made with mklink in `kt_data` is not
+  followed by the helpers (Windows does not follow a link on a share to
+  another share unless every computer is told to), so the address is
+  given directly.
+- **Reading wide is off.** On 111 videos reading at up to 1280 wide found
+  1-2 points more than at 640 and cost nearly twice the work - and the
+  rounds that hung were wide ones. It is done only when asked
+  (`config/video_trial.json`: `{"read_wide": true}`).
+- **The makers.** Misreadings of one name are one maker (one or two
+  letters off: "xarafun" / "karafun"), names shown in the same videos are
+  one maker ("zoom" and "entertainments"), a year in front of a name goes,
+  and no name is a general word run together ("inthe"), a misreading of a
+  general word ("karauke"), a word of the songs' names, or - for a name
+  seen with few songs - lyrics run together; a maker is seen with three
+  songs at least. The general words are in the translation table
+  (`words_video_maker_noise`, `words_function`).
+- **Other OCR, looked at.** On 632 pictures of 14 videos: the text reader
+  of now (RapidOCR 1.2, PP-OCR v3/v4) and the newest (RapidOCR 3.9 with
+  PP-OCRv6 small) find as much lyrics (55% and 53% of the texts, 4006 and
+  3971 line sightings); the newest reads the spaces far better (98% of
+  the lines of three words or more against 90%) and is a third slower;
+  Tesseract finds little more than half as much. Together the two
+  RapidOCRs see 1.5% more than one. Not changed yet: the Latin model of
+  PP-OCRv5 (accents) could not be fetched here; to be tried on the
+  helpers.
+
+Included in v1.0.43:
+
+- **B721 - helpers did not see 1.0.42.** The check of B714 (is the new
+  version complete on the share and left alone) walked through every
+  folder of the program on the share, also `helper/kt_code`: the copies
+  of code of test runs there hold links into the laptop's own folders,
+  which cannot be followed from another computer - the walk failed, and
+  "not ready" came out for ever. Now the folders beside the program
+  (`kt_work`, `kt_data`, `kt_code`, `_to_delete`, `.git`, `__pycache__`)
+  are not entered at all, links are not followed and a file that cannot
+  be read is passed by (`helper._newest_in`). To let the helpers of
+  1.0.41 and 1.0.42 through, the one copy in `kt_code` (of the finished
+  run of E.1) was moved to `_to_delete`; a new run makes its copy again.
+- **B722 - sites that refuse the program start off.** Letras answers the
+  program with 403 and AZLyrics with a page without the lyrics, on the
+  owner's laptop; both are now off at first (`Site.default_on`) and can be
+  switched on in the list (`on` in `config/lyrics_sites.json`). "Try" now
+  says what the page was called when it held no lyrics - often a check
+  whether a person asks.
+
+Included in v1.0.42:
+
+- **B715 - the lyrics sites in the settings.** The settings tab lists the
+  sites the original lyrics are fetched from (`modules/lyrics_sites.py`,
+  kept in `config/lyrics_sites.json`, which an update never touches): their
+  order, each on or off, and sites of the owner's own - a name, a search
+  address with `{query}` (or `{artist}`, `{title}`) and what the address of
+  a song page holds (plain text, or `re:` and a regular expression); the
+  text on such a page is found like on any lyrics page. "Try" asks one site
+  for one song at once. New built-in sites: LRCLIB (an open database with a
+  search for programs, often with a time per line, kept as `lrclib.json`
+  beside the text), Letras (address from the names) and Songtexte.com
+  (through its search). A song in the cache is asked of a site added
+  later, and only of that one; a song no site had is not asked again for a
+  week (`nothing.json`). In the first run of 1.5.21 on the new videos
+  AZLyrics gave nothing at all (it refuses automatic fetching); it stays in
+  the list, last.
+- **B716 - the version that fits what was seen.** When the sites give
+  versions of a song that differ, the one that fits what the text reader
+  saw in the video is taken (`lyrics_fetch.choose_version`,
+  `evidence_score`: the share of the words seen that a version holds in
+  their order, less a price for its words nowhere seen) - per video, in
+  1.5.21 and E.2. The report says how often that chose another version than
+  the sites among themselves. The same works with what Whisper heard
+  (`by="whisper"`); the program does not fetch lyrics for a project of its
+  own yet, so there it has no use today.
+- **B717 - the helpers start at once.** 1.5.21 made a copy of every video
+  one at a time and fetched every text before the first round went out
+  (with 152 videos, some 30 minutes). Now a video goes into the queue as
+  soon as its copy is made, three copies at a time, and the texts are
+  fetched meanwhile (`run_jobs(feed=...)`: rounds handed over while a test
+  runs). A song with artist and title the other way round is the same song.
+- **B718 - the resolution.** Every video's own width, height and bit rate
+  are kept, and a video wider than 640 is also read at its own width up to
+  1280 (after the others, `vid:wide`). The report groups by height and
+  shows both readings, so it shows whether small letters gain by more
+  pixels.
+- **B719 - the makers.** A word in the intro (first 25 s) or in the picture
+  most of the video, that is no word of the song and no general karaoke
+  word, and that turns up in the videos of two different songs, is a
+  maker's name (`modules/video_makers.py`, kept in
+  `kt_data/video/makers.json`). The report has a table per maker; E.2 treats
+  a maker with six videos or more as a kind of video of its own.
+- **B720 - one installation at a time.** An update does not start while an
+  installation runs on that computer (by hand, say: PAV being installed
+  again): `update_waiting` and `launch_update` look at `installing.lock`,
+  and the installer itself stops when another one started less than three
+  hours ago (asked first when started by hand). A helper still running on
+  the computer is asked to stop before its files are changed, and waited
+  for (at most three minutes).
+
+Included in v1.0.41:
+
+- **B714 - a helper does not fetch a version that is still being put on
+  the share.** The helpers are usually on when an update is installed on
+  the laptop, and a helper looks for a newer installer after every round:
+  it could fetch the program while its files were still being copied
+  there, half old and half new, and not start again. Now a helper takes
+  an update only when the program on the share says the version the
+  installer offers and none of its files changed in the last two minutes
+  (`helper.share_ready`, `QUIET_S`); and the installer checks that what it
+  fetched is that version (`findstr` on `modules\__init__.py`), or tries
+  again in ten minutes. The installer also keeps robocopy's own result
+  (`COPIED`): the check after the two `rd` lines looked at theirs. When an
+  update is put on the share by hand, the installer goes last.
+
+Included in v1.0.40:
+
+- **B707 - a fair score for the video reader.** E.1 paired every line read
+  with the hand line it looked most like, so a line read four times (it
+  moved up the screen) was paired four times and "words found" came out
+  above 100%; the bare noise background scored best for it. Now every hand
+  line is paired with one line read at most - of those that look like it,
+  the one sung nearest in time - or with the two rows a long sentence was
+  shown on (`video_learning._likeness`, also on the letters, for readings
+  without spaces). Lines that look like lyrics but are not paired are
+  copies, no noise. New figures: `starts_on_time`, `copies`, and per hand
+  line a `detail` row for the analysis. On the E.1 measurements of
+  v1.0.36 the fair score gives 28% of the line starts within 0.3 s.
+- **B708 - lines that slide into their place.** The reader looked at the
+  change from one picture to the next; a soft colour wipe changes a pixel
+  only a little per picture and was missed, while a line sliding up the
+  screen changed everything and looked like a front (36% of the times
+  were more than a second early). Now a line is measured while it stands
+  still (`steady_span`), against how it looked when it came to stand
+  still (`drift`, `settled_arrival`); a picture in which most of the line
+  changes at once is no front (`_before_whole_change`); the front is the
+  longest run of columns that never goes back (`settled_curve`); words
+  sung while the line was still sliding in are followed back at the
+  front's own speed, at most half a second (`EXTEND_SHARE`, `SLIDE_S`);
+  and the copies of a line in its other places are merged even with other
+  lines in between, keeping the reading with the most words (`_merge`).
+  Tracks carry `measure: 2`; older ones are measured again (the readings
+  of the text reader are kept, so only the following is redone).
+  Checked here on ten E.1 videos: see the version notes.
+- **B706 - own songs in E.1.** Every project with a hand timing becomes a
+  song for E.1 too (`video_experiment.own_songs`, in
+  `kt_data/jamendo_video/own`, never exported); its truth is per word
+  (`as_words`), source `rendered_own`. The report groups by source,
+  background, intro, language and letter type.
+- **B709 - small E.1 videos.** Videos are kept 640 wide (the reader shrinks
+  every picture to that anyway); the moving noise is coarse and changes
+  five times a second. Videos of more than 100 MB made before are shrunk
+  once at the start of E.1 (`shrink_big`): the 79 took 41 GB.
+- **B710 - measured while the laptop was away.** Two E.1 videos failed with
+  "no picture to read": they had been read, but the laptop was away a
+  moment when the measurement was to be kept. Now the round judges what
+  it measured all the same (`measured_into`, answer `tracks_lost`), and
+  the text says what happened (`err_video_not_measured`).
+- **B711 - where and why 1.5.16 goes wrong.** Per line: the hand start, the
+  start made, the error, the coupling quality, the share of its words
+  Whisper heard near it, the pause before it, its speed, how often it
+  occurs; and its cause, the first that fits: not heard, guessed, wrong
+  repeat, early after a pause, carried-over error, fast lyrics, just off,
+  far off, no line made (`jamendo_trial.diagnose`). The word starts are
+  compared too. The report shows the causes per language, the words, and
+  the ten worst songs with their main cause.
+- **B712 - every test keeps what it found, and stops when it finds
+  nothing.** Every answer of every test that goes through the work queue
+  is kept with its round in `kt_data/analysis/<test>/run_<n>.jsonl`. A
+  test whose first five rounds give nothing usable, or twelve in a row,
+  stops, takes its rounds back, closes its run and says why
+  (`StoppedEarly`, shown in the panel); a test can say what usable is for
+  it (`useful=`: 1.5.16 and 1.5.22 want line starts, E.1 a made video or
+  lines read).
+- **B713 - 1.5.22, the own songs front to back through the helpers.** What
+  1.5.13 did on the laptop alone, the program as it is, with the causes
+  of B711, through the work queue (the round of 1.5.16 on a copy of the
+  song in the queue's files). 1.5.13 itself stays retired: its variants
+  were answered. The other retired tests (1.5.15, 1.5.19, 1.5.20) stay off
+  too - their questions were answered and their rounds already keep their
+  answers for analysis when they are switched on.
+
+Included in v1.0.39:
+
+- **B704 - videos in subfolders.** The owner keeps every new load of
+  karaoke videos in a folder of its own (`karaokevideo\top100van2000`).
+  1.5.21 and E.2 now look through the subfolders too
+  (`video_trial.list_videos`, skipping `_to_delete` and half-downloaded
+  `.part.mp4` files). A video goes by its path inside the videos folder
+  (`video_trial.video_key`); one in the folder itself keeps its plain
+  name, so what was measured of it before is used again.
+- **B705 - E.2 learns words from the text of the sites.** A video
+  without a hand-timed project gets the song's text from the sites
+  (`lyrics_fetch.fetch_reference`, cached) as a truth of kind `text`
+  (`video_learning.text_truth`). It has no times, so the reader's
+  settings are still judged only on videos with times (`TIMED`); the text
+  helps with the words read wrongly and the texts that are no lyrics
+  (`WORDS_FROM`). With care, because the sites can hold another version
+  of the song: a misread word or a text that is no lyrics must now be seen
+  in the videos of two different songs (variants of one song count once);
+  a line the sites lack that is mostly words of the songs is not counted
+  as no lyrics; and a video whose text from the sites fits less than 40%
+  of the lines read (`TEXT_MATCH_SHARE`, another song) teaches nothing.
+  The report says how many videos had only the text of the sites.
+
+Included in v1.0.38:
+
+- **B703 - a slow computer is not the last one busy.** MiniPC3 takes far
+  longer for a round than the others. Before a worker takes a round it
+  now works out when the other workers would be done with everything
+  that waits (every round to whoever of them finishes it first, counting
+  what they are on now, by their speeds), and leaves the round when it
+  would itself be done more than five minutes after that
+  (`Smart.others_done`, `_LATE_SLACK_S`). With plenty of work waiting it
+  helps as before. A worker whose speed for a kind of round is not known
+  yet, from that kind or from how it compares on others, does its first
+  round, or its speed would never be known; a round none of the others can
+  do is never left to them. The twin at the end (v1.0.19) stays.
+- Tests: `tests/test_v1038.py`.
+
+Included in v1.0.37:
+
+- **B701 - an experiment goes on after a restart.** The laptop had to
+  restart during E.1, and KaraokeTool did not go on with it: the list of
+  running tests was kept, but at the start only the codes of the tests
+  were looked for, and E.1 stands among the experiments since v1.0.34 -
+  nothing was left and the list was thrown away. The experiments count
+  now (`test_panel.runnable_actions`).
+- **B702 - the helper's installation copied the data next to the queue.**
+  `robocopy /MIR` left out `kt_work` but not `kt_data` (the data sets,
+  the videos, the store) and `kt_code`: MiniPC3's update stopped on a
+  video that was being made at that moment, and other helpers may have
+  copied gigabytes they never use. Both are left out now, and what an
+  earlier installation copied of them is removed again. The GitHub copy
+  leaves them out as well.
+- Tests: `tests/test_v1037.py`.
+
+Included in v1.0.36:
+
+- **B698 - the video reader can be told how to read**
+  (`video_lyrics.ReaderSettings`). The dozen numbers that decide the
+  colour front, the words and the logos were set by hand on two videos;
+  they are settings now, with what is learned besides (texts that are no
+  lyrics, words the text reader misreads). A line is measured once
+  (`measure`: per picture how much of the letters is there, per picture
+  and column the share of the letters that changed) and judged with any
+  settings (`judge`); the measured lines of a video are kept
+  (`kt_data/video/tracks/<video>.npz`, a few hundred kB), so a video read
+  before is not read again, only judged - in under a second instead of
+  minutes. The search for the front is worked out per column with numpy
+  (the same answer as before, checked on 200 random cases). On the two
+  real videos of v1.0.30 the reader finds exactly what it found then
+  (99 lines, 86 with word times; 77 and 56).
+- **B699 - experiment E.2: the reader learns** (`modules/video_learning.py`).
+  The videos with a true timing are the JamendoLyrics videos of E.1 (the
+  word times exactly) and the owner's own karaoke videos of songs with a
+  hand timing: their audio is laid against the project's original (every
+  speed from 10% slower to 10% faster tried on the whole song, then checked
+  piece by piece), and the line starts of the hand timing put on the
+  video's clock - only the lines count there, the words of a project may
+  be a parody. Videos that are not measured yet are read first (also the
+  rounds of 1.5.21 keep what they measure). Then, three rounds a run,
+  24 candidate settings - the current ones, nudges of them, a few far
+  away - are judged by the helpers on every video (job kind
+  `vlearn_eval`); one is taken when it does better on the half of the
+  videos it learns from and no worse on the other half. A kind of video
+  (how many rows of lyrics, small or large letters; a moving background
+  could not be told from the measured lines) gets settings of its own
+  from six videos on. Words misread in two videos and
+  texts that are no lyrics seen in two videos are remembered. Everything
+  is kept with its history in `kt_data/video/learning/state.json`, and
+  every read of a video (1.5.21, E.1) uses what was learned for its kind.
+- **B700 - messier JamendoLyrics videos in E.1**: half of them get an
+  intro and outro with a made-up channel logo and the title (the song
+  starts later, which the truth beside every video - `<video>.truth.json`
+  - takes into account), and two thirds a moving background (noise, or a
+  slowly shifting gradient laid behind the text with ffmpeg); the render
+  counts down before the singing by itself. Still only readable looks:
+  the text against both colours of a moving background.
+- Tests: `tests/test_v1036.py`; the tests of v1.0.30, v1.0.31 and v1.0.34
+  follow the new reader.
+
+Still open: learning from the variants of one song without a true timing
+(their texts and timings held against each other) is not built yet; the
+first runs show whether the truth from the own videos is good enough.
+
+Included in v1.0.35:
+
+- **B697 - one store of separations and transcriptions**
+  (`modules/result_store.py`). A Roformer separation costs an hour a
+  song on a processor and a Whisper transcription minutes, and the
+  tests, the helpers and the ordinary work made the same ones again and
+  again. Every separation (Demucs, Roformer, a blend and its parts) and
+  every Whisper transcription (a whole track or a piece of one) is now
+  kept in `kt_data/store` next to the work queue on the laptop, and asked
+  for there before it is made: by `separation.separate_way` (the tests),
+  `separation.separate_cached` (the projects), `whisper.transcribe` and
+  `whisper.transcribe_slice`. The program sets the store at its start,
+  every helper lane at its start (through the share), and a round in a
+  process of its own inherits it.
+- What decides that a result is the same: the audio itself (its
+  checksum, never its name) and the way - for a separation its tag (the
+  models) and the Demucs version where Demucs takes part; for a
+  transcription the model, the language, the prompt, the decoding
+  options, the part of the audio and the faster-whisper version. Beside
+  every result a `meta.json` says that and more (file, program version,
+  when, which computer, size); `index.md` and `index.json` list
+  everything, written anew at every addition. Stems are kept as 24-bit
+  FLAC (the stem store of v1.0.22).
+- **The laptop's disk**: below 500 MB free on the store's disk it is
+  said, in the program's log window at the start and in the log at every
+  addition (at most every ten minutes) - the owner's wish; no shortage is
+  expected.
+- Tests: `tests/test_v1035.py`; `test_v0148` knows the store reads a kept
+  transcription itself, as the cache hit of `detect_track` does.
+
+Included in v1.0.34:
+
+- **B693 - the laptop in the check of the helpers (1.5.18).** The
+  program's own installation gets the same check, in the program, beside
+  the helpers' checks, and its report stands first. Helpers of any
+  version are checked (the check brings its own code since v1.0.32).
+- **B694 - no temperature rules any more.** The check of a helper waited
+  after every card task until the card was below 70 °C (at most ten
+  minutes a task): Pav runs close to 100 °C as a matter of course and
+  hardly ever got there, so its check took the better part of an hour.
+  The tasks now run one after the other. The heat guard of the lanes
+  (B642: no new round above 80 °C until below 70 °C, a round stopped
+  after a minute above 88 °C) is gone as well: the computer slows itself
+  down - the owner's choice, as in v1.0.24 for the mixed lane.
+  `modules/heat_guard.py` is removed.
+- The mixed lane said "this round on the processor" for the check, which
+  then tested the card: it now says the round tests the card and the
+  processor itself.
+- **B695 - experiment E.1: the video reader against a hand timing**
+  (`modules/video_experiment.py`, `modules/experiments.py`). The owner's
+  karaoke videos cannot tell how exact the word times read are; the
+  JamendoLyrics set has every word timed by hand. E.1 makes a karaoke
+  video of every Jamendo song with the program's own render and that
+  timing, each in a look of its own - font, colours before, while and
+  after singing, background, picture size - chosen at random but the
+  same for the same song, and only when readable (WCAG contrast 4.5 for
+  the text, a clear difference between sung and still to sing). The
+  helpers with processor time make the videos (job kind
+  `jamvid_render`), the helpers with the text reader read them (after
+  their video, `after`), and the program pairs the words read with the
+  hand words: lines found, words paired, the median error of the word
+  starts and the share within 0.3 s - per video, per font and for light
+  or dark backgrounds. Everything is kept in `kt_data` (the songs with
+  1.5.16, the videos, the readings, the results), so a next run only
+  does what is missing.
+- An experiment has a box of its own in the test panel, below the tests:
+  never ticked with "all", not among the visible tests and their counts,
+  and it lives in one module and one line of `modules/experiments.py`, so
+  it can be taken out again in one go.
+- **B696 - no Dutch in the code.** The words cut from the names of videos
+  and songs ("met tekst", "zonder zang" ...) are in the translation table
+  now (`words_title_noise`, `words_title_trail`, `words_video_noise`, a
+  list per language, all languages used); a failed round on Windows is
+  recognised by the error number, not by Windows' Dutch text. The tests
+  of v1.0.30 to v1.0.33 use invented English lines and neutral names
+  instead of lines and titles of real songs.
+- Tests: `tests/test_v1034.py`; the check test of v1.0.21 follows the
+  new rules.
+
+Included in v1.0.33:
+
+- **B690 - a helper that repairs itself** (`modules/helper_health.py`).
+  On 6 October BarWin10 failed eleven video rounds within a second each
+  (the text reader was installed but did not load) and every
+  transcription (PyAV 19 no longer takes `metadata_errors`, which
+  faster-whisper asks for), and Windows blocked DLLs of the Python
+  environments on the Probook (application control); those rounds
+  counted as results. Now a lane really tries its parts at the start -
+  Whisper decodes a bit of sound and the libraries of the measuring load,
+  the text reader starts, Roformer separates its trial tone - and a round
+  that fails on the environment (a DLL that does not load or is blocked,
+  a missing module, packages that do not fit) is no result: it goes back
+  into the queue, not counted as a try.
+- The first time a part fails, the helper repairs it: `repair.flag` in its
+  folder names the environment (the program's, Roformer's, the text
+  reader), the next start sees it as an update waiting, and the installer
+  removes that environment and builds it again. When the same part fails
+  again after a repair: in a round, or the program's own environment at
+  the start, the helper takes no new rounds and says why (the owner fixes
+  it and starts the helper again; a fault that comes back stops it at
+  once); an optional part (Roformer, the text reader, Demucs) failing at
+  the start is switched off on that computer - with its box in the
+  helper's window - and the helper goes on with the rest. A new version
+  of the helper starts with a clean slate.
+- **B691 - a note of every repair**, as the owner asked: on the laptop in
+  `logs/helper_repairs.log` (when, which computer, what and why), in the
+  helper's window and log, and in the check of a helper (1.5.18, under
+  "Repairs").
+- **B692 - PyAV that fits faster-whisper**: `av>=11,<19` in
+  `requirements.txt` and in the helper's installation.
+- Tests: `tests/test_v1033.py`.
+
+Included in v1.0.32:
+
+- **B687 - the code of a test travels with its work**
+  (`modules/run_code.py`, `tools/round_runner.py`). A round used to be
+  tied to the exact version of the program that made it: after the
+  update to 1.0.31 the helpers (now 1.0.31) left the 87 rounds of the
+  running test 1.5.14 (1.0.29) alone, and only the laptop did them. Now
+  every run of rounds puts a copy of `modules` in the queue (`code/<id>`,
+  named by its content, so equal code is one copy) and every round says
+  which copy it belongs to. A helper takes a round of any version,
+  fetches the copy once to its own disk (`<helper>\code\<id>`, with
+  links to the folders of its own program: tools, bin, models,
+  environments) and does the round in a process of its own with that
+  code. The program and the helpers can be updated at any moment; a
+  test that is going on keeps the code it began with. The copy goes when
+  no round, no answer and no open run refers to it; the helper clears
+  the copies the queue no longer has.
+- **B688 - the helper has no test code in it any more.** `tools/helper.py`
+  does not know a single kind of round (`run_code.SnapshotKinds`): no
+  `queue_jobs`, no trial module. A round of an older program, with no
+  copy, is done with the helper's own code in a process of its own, so
+  the test that is running while this version is installed carries on.
+- **B689 - every test has a run number and carries on.** The record of
+  each run (`runs/run_0001.json`: number, test, version that began it,
+  copy, state) gives the test its sequence number, shown in front of
+  every round (`#17 song - way`) in the program, the helper windows and
+  the logs. A test that is started again while its run is not finished
+  (the program was closed, or updated, or the owner stopped after the
+  current round) carries on with that run: the same copy, the same
+  version label for keys and results, the rounds still in the queue and
+  the answers that stayed there are picked up, and this computer does its
+  own rounds with the copy too, not with its newer code. The run is done
+  when every round is answered; "measure again" (`REMEASURE`) gives it
+  up, and so does a run nobody touched for 14 days or whose copy is gone.
+  Tests 1.5.14 to 1.5.21 all ask for their own run.
+- The end time counts the waiting rounds of every version
+  (`forecast`), and the check of a helper (1.5.18) finds the helper's
+  folder from a copy too.
+- Tests: `tests/test_v1032.py` (the copy, the runs, a round in a process
+  of its own with a stop, a crash, an answer, the helper without test code,
+  a run carried on by a newer program); the tests of v1.0.18 follow
+  the new rule that a round is taken of any version.
+
+Still open: the program does its own rounds of a new run in-process (the
+code is the same as the copy then); only a carried-on run goes through the
+copy on this computer too.
+
+Included in v1.0.31:
+
+- **B682 - the computer that runs the program always takes part.** No
+  exception after a crash and none for WhisperX: a round that crashed
+  here is released without counting as a try (`crashed_here`, said once
+  in the log) and goes to a helper; a round that needs the aligner runs
+  in a process of its own (`ISOLATED_NEEDS`), so a crash cannot take the
+  program down. The owner's rule: what runs here must not change what
+  the tests measure.
+- **B683 - a helper with little disk room.** `no_roformer.txt` and
+  `no_ocr.txt` in the helper's folder keep the Roformer environment and
+  the text reader off that computer: the installer leaves them out and
+  takes them away when they are there, `capabilities()` does not offer
+  them. The text reader is also skipped below 4 GB free
+  (`tools/setup_check.py --free-gb`).
+- **B684 - the same switches in the helper's window**
+  (`modules/helper_options.py`). Two boxes, Roformer and the text reader:
+  switching off writes the marker and takes the environment away at
+  once (what is in use is taken away by the installer); switching on
+  removes the marker and leaves `reinstall.flag`, which the next start
+  counts as an update waiting - the installer puts the environment back
+  and deletes the flag.
+- **B685 - the video trial through the work queue** (test 1.5.21, job
+  kind `video_read`, needs `ffmpeg` and `ocr`). The program makes a
+  small copy of each video (640 wide, in `kt_data/video/clips`), a helper
+  with the text reader reads it (the sightings cache is named by the
+  real video, so a second run does not read again), the answer is the
+  reading as plain data (`VideoLyrics.from_dict`), and the program
+  fetches the real text once per song and compares. The helper takes
+  `ocr` as a capability when `rapidocr-onnxruntime` imports. The videos
+  are looked for in `tools\karaokevideo`, else `karaokevideo` next to
+  the program folder.
+- **B686 - the end time.** A round that comes `after` others cannot start
+  before they are done: `forecast` counts them one after the other (and
+  does not hang on a circle); `speed_index` says in one number how slow a
+  computer is against the others, which `estimate` uses for a class it
+  has not done yet.
+- Tests: `tests/test_v1031.py`; the tests of v1.0.26 and v1.0.27 follow
+  the new rule for the laptop; the tests that count the panel's actions
+  know 1.5.21.
+
+Included in v1.0.30:
+
+- **B679 - reading a karaoke video** (`modules/video_lyrics.py`). The
+  owner collects karaoke videos of songs he also has as projects; the
+  trial is whether such a video can be read for its text and timing, so
+  the lyrics need not be typed in. A text reader (RapidOCR, an optional
+  package, handed over so tests run without it) looks at the picture once
+  a second; readings of the same text at the same place become one
+  occurrence; logos that stay for 45 seconds and texts read once with
+  little confidence are dropped. Each occurrence is then followed ten
+  times a second inside its box: the frames in which the letters are
+  really there give the moment the line comes and goes, and the colour
+  that runs through it while it is sung gives the time of every word.
+  Measured on two of the videos: a KaraFun video (colour per syllable
+  over a moving background) read 86 of 99 lines with word times, an SA
+  Karaoke video (two lines, colour per word) 56 of 77; most of the rest
+  is text the reader saw wrong or lines that are only waiting.
+- How the front is found, and what did not work: comparing every picture
+  with the line before it is sung failed on a moving background and on
+  lines that are typed in first; the sung colour taken from the end
+  failed when the line was put away in yet another colour. What works
+  is the *event*: a picture in which a good part of the letters of a
+  column change, with the pictures in which nearly every column changes
+  at once (a line that comes, goes or is put away) left out. The columns
+  that have such an event are joined into one chain that never goes back
+  and does not jump far ahead (a small dynamic programme: the longest
+  such chain is the front, a block of background noise is not), and
+  that chain is smoothed into a curve that does not go back. A line
+  that is typed in and then sung gives the colour, not the typing.
+- **B680 - the real text of a song** (`modules/lyrics_fetch.py`).
+  songteksten.net (search page, then the page of the song), genius.com
+  (its search answer, then the marked lyrics) and azlyrics.com (the
+  address follows from the names, the lyrics sit behind a comment). A
+  page that gives nothing is read as its densest run of short lines. The
+  sites are compared with each other: the text that resembles the others
+  most is the reference and a text that is not near it (another song
+  under the same name) is left out. A pause of 1.5 seconds between
+  requests, a refused site is skipped. What came is kept in
+  `cache/reference_lyrics`, a folder the GitHub export never takes - the
+  texts are the songwriters', kept here to measure with, which the owner
+  takes responsibility for. Not checked against the real sites from the
+  build machine (two of them could not be reached from here): the
+  parsers follow what the pages are known to look like, and the first
+  real run will show whether one needs adjusting.
+- **B681 - the trial** (`modules/video_trial.py`, `tools/video_trial.py`,
+  `tools/video_trial.bat`). Per video: the project it belongs to (the
+  title and artist in the original audio of the project against the name
+  of the video; two projects that do equally well are not guessed, and
+  `video_matches.json` in the folder of the videos names the right one),
+  the real text, and the reading compared with it: how many real lines
+  were found, how many lines read are in the song, how many words got a
+  time, and how many lines came out of the order of the song. The report
+  is written to `logs/video_trial.json` after every video. What the text
+  reader saw is kept per video in `cache/video_read`, so a second run
+  does not read the pictures again (about four minutes a video).
+- The text reader is installed by `tools\video_trial.bat` when it is
+  missing (`rapidocr-onnxruntime`, about 90 MB with OpenCV), on the
+  laptop only: it is not in `requirements.txt` and no helper takes it.
+- Tests: `tests/test_v1030_video.py` (pictures drawn by the test: a
+  front, a line that only shows, a fade, a moving background, a line
+  typed in, a video through ffmpeg), `test_v1030_lyrics.py`,
+  `test_v1030_trial.py`.
+
+Still open: the trial runs from the command line only; it takes the
+laptop four minutes a video. Whether it becomes a test in the panel, with
+rounds for the helpers, depends on what the first measurement says.
+
 Included in v1.0.29:
 
 - **B678 - the GitHub copy is the program again.** `push_to_github.bat`

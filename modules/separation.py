@@ -36,6 +36,7 @@ three together as it always was.
 from __future__ import annotations
 
 import logging
+import time
 import os
 import subprocess
 from dataclasses import dataclass
@@ -340,6 +341,38 @@ def last_line(text: str) -> str:
     return (lines[-1] if lines else str(text).strip())[:300]
 
 
+#: B764: what one Roformer model may take to download (GB).
+ROFORMER_MODEL_GB = 1.0
+#: B754: what a model file that did not download whole says on loading.
+BROKEN_MODEL_SIGNS = ("failed finding central directory",
+                      "pytorchstreamreader", "please try deleting the model")
+
+
+def set_aside_broken_models(folder: Path, detail: str,
+                            names: list[str]) -> list[Path]:
+    """B754: a model file that is broken (a download cut off) is moved
+    aside as ``<name>.broken``, so the next separation downloads it anew;
+    without this every round on that computer fails on the same file."""
+    low = detail.lower()
+    if not any(sign in low for sign in BROKEN_MODEL_SIGNS):
+        return []
+    moved = []
+    for name in names:
+        path = Path(folder) / name
+        if path.is_file() and (name.lower() in low or len(names) == 1):
+            spare = path.with_name(path.name + ".broken")
+            try:
+                if spare.exists():
+                    spare = path.with_name(f"{path.name}.{int(time.time())}"
+                                           ".broken")
+                path.rename(spare)
+                moved.append(spare)
+                logger.warning(t("log_model_set_aside"), path.name)
+            except OSError:
+                pass
+    return moved
+
+
 def roformer_models_dir() -> Path:
     """Where the Roformer models are kept: next to their environment."""
     python = roformer_python()
@@ -360,7 +393,8 @@ def _windowless(python: Path) -> str:
 
 
 def separate(audio_path: Path, work_dir: Path,
-             model: str = "htdemucs", shifts: int = 1) -> dict[str, Path]:
+             model: str = "htdemucs", shifts: int = 1,
+             seed: int | None = None) -> dict[str, Path]:
     """Separate a file into a vocal and an instrumental stem.
 
     Args:
@@ -393,7 +427,13 @@ def separate(audio_path: Path, work_dir: Path,
     # way, and the drums are kept for the rhythm (B633).
     # v1.0.28 (B658): a hidden console rather than pythonw - see
     # :func:`proc.hidden_console_python`.
-    command = [proc.hidden_console_python(), "-m", "demucs",
+    # v1.0.56 (B768): Demucs shifts the sound by a chance amount before
+    # it separates (its "shift trick", on by default), and that chance
+    # was never fixed: every computer - and every run without the store -
+    # got a slightly different voice, and Whisper then heard 49 or 76
+    # words in the same 45 seconds (1.5.23). Started with a fixed seed,
+    # the chance is the same everywhere.
+    command = [proc.hidden_console_python(), "-c", demucs_script(seed),
                "-n", model, "-o", str(work_dir), str(audio_path)]
     # B597: the stems keep the level of the original. By default Demucs
     # scales a whole stem down when it would clip - measured on the
@@ -425,6 +465,19 @@ def separate(audio_path: Path, work_dir: Path,
     if vocals is None or instrumental is None:
         raise SeparationError(t("err_demucs_no_stems"))
     return {"vocals": vocals, "instrumental": instrumental, **extras}
+
+
+#: B768: Demucs with its chance fixed (the arguments follow as for
+#: ``python -m demucs``).
+DEMUCS_SEED = 0
+
+
+def demucs_script(seed: int | None = None) -> str:
+    seed = DEMUCS_SEED if seed is None else int(seed)
+    return ("import random, sys, torch; "
+            f"random.seed({seed}); torch.manual_seed({seed}); "
+            "sys.argv = ['demucs'] + sys.argv[1:]; "
+            "from demucs.separate import main; main()")
 
 
 #: B632: the stems of Demucs beside the voice; together they are the music.
@@ -509,6 +562,15 @@ def separate_roformer(audio_path: Path, work_dir: Path,
     work_dir.mkdir(parents=True, exist_ok=True)
     folder = roformer_models_dir()
     folder.mkdir(parents=True, exist_ok=True)
+    # v1.0.55 (B764): a model still to fetch only when it fits
+    from . import disk
+
+    for name in model.split("+"):
+        if not (folder / name).exists():
+            try:
+                disk.check(folder, ROFORMER_MODEL_GB, name)
+            except disk.NotEnoughRoom as exc:
+                raise SeparationError(str(exc)) from exc
     command = [_windowless(python), str(ROFORMER_SCRIPT), str(audio_path),
                str(work_dir), str(folder), *model.split("+")]
     if algorithm:
@@ -518,6 +580,7 @@ def separate_roformer(audio_path: Path, work_dir: Path,
         _run_separation(command)
     except (subprocess.CalledProcessError, OSError) as exc:
         detail = getattr(exc, "stderr", "") or str(exc)
+        set_aside_broken_models(folder, str(detail), model.split("+"))
         raise SeparationError(
             t("err_roformer_failed").format(detail=str(detail)[-800:])) \
             from exc
@@ -542,11 +605,22 @@ def separate_way(audio_path: Path, work_dir: Path,
     kept by an earlier round. A blend takes its parts from it where they
     are there and keeps the ones it made; a way of its own is kept there
     once made."""
+    # v1.0.35: a separation made before - by any test, helper or project -
+    # is taken from the store and not made again.
+    from . import result_store
+
+    kept = result_store.get_stems(audio_path, way, Path(work_dir) / "kept")
+    if kept is not None:
+        if store is not None:
+            store.put(way.tag, kept)
+        return kept
     if way.backend == "blend":
-        return _separate_blend(audio_path, work_dir, way, store)
-    stems = _separate_one(audio_path, work_dir, way)
-    if store is not None:
-        store.put(way.tag, stems)
+        stems = _separate_blend(audio_path, work_dir, way, store)
+    else:
+        stems = _separate_one(audio_path, work_dir, way)
+        if store is not None:
+            store.put(way.tag, stems)
+    result_store.put_stems(audio_path, way, stems)
     return stems
 
 
@@ -643,7 +717,13 @@ def separate_cached(audio_path: Path, cache_root: Path, key: str,
     # the fixed place. We separate into a temporary work folder and copy the
     # two stems out of it, so that the fixed place is predictable and does
     # not depend on the internal folder structure of Demucs (<model>/<name>/).
-    from . import shared_work, whisper
+    from . import result_store, shared_work, whisper
+    # v1.0.35: made before - here or anywhere else - and kept in the store.
+    kept = result_store.get_stems(audio_path, way,
+                                  cache_root / f"demucs_work_{key}")
+    if kept is not None:
+        return _into_store(kept, store, marker, checksum, model, key,
+                           cache_root)
     if way.backend == "blend":
         # B631: every part through the cache of its own way - a project
         # that already has its Demucs stems only makes the rest - and the
@@ -668,6 +748,7 @@ def separate_cached(audio_path: Path, cache_root: Path, key: str,
         except (stem_blend.BlendError, OSError, RuntimeError,
                 ValueError) as exc:
             raise SeparationError(str(exc)) from exc
+        result_store.put_stems(audio_path, way, fresh)
         made = _into_store(fresh, store, marker, checksum, model, key,
                            cache_root)
         import shutil
@@ -685,6 +766,7 @@ def separate_cached(audio_path: Path, cache_root: Path, key: str,
                           step_times.audio_seconds(audio_path)):
         fresh = shared_work.separate(audio_path,
                                      cache_root / f"demucs_work_{key}", way)
+    result_store.put_stems(audio_path, way, fresh)
     return _into_store(fresh, store, marker, checksum, model, key,
                        cache_root)
 

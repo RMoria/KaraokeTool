@@ -148,6 +148,8 @@ def run(context, report, cancelled) -> str:
     if not songs:
         return t("front_to_back_nothing")
     queue = work_queue.queue_for(context).ensure()
+    version = work_queue.run_version(
+        queue, "1.5.20", __version__, test_panel.REMEASURE)
     local = separation_trial.local_capabilities() & {"ffmpeg", "whisper",
                                                       "whisperx"}
     # v1.0.26 (B674): the aligner crashed the program; a helper that has
@@ -170,7 +172,7 @@ def run(context, report, cancelled) -> str:
     for variant in VARIANTS:
         states = states_for(variant)
         for song in songs:
-            key = f"lyr|{__version__}|{variant.label}|{song}|" \
+            key = f"lyr|{version}|{variant.label}|{song}|" \
                   f"{snapshots[song]}"
             jobs.append({"id": work_queue.job_id(key),
                          "kind": block_trial.JOB_KIND,
@@ -186,7 +188,7 @@ def run(context, report, cancelled) -> str:
     steps = test_panel.Steps(report, "1.5.20", len(jobs),
                              plan=["lyr:aligner"] * len(jobs),
                              forecast=work_queue.forecaster(queue,
-                                                            __version__))
+                                                            version))
 
     def on_answer(answer: dict) -> None:
         job = answer["job"]
@@ -203,10 +205,11 @@ def run(context, report, cancelled) -> str:
 
     handlers = {block_trial.JOB_KIND: block_trial.run_round}
     work_queue.run_jobs(
-        queue, jobs, __version__, handlers, on_answer, cancelled,
+        queue, jobs, version, handlers, on_answer, cancelled,
         local_accept=work_queue.accept_for(local, handlers),
         local_lanes=measure_pool.worker_count(len(jobs)),
-        can=sorted(local))
+        can=sorted(local),
+        test="1.5.20")
     results = []
     base = sorted(rows["baseline"], key=lambda r: r.get("project", ""))
     for variant in VARIANTS:

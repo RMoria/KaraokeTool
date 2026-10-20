@@ -18,6 +18,8 @@ What was installed is noted in the virtual environment
                                     move <path> into the first folder that works
     python tools/setup_check.py --vc-runtime       exit 1: Microsoft's Visual C++
                                     runtime is missing or too old for PyTorch
+    python tools/setup_check.py --free-gb <path> <gb>   exit 1: less than that
+                                    much room on the disk of <path> (v1.0.31)
 
 Run with the Python the launcher chose, not with the one in the
 environment: the environment may be the one that has to go. Standard
@@ -137,6 +139,15 @@ def main(argv: list[str]) -> int:
         for name in missing:
             print(f"missing: {name}")
         return 1 if missing else 0
+    if argv[0] == "--free-gb":
+        import shutil
+
+        try:
+            free = shutil.disk_usage(argv[1]).free / 1e9
+        except OSError:
+            return 0
+        print(f"{free:.1f} GB free")
+        return 0 if free >= float(argv[2]) else 1
     if argv[0] == "--set-aside":
         target = set_aside(Path(argv[1]), argv[2:])
         if target is None:

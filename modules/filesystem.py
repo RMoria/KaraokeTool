@@ -604,3 +604,48 @@ class ProjectStore:
                 self.save()
         if removed:
             logger.debug(t("log_step_removed"), name)
+
+
+#: v1.0.45: waits between tries to put a folder in its place.
+SETTLE_WAITS_S = (0.2, 0.5, 1.0, 2.0, 4.0)
+
+
+def settle_folder(spare: Path, folder: Path, last: str, sleep=None) -> bool:
+    """Put the finished folder ``spare`` in the place of ``folder``.
+
+    A folder on a network disk often cannot be renamed for a moment after
+    it was written (a virus scanner or the share still holds a file:
+    "access denied"). Tried again a few times; when it still does not go,
+    the files are moved over one by one, ``last`` (the file that tells the
+    folder is complete) at the end. A twin that was quicker wins.
+    Returns whether ``folder`` is complete now."""
+    import shutil
+    import time
+
+    sleep = sleep or time.sleep
+    error: OSError | None = None
+    for wait in (0.0,) + SETTLE_WAITS_S:
+        if wait:
+            sleep(wait)
+        if (folder / last).is_file():
+            shutil.rmtree(spare, ignore_errors=True)
+            return True
+        try:
+            os.replace(spare, folder)
+            return True
+        except OSError as exc:
+            error = exc
+    logger.info(t("log_folder_moved_by_file"), folder, error)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        names = sorted((p.name for p in spare.iterdir() if p.is_file()),
+                       key=lambda n: n == last)
+        for name in names:
+            shutil.copyfile(spare / name, folder / (name + ".part"))
+            os.replace(folder / (name + ".part"), folder / name)
+    except OSError as exc:
+        logger.warning(t("log_folder_not_moved"), folder, exc)
+        shutil.rmtree(spare, ignore_errors=True)
+        return False
+    shutil.rmtree(spare, ignore_errors=True)
+    return (folder / last).is_file()

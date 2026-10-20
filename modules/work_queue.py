@@ -29,11 +29,12 @@ The rules that make it safe:
   clocks need not agree): when it has not moved for :data:`STALE_S`,
   the job goes back into the queue. A worker that is stopped puts its
   job back itself.
-* **one version.** A job carries the version of the program that made
-  it, and a worker only takes a job of its own version: the helper
-  fetches the program from the share at every start, so when the
-  laptop has a newer version the helper stops, fetches it and starts
-  again (exit code :data:`UPDATE_EXIT`).
+* **the code travels with the work** (v1.0.32). A job carries the name
+  of a copy of the program's code in the queue (:mod:`modules.run_code`)
+  and the number of its run; a worker takes a job of any version and does
+  it with that copy, in a process of its own. The program and the
+  helpers can be updated at any moment: a test that is going on keeps
+  the code it began with, until its last round is done.
 
 Standard library only, so a helper that has nothing else yet can read
 it.
@@ -44,6 +45,8 @@ import hashlib
 import json
 import logging
 import os
+import statistics
+import re
 import shutil
 import socket
 import threading
@@ -52,6 +55,8 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+
+from . import run_code
 
 #: The queue folder's name.
 QUEUE_NAME = "kt_work"
@@ -96,6 +101,16 @@ def version_key(version: str) -> tuple:
     """``"1.0.18"`` -> ``(1, 0, 18)``, to tell newer from older."""
     return tuple(int(part) if part.isdigit() else 0
                  for part in str(version).split("."))
+
+
+def too_new(job: dict, version: str) -> bool:
+    """v1.0.59 (B778): a round of a test begun by a newer program than
+    this worker's: it is left until the worker has updated. A worker
+    without a version (a test) or a round without one takes it."""
+    theirs = str(job.get("version") or "")
+    if not theirs or not version:
+        return False
+    return version_key(theirs) > version_key(version)
 
 
 def host_name() -> str:
@@ -179,6 +194,17 @@ def accept_for(capabilities, handlers) -> Callable[[dict], bool]:
     return accept
 
 
+def run_version(queue: "Queue", test: str, current: str,
+                fresh: bool = False) -> str:
+    """The version label a test works with (v1.0.32): that of its run that
+    is not finished - it carries on with the code it began with - else the
+    current one. ``fresh`` (measure again) gives that run up."""
+    try:
+        return run_code.run_version(queue.root, test, current, fresh)
+    except OSError:
+        return current
+
+
 def _read_json(path: Path):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -191,6 +217,11 @@ class Queue:
     """The queue folder and what can be done with it."""
 
     root: Path
+    #: B778: the statuses and speeds of one look at the queue
+    _reach_cache = None
+    #: v1.0.64: this queue is the relay's (rounds marked ``relay_only``
+    #: are only taken through it)
+    via_relay = False
 
     @property
     def jobs(self) -> Path:
@@ -226,6 +257,56 @@ class Queue:
         """Per worker per class of job: ``[total seconds, rounds]``."""
         data = _read_json(self.speeds_path)
         return data if isinstance(data, dict) else {}
+
+    @property
+    def peaks_path(self) -> Path:
+        return self.root / "memory.json"
+
+    def note_peak(self, cls: str, peak_mb) -> None:
+        """v1.0.60 (B789): the most memory a round of ``cls`` held."""
+        try:
+            peak = float(peak_mb)
+        except (TypeError, ValueError):
+            return
+        if peak <= 0:
+            return
+        data = _read_json(self.peaks_path)
+        data = data if isinstance(data, dict) else {}
+        if peak > float(data.get(cls) or 0):
+            data[cls] = round(peak)
+            try:
+                _write_json(self.peaks_path, data)
+            except OSError:
+                pass
+
+    def ram_need(self, cls: str, peaks: dict | None = None) -> str:
+        """B789: the memory capability a round of ``cls`` asks for.
+        v1.0.61 (B793): a class not measured yet takes the most any song
+        round held (they all make a whole song)."""
+        from . import proc
+
+        if peaks is None:
+            peaks = _read_json(self.peaks_path)
+        return proc.ram_need(class_peak(peaks, cls))
+
+    def with_ram_need(self, job: dict, peaks: dict | None) -> dict:
+        """B793: ``job`` with its memory need as measured NOW (a round
+        made before anything was measured asked ``ram12``; once its class
+        is measured smaller computers may take it)."""
+        needs = list(job.get("needs") or ())
+        if not peaks or not any(_is_ram(n) for n in needs):
+            return job
+        if class_peak(peaks, job_class(job)) is None:
+            return job
+        need = self.ram_need(job_class(job), peaks)
+        return dict(job, needs=[n for n in needs if not _is_ram(n)]
+                    + [need])
+
+    def _memory_aware(self, accept: Callable[[dict], bool]
+                      ) -> Callable[[dict], bool]:
+        peaks = _read_json(self.peaks_path)
+        peaks = peaks if isinstance(peaks, dict) else None
+        return lambda job: accept(self.with_ram_need(job, peaks))
 
     def note_speed(self, worker: str, cls: str, seconds) -> None:
         """How long a round of this class took this worker (the program
@@ -418,10 +499,7 @@ class Queue:
                 except OSError:
                     continue
                 self._forget_beat(job)
-                try:
-                    (self.claimed / f"{job}.twin").unlink()
-                except OSError:
-                    pass
+                self._unmark_twins(job)
                 seen.pop(job, None)
         for job in list(seen):
             if job not in present and job != "__look__":
@@ -455,16 +533,14 @@ class Queue:
     def claim(self, worker: str, version: str,
               accept: Callable[[dict], bool] = lambda job: True
               ) -> tuple[dict | None, bool]:
-        """Take the oldest job of this version this worker can do.
-        Returns ``(job, newer)``: ``newer`` says a job of a NEWER version
-        is waiting - the program on the share is newer than this worker.
-        A job of an older version is left for its own program to replace.
-        The job comes back with a ``token``: this claim, so that a worker
-        whose job was given to another meanwhile does not undo the
-        other's claim."""
+        """Take the oldest job this worker can do, of any version (v1.0.32:
+        the round brings its own code). Returns ``(job, newer)``; ``newer``
+        is kept for the callers and is always False now. The job comes
+        back with a ``token``: this claim, so that a worker whose job was
+        given to another meanwhile does not undo the other's claim."""
         newer = False
-        mine = version_key(version)
         found = []
+        accept = self._memory_aware(accept)          # v1.0.61 (B793)
         for path in self.jobs.glob("*.json"):
             job = self._waiting_job(path)
             if isinstance(job, dict):
@@ -472,14 +548,78 @@ class Queue:
                               path, job))
         # v1.0.21: a round with a priority (a check of a helper) comes
         # before the rounds of a test; otherwise the oldest first.
-        for _order, _moment, _name, path, job in sorted(
-                found, key=lambda item: item[:3]):
-            if job.get("version") != version:
-                if version_key(job.get("version", "")) > mine:
-                    newer = True
+        # v1.0.54 (B761): a round meant for the computer that made that
+        # song last time is left to it while it is there - the same song
+        # on another computer scores 2.4 points apart (median) on the
+        # same code; only when nothing else is left and it waited
+        # PREFER_WAIT_S does another take it.
+        alive = None
+        ordered = sorted(found, key=lambda item: item[:3])
+        # v1.0.59 (B778): rounds of a newer program wait for the update
+        newer = any(too_new(item[4], version) for item in ordered
+                    if addressed_to(item[4], worker))
+        ordered = [item for item in ordered if not too_new(item[4], version)]
+        self._reach_cache = None
+        for patient in (True, False):
+            claimed = self._claim_from(ordered, worker, accept, patient,
+                                       alive)
+            if claimed is not None:
+                return claimed, newer
+            alive = alive if alive is not None else set()
+        return None, newer
+
+    def prefer_wait_s(self, prefer: str, name: str, ordered) -> float:
+        """B778: about how long until computer ``prefer`` could begin
+        the waiting round ``name``: what it still has of its own round,
+        plus a round for every round meant for it that waits before this
+        one. Unknown speeds count as :data:`PREFER_GUESS_S` a round."""
+        if self._reach_cache is None:
+            self._reach_cache = ({str(st.get("worker", "")).lower(): st
+                                  for st in self.active_workers()},
+                                 self.read_speeds())
+        statuses, speeds = self._reach_cache
+        status = statuses.get(prefer) or {}
+        wait = 0.0
+        if status.get("state") == "working":
+            left = status.get("left_s")
+            wait = float(left) if isinstance(left, (int, float)) \
+                and left > 0 else PREFER_GUESS_S / 2.0
+        worker = str(status.get("worker") or prefer)
+        for _order, _moment, other, _path, job in ordered:
+            if other == name:
+                break
+            if str(job.get("prefer") or "").lower() != prefer:
                 continue
+            took = estimate(speeds, worker, job_class(job))
+            wait += took if took else PREFER_GUESS_S
+        return wait
+
+    def _alive_names(self) -> set[str]:
+        return {str(status.get("worker", "")).lower()
+                for status in self.active_workers()}
+
+    def _claim_from(self, ordered, worker: str, accept, patient: bool,
+                    alive):
+        now = time.time()
+        for _order, moment, _name, path, job in ordered:
             if not addressed_to(job, worker) or not accept(job):
                 continue
+            if job.get("relay_only") and not self.via_relay:
+                continue            # v1.0.64: for helpers of the web site
+            prefer = str(job.get("prefer") or "").lower()
+            if prefer and prefer != worker.lower():
+                if patient:
+                    if alive is None:
+                        alive = self._alive_names()
+                    # v1.0.59 (B778): left to it only when it gets to it
+                    # soon; a computer with hours of its own rounds ahead
+                    # does not hold this one up
+                    if prefer in alive and \
+                            self.prefer_wait_s(prefer, path.name, ordered) \
+                            <= PREFER_REACH_S:
+                        continue
+                elif now - moment < PREFER_WAIT_S:
+                    continue
             if self.waits_for_others(job):
                 continue
             target = self.claimed / path.name
@@ -491,7 +631,7 @@ class Queue:
             _WAITING.pop(str(path), None)
             # Marks of an earlier claim of the same round (a re-run of it)
             # are not about this claim.
-            for suffix in (".answered", ".twin"):
+            for suffix in (".answered",) + TWIN_MARKS:
                 try:
                     (self.claimed / f"{job['id']}{suffix}").unlink()
                 except OSError:
@@ -504,8 +644,8 @@ class Queue:
             except OSError:
                 pass
             self.heartbeat(job["id"], worker, 0, job["token"])
-            return job, newer
-        return None, newer
+            return job
+        return None
 
     def waits_for_others(self, job: dict) -> bool:
         """v1.0.23: a round that needs the answers of others first (a
@@ -599,10 +739,7 @@ class Queue:
     def _finish_twin(self, job: dict, answer: dict, worker: str,
                      device: str) -> None:
         jid = job["id"]
-        try:
-            (self.claimed / f"{jid}.twin").unlink()
-        except OSError:
-            pass
+        self._unmark_twin(job)
         if "failed" in answer or answer.get("cancelled") or \
                 not (self.claimed / f"{jid}.json").exists() or \
                 not self._win(jid, worker):
@@ -624,33 +761,61 @@ class Queue:
                    accept: Callable[[dict], bool],
                    faster: Callable[[dict, dict], bool]) -> dict | None:
         """At the end of a test: do a job another worker is on too, when
-        this one would finish it well before (``faster(job, beat)``).
-        One twin per job; the first good answer counts."""
-        for path in sorted(self.claimed.glob("*.json")):
+        that is worth it (``faster(job, beat)``). v1.0.55 (B765): up to
+        two twins per job (:data:`TWIN_MARKS`), the longest-running job
+        first; the first good answer counts and the others stop."""
+        found = []
+        accept = self._memory_aware(accept)          # v1.0.61 (B793)
+        for path in self.claimed.glob("*.json"):
             jid = path.stem
-            if self.answered(jid) or (self.claimed / f"{jid}.twin").exists():
+            if self.answered(jid):
+                continue
+            beat = _read_json(self.claimed / f"{jid}.alive") or {}
+            found.append((-float(beat.get("beat") or 0), jid, path, beat))
+        for _order, jid, path, beat in sorted(found):
+            marks = [self.claimed / f"{jid}{mark}" for mark in TWIN_MARKS]
+            taken = [mark for mark in marks if mark.exists()]
+            if len(taken) >= len(marks) or any(
+                    _mark_owner(mark) == worker for mark in taken):
                 continue
             job = _read_json(path)
-            beat = _read_json(self.claimed / f"{jid}.alive") or {}
-            if not isinstance(job, dict) or job.get("version") != version \
+            if not isinstance(job, dict) or too_new(job, version) \
                     or beat.get("worker") == worker or not accept(job) \
                     or not addressed_to(job, worker) \
                     or not faster(job, beat):
                 continue
-            try:
-                handle = os.open(self.claimed / f"{jid}.twin",
-                                 os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(handle, worker.encode("utf-8"))
-                os.close(handle)
-            except OSError:
-                continue
-            job["twin"] = True
-            job["token"] = f"twin-{worker}-{os.getpid()}"
-            return job
+            for mark in marks:
+                if mark.exists():
+                    continue
+                try:
+                    handle = os.open(mark, os.O_CREAT | os.O_EXCL |
+                                     os.O_WRONLY)
+                    os.write(handle, worker.encode("utf-8"))
+                    os.close(handle)
+                except OSError:
+                    continue
+                job["twin"] = True
+                job["twin_mark"] = mark.name[len(jid):]
+                job["token"] = f"twin-{worker}-{os.getpid()}"
+                return job
         return None
 
+    def _unmark_twin(self, job: dict) -> None:
+        mark = job.get("twin_mark") or ".twin"
+        try:
+            (self.claimed / f"{job['id']}{mark}").unlink()
+        except OSError:
+            pass
+
+    def _unmark_twins(self, jid: str) -> None:
+        for mark in TWIN_MARKS:
+            try:
+                (self.claimed / f"{jid}{mark}").unlink()
+            except OSError:
+                pass
+
     def _clear_claim(self, job: str) -> None:
-        for suffix in (".json", ".alive", ".answered", ".twin"):
+        for suffix in (".json", ".alive", ".answered") + TWIN_MARKS:
             try:
                 (self.claimed / f"{job}{suffix}").unlink()
             except OSError:
@@ -661,10 +826,7 @@ class Queue:
         False (v1.0.23): it was not the round's fault (the heat), so the
         claim is not counted against it."""
         if job.get("twin"):
-            try:
-                (self.claimed / f"{job['id']}.twin").unlink()
-            except OSError:
-                pass
+            self._unmark_twin(job)
             return
         if self.answered(job["id"]):
             self._clear_claim(job["id"])
@@ -690,16 +852,27 @@ class Queue:
     def status(self, worker: str, state: str, device: str,
                job: dict | None = None, done: int = 0,
                left_s: float | None = None, can=(),
-               lanes: int = 1, version: str = "") -> None:
+               lanes: int = 1, version: str = "",
+               offered: str = "") -> None:
         try:
             _write_json(self.workers / f"{_safe(worker)}.json",
                         {"worker": worker, "host": host_name(),
                          "state": state, "device": device, "done": done,
                          "job": (job or {}).get("label", ""),
                          "class": job_class(job) if job else "",
+                         # v1.0.57 (B774): when the round began
+                         "since": (job or {}).get("began_at"),
+                         # B777: when it should be done
+                         "until": (job or {}).get("until"),
                          "left_s": left_s, "can": sorted(can),
                          "lanes": max(1, int(lanes)),
-                         "version": version})
+                         "version": version,
+                         # v1.0.59 (B778): the version it waits for
+                         "offered": offered,
+                         # v1.0.55 (B764): the room it has left
+                         "free_gb": _free_gb(),
+                         # v1.0.60 (B792): whether it reaches the store
+                         "store": _store_reached()})
         except OSError:
             pass                    # the share is away for a moment
 
@@ -708,6 +881,44 @@ class Queue:
             (self.claimed / f"{job}.alive").unlink()
         except OSError:
             pass
+
+
+#: v1.0.61 (B793): the classes of rounds that make a whole song (Demucs,
+#: Whisper, both aligners): one measured stands for the others.
+SONG_ROUNDS = ("jam:", "own:", "alone:")
+
+
+def _is_ram(need: str) -> bool:
+    return str(need).startswith("ram") and str(need)[3:].isdigit()
+
+
+def class_peak(peaks, cls: str) -> float | None:
+    """B793: the most memory rounds of ``cls`` held; for a song round
+    not measured yet the most of any song round; else ``None``."""
+    if not isinstance(peaks, dict):
+        return None
+    if peaks.get(cls):
+        return float(peaks[cls])
+    if str(cls).startswith(SONG_ROUNDS):
+        found = [float(v) for k, v in peaks.items()
+                 if str(k).startswith(SONG_ROUNDS) and v]
+        return max(found) if found else None
+    return None
+
+
+def _store_reached() -> bool | None:
+    from . import result_store
+
+    if result_store.root() is None:
+        return None
+    return result_store.reachable()
+
+
+def _free_gb() -> float | None:
+    from . import disk
+
+    free = disk.home_free_gb()
+    return None if free is None else round(free, 1)
 
 
 #: Waiting jobs as last read: path -> (modification time, job).
@@ -719,6 +930,27 @@ def _priority(job: dict) -> int:
         return int(job.get("priority", 0) or 0)
     except (TypeError, ValueError):
         return 0
+
+
+#: v1.0.55 (B765): the marks of the twins of a job - at most this many
+#: other workers do a round at the end of a test.
+TWIN_MARKS = (".twin", ".twin2")
+
+
+def _mark_owner(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+#: B761: how long a round waits for the computer it is meant for.
+PREFER_WAIT_S = 20 * 60
+#: v1.0.59 (B778): a round meant for a busy computer is left to it only
+#: when that computer would begin it within this long.
+PREFER_REACH_S = 20 * 60
+#: B778: a round of a class nobody measured counts as this long.
+PREFER_GUESS_S = 30 * 60
 
 
 def addressed_to(job: dict, worker: str) -> bool:
@@ -745,6 +977,15 @@ def job_class(job: dict | None) -> str:
     return str(job.get("class") or job.get("kind") or "")
 
 
+def end_at(began_at: float | None, expected: float | None) -> str:
+    """v1.0.58 (B777): the expected end of a round as ``HH:MM``, from
+    when it began and how long this computer takes; "?" when unknown."""
+    if began_at is None or expected is None:
+        return "?"
+    return time.strftime("%H:%M", time.localtime(float(began_at)
+                                                 + float(expected)))
+
+
 def estimate(speeds: dict, worker: str, cls: str) -> float | None:
     """How long a round of ``cls`` takes ``worker``, from what it and the
     others did: its own mean when it did one, otherwise the class's mean
@@ -761,8 +1002,24 @@ def estimate(speeds: dict, worker: str, cls: str) -> float | None:
               if name != worker and cls in table and mean(table[cls])]
     if not others:
         return None
+    index = speed_index(speeds, worker)
+    if index is None:
+        return None
+    return sorted(others)[len(others) // 2] * index
+
+
+def speed_index(speeds: dict, worker: str) -> float | None:
+    """v1.0.31: how slow this worker is against the others, as one
+    number (1.0 = as the others, 2.0 = twice as long): the median, over
+    the classes of round both did, of its mean against theirs - so a
+    class it never did can be told from what it did do. ``None`` when it
+    shares no class with anyone."""
+    def mean(entry):
+        total, count = entry
+        return total / count if count else None
+
     ratios = []
-    for shared, entry in own.items():
+    for shared, entry in speeds.get(worker, {}).items():
         mine = mean(entry)
         theirs = [mean(table[shared]) for name, table in speeds.items()
                   if name != worker and shared in table
@@ -772,14 +1029,72 @@ def estimate(speeds: dict, worker: str, cls: str) -> float | None:
     if not ratios:
         return None
     ratios.sort()
-    return sorted(others)[len(others) // 2] * ratios[len(ratios) // 2]
+    return ratios[len(ratios) // 2]
+
+
+#: v1.0.44 (B723): a round may take this many times as long as rounds of
+#: its class usually take the slowest worker, and at least this long,
+#: before its own worker stops it and hands it on; with no time known yet,
+#: this long.
+LIMIT_FACTOR = 4.0
+LIMIT_MIN_S = 1800.0
+#: v1.0.50: the slowest worker may take this times its own usual time.
+SLOWEST_FACTOR = 1.5
+LIMIT_UNKNOWN_S = 3 * 3600.0
+#: ... and at the end of a test an idle worker does a round with it once
+#: it has taken this many times as long (and at least this long).
+OVERDUE_FACTOR = 2.0
+OVERDUE_MIN_S = 1200.0
+
+
+def _class_means(speeds: dict, job: dict) -> list[float]:
+    cls = job_class(job)
+    return [entry[0] / entry[1] for per in speeds.values()
+            if isinstance(per, dict)
+            for name, entry in per.items()
+            if name == cls and isinstance(entry, list) and len(entry) == 2
+            and entry[1]]
+
+
+def round_limit(speeds: dict, job: dict) -> float:
+    """How long a round may run before it counts as hanging (B723)."""
+    means = _class_means(speeds, job)
+    if not means:
+        return LIMIT_UNKNOWN_S
+    # v1.0.50: four times what a usual worker takes, and the slowest one
+    # its own time and a half - four times the slowest let a round of the
+    # Probook (39 min usually) hang for eight hours because BarWin10 takes
+    # two on the same class
+    return max(LIMIT_MIN_S, LIMIT_FACTOR * statistics.median(means),
+               SLOWEST_FACTOR * max(means))
+
+
+def overdue(speeds: dict, job: dict, elapsed: float) -> bool:
+    """Has a round taken far longer than rounds of its class do (B723)?"""
+    means = _class_means(speeds, job)
+    if not means:
+        return elapsed >= LIMIT_UNKNOWN_S / 2
+    # v1.0.50: against a usual worker, not the slowest (a twin costs only
+    # an idle worker's time)
+    return elapsed >= max(OVERDUE_MIN_S,
+                          OVERDUE_FACTOR * statistics.median(means))
 
 
 #: A worker leaves a round to another when that one is expected to be
 #: done with it this much sooner (and at the end, twins when this much).
 _FASTER_SHARE = 0.8
+#: v1.0.57 (B772): a worker that left waiting rounds to others this long
+#: takes them itself.
+IDLE_TAKE_S = 10 * 60.0
+#: v1.0.55 (B765): a worker of unknown speed twins a round with more than
+#: this left.
+TWIN_UNKNOWN_LEFT_S = 20 * 60.0
 #: How long what the helpers said is trusted before it is read again.
 _LOOK_S = 20.0
+#: v1.0.38: a worker does not take a round it would finish more than this
+#: after the others are done with everything that waits (the owner: a
+#: slow computer may not be the last one busy, or only a few minutes).
+_LATE_SLACK_S = 300.0
 
 
 class Smart:
@@ -804,6 +1119,10 @@ class Smart:
         self._seen_at = -1e9
         self._speeds: dict = {}
         self._workers: list[dict] = []
+        self._plan: float | None = None
+        self._plan_at = None
+        #: B772: since when this worker left waiting rounds to others
+        self._idle_since: float | None = None
 
     def _look(self) -> None:
         if self.clock() - self._seen_at < _LOOK_S:
@@ -817,14 +1136,76 @@ class Smart:
         self._look()
         return estimate(self._speeds, self.worker, cls)
 
+    def others_done(self) -> float | None:
+        """v1.0.38: when the other workers would be done with everything
+        that waits - every round to whoever of them would finish it
+        first, counting what they are on now. ``None`` when a round waits
+        that none of them can do (then it is not left to them)."""
+        if self._plan_at == self._seen_at:
+            return self._plan
+        self._plan_at = self._seen_at
+        slots = []
+        for status in self._workers:
+            if status.get("state") == "working":
+                # v1.0.57 (B772): a worker past its own estimate (time left
+                # 0) or without one is not about to be free - nobody knows
+                # when it is; it is no slot to leave rounds to
+                left = status.get("left_s")
+                if left is None or float(left) <= 0:
+                    continue
+                busy = float(left)
+            elif status.get("state") == "waiting":
+                busy = 0.0
+            else:
+                continue
+            for lane in range(max(1, int(status.get("lanes", 1) or 1))):
+                slots.append([busy if lane == 0 else 0.0, status])
+        if not slots:
+            self._plan = None
+            return None
+        for path in sorted(self.queue.jobs.glob("*.json")):
+            job = self.queue._waiting_job(path)
+            if not isinstance(job, dict):
+                continue
+            cls = job_class(job)
+            best = None
+            for slot in slots:
+                theirs = self._theirs(slot[1], job, cls)
+                if theirs is not None and (best is None or
+                                           slot[0] + theirs < best[0]):
+                    best = (slot[0] + theirs, slot)
+            if best is None:
+                self._plan = None
+                return None
+            best[1][0] = best[0]
+        self._plan = max(slot[0] for slot in slots)
+        return self._plan
+
     def leave(self, job: dict) -> bool:
         """Leave this waiting round to a faster worker?"""
         self._look()
         cls = job_class(job)
         mine = estimate(self._speeds, self.worker, cls)
         if mine is None or job.get("for"):
-            # A round for this computer (a check) is nobody else's.
+            # A round for this computer (a check) is nobody else's; and
+            # a worker whose speed is not known yet does its first round,
+            # or its speed would never be known.
             return False
+        # v1.0.57 (B772): a round meant for this worker (B761) is never
+        # left to another; and a worker that has left rounds for
+        # IDLE_TAKE_S while they wait takes them after all - on 14 October
+        # three computers stood idle for an hour beside three waiting
+        # rounds, two of them meant for one of the three.
+        if str(job.get("prefer") or "").lower() == self.worker.lower():
+            return False
+        if self._idle_since is not None and \
+                self.clock() - self._idle_since > IDLE_TAKE_S:
+            return False
+        # v1.0.38: done more than a few minutes after the others would be
+        # done with everything: leave it to them.
+        done = self.others_done()
+        if done is not None and mine > done + _LATE_SLACK_S:
+            return True
         faster = 0
         for status in self._workers:
             theirs = self._theirs(status, job, cls)
@@ -833,10 +1214,11 @@ class Smart:
             if status.get("state") == "waiting":
                 busy = 0.0
             elif status.get("state") == "working" and \
-                    status.get("left_s") is not None:
-                busy = max(0.0, float(status["left_s"]))
+                    status.get("left_s") is not None and \
+                    float(status["left_s"]) > 0:
+                busy = float(status["left_s"])
             else:
-                continue
+                continue        # B772: past its estimate is not "nearly free"
             if busy + theirs < _FASTER_SHARE * mine:
                 faster += 1
         if not faster:
@@ -860,25 +1242,52 @@ class Smart:
         return estimate(self._speeds, worker, cls)
 
     def twin_worth_it(self, job: dict, beat: dict) -> bool:
-        """Would this worker finish a round another is on well before?"""
+        """Is it worth this worker doing a round another is on?
+
+        v1.0.55 (B765): also when the one on it is past its own estimate
+        (its time left says 0: nobody knows when it ends - exactly the
+        round to do again), and also by a worker whose speed for this
+        class is not known yet (else it never would be)."""
         if job.get("for"):
             return False                  # a check: one at a time
         self._look()
-        mine = estimate(self._speeds, self.worker, job_class(job))
-        if mine is None:
-            return False
+        elapsed = float(beat.get("beat") or 0) * HEARTBEAT_S
+        if overdue(self._speeds, job, elapsed):
+            return True
         holder = next((status for status in self._workers
                        if status.get("worker") == beat.get("worker")), None)
-        if holder is None or holder.get("left_s") is None:
+        if holder is None:
             return False
-        return mine < _FASTER_SHARE * float(holder["left_s"])
+        left = holder.get("left_s")
+        if left is None:
+            # the one on it does not know its own speed yet
+            return elapsed > TWIN_UNKNOWN_LEFT_S
+        if float(left) <= 0:
+            return True
+        mine = estimate(self._speeds, self.worker, job_class(job))
+        if mine is None:
+            return float(left) > TWIN_UNKNOWN_LEFT_S
+        return mine < _FASTER_SHARE * float(left)
 
     def claim(self, version: str, accept: Callable[[dict], bool]):
         """A job to do, or a twin of one at the end, or ``None``; and
         whether a newer version waits."""
-        job, newer = self.queue.claim(
-            self.worker, version,
-            lambda candidate: accept(candidate) and not self.leave(candidate))
+        left_one = [False]
+
+        def take(candidate: dict) -> bool:
+            if not accept(candidate):
+                return False
+            if self.leave(candidate):
+                left_one[0] = True
+                return False
+            return True
+
+        job, newer = self.queue.claim(self.worker, version, take)
+        # B772: how long this worker has been leaving rounds to others
+        if job is not None or not left_one[0]:
+            self._idle_since = None
+        elif self._idle_since is None:
+            self._idle_since = self.clock()
         if job is None and not newer and \
                 not any(self.queue.jobs.glob("*.json")):
             job = self.queue.claim_twin(self.worker, version, accept,
@@ -919,16 +1328,16 @@ def work(queue: Queue, worker: str, device: str, version: str,
          can=(), update_check: Callable[[], bool] | None = None,
          clock: Callable[[], float] = time.monotonic,
          finish_check: Callable[[], bool] | None = None,
-         heat=None, parked: Path | None = None) -> str:
+         parked: Path | None = None,
+         coming_check: Callable[[], str] | None = None) -> str:
     """A worker: take a job, do it, give the answer, take the next; wait
     when there is none. Returns ``"stopped"`` or ``"update"``.
 
     v1.0.23: ``finish_check()`` says the owner asked to stop after the
     current job (the helper's window): asked before every claim, so the
-    job that runs is finished and then the worker ends. ``heat`` (a
-    :class:`modules.heat_guard.HeatGuard`) keeps a hot computer from
-    taking work until it has cooled down, and stops a round that stays
-    too hot - the round goes back into the queue for another computer.
+    job that runs is finished and then the worker ends. (v1.0.34: no
+    rules about heat any more - the computer slows itself down; the
+    owner's choice.)
 
     ``can`` is what this worker has (see :func:`accept_for`), written in
     its status so the others know which rounds it can take over.
@@ -939,6 +1348,13 @@ def work(queue: Queue, worker: str, device: str, version: str,
     it only a newer installer is - a newer job alone (another copy of the
     program on the same share, say) would otherwise restart the helper
     over and over.
+
+    v1.0.59 (B778): ``coming_check()`` gives the version a newer
+    installer on the share offers (also while it is still being copied
+    there), else ``""``: then no round is begun - the worker waits for
+    the update instead of doing one more round on the old version. A
+    round of a test begun by a newer program is never taken either
+    (:func:`too_new`).
 
     ``handlers`` has per kind of job ``handler(job, queue, stop) ->
     answer``. A handler that raises gives an answer with ``failed``, so
@@ -972,32 +1388,44 @@ def work(queue: Queue, worker: str, device: str, version: str,
         except Exception:  # noqa: BLE001 - a look, never a reason to fall
             return False
 
-    cooling_said = False
+    #: B723: rounds this worker stopped because they hung: left to others
+    hung: set = set()
+
+    def take(job: dict) -> bool:
+        return job.get("id") not in hung and accept(job)
+
+    coming_said = ""
+    too_new_said = [False]
     while not stop():
         if finish_check is not None and _asked(finish_check):
             say("helper_finish_asked", {})
             break
-        hot = heat.must_wait() if heat is not None else None
-        if hot is not None:
+        # B778: a newer version on its way: no new round on the old one
+        coming = ""
+        if coming_check is not None:
             try:
-                queue.status(worker, "cooling", device, done=done, can=can,
-                             version=version)
-            except OSError:
-                pass
-            if not cooling_said:
-                say("helper_cooling", {"degrees": hot})
-                cooling_said = True
+                coming = str(coming_check() or "")
+            except Exception:  # noqa: BLE001 - a look, never a reason
+                coming = ""
+        if coming:
+            if newer_helper(now_too=True):
+                say("helper_update", {})
+                queue.status(worker, "stopped", device, done=done, can=can)
+                return "update"
+            queue.status(worker, "updating", device, done=done, can=can,
+                         version=version, offered=coming)
+            if coming_said != coming:
+                say("helper_update_coming", {"have": version,
+                                             "coming": coming})
+                coming_said = coming
             for _step in range(max(1, int(idle_s))):
                 if stop():
                     break
                 sleep(1.0)
             continue
-        if cooling_said:
-            say("helper_cooled", {})
-            cooling_said = False
         try:
             queue.ensure()
-            job, newer = smart.claim(version, accept)
+            job, newer = smart.claim(version, take)
         except OSError:
             # The laptop sleeps or the network is gone: wait, do not fall
             # over - the helper is meant to stay open.
@@ -1023,6 +1451,11 @@ def work(queue: Queue, worker: str, device: str, version: str,
                 return "update"
             queue.status(worker, "waiting", device, done=done, can=can,
                          version=version)
+            # B778: rounds of a newer program wait; this worker cannot
+            # update (no newer installer on the share): say so once
+            if newer and not too_new_said[0]:
+                say("helper_round_too_new", {"have": version})
+                too_new_said[0] = True
             if not waiting_said:
                 say("helper_waiting", {})
                 waiting_said = True
@@ -1050,10 +1483,17 @@ def work(queue: Queue, worker: str, device: str, version: str,
                 return None
             return max(0.0, expected - (time.monotonic() - began))
 
+        # v1.0.57 (B774): when the round began, in the log and the status
+        job["began_at"] = time.time()
+        # v1.0.58 (B777): and when it should end
+        job["until"] = (job["began_at"] + expected
+                        if expected is not None else None)
         queue.status(worker, "working", device, job, done, left(),
                      can=can, version=version)
         say("helper_twin" if job.get("twin") else "helper_job",
-            {"job": job.get("label", job["id"])})
+            {"job": job.get("label", job["id"]),
+             "at": time.strftime("%H:%M", time.localtime(job["began_at"])),
+             "end": end_at(job["began_at"], expected)})
         beating = threading.Event()
 
         def beat(job_id=job["id"], token=job.get("token", ""),
@@ -1082,25 +1522,12 @@ def work(queue: Queue, worker: str, device: str, version: str,
 
         beater = threading.Thread(target=beat, daemon=True)
         beater.start()
-        too_hot = threading.Event()
-        # v1.0.24 (B656): a round that watches the card itself (the check
-        # of 1.5.18) is not stopped by the lane.
-        if heat is not None and not job.get("own_heat"):
-            def watch_heat() -> None:
-                while not beating.wait(heat.WATCH_S):
-                    if heat.watch():
-                        too_hot.set()
-                        on_lost()
-                        return
-
-            threading.Thread(target=watch_heat, daemon=True).start()
         try:
             handler = handlers.get(job.get("kind"))
             if handler is None:
                 answer = {"failed": f"unknown kind {job.get('kind')}"}
             else:
-                # Too hot stops what listens to it (Whisper) as a stop does.
-                answer = handler(job, queue, _either(stop, too_hot.is_set))
+                answer = handler(job, queue, stop)
         except KeyboardInterrupt:
             beating.set()
             queue.release(job)
@@ -1112,17 +1539,6 @@ def work(queue: Queue, worker: str, device: str, version: str,
             beater.join(timeout=STATUS_S + 5.0)
             if hasattr(stop, "current"):
                 stop.current = None
-        hot_now = too_hot.is_set()
-        if hot_now and ("failed" in answer or answer.get("cancelled")
-                        or answer.get("release")):
-            # Too hot for too long: the round goes back for a computer
-            # that can take it - not counted as a try, the round did no
-            # wrong - and this one cools down first. A round that got
-            # done all the same keeps its answer.
-            queue.release(job, count_try=False)
-            heat.aborted()
-            say("helper_too_hot", {"job": job.get("label", job["id"])})
-            continue
         if job.get("twin"):
             try:
                 gone = not (queue.claimed / f"{job['id']}.json").exists()
@@ -1134,12 +1550,30 @@ def work(queue: Queue, worker: str, device: str, version: str,
             queue.finish(job, answer, worker, device)     # clears only
             say("helper_job_lost", {"job": job.get("label", job["id"])})
             continue
+        # v1.0.59 (B781): a round whose process died here (the 8 GB
+        # computers crashed at the end of song rounds) goes to another
+        # worker instead of counting as failed; MAX_TRIES ends it
+        if answer.get("crashed") and not stop():
+            queue.release(job, count_try=True)
+            hung.add(job["id"])
+            say("helper_round_crashed", {"job": job.get("label", job["id"])})
+            continue
         if stop() or answer.get("cancelled") or answer.get("release"):
             # Stopped halfway, or a job this worker turned out unable to
-            # do: back for another.
-            queue.release(job)
+            # do: back for another. v1.0.33: a round that failed on this
+            # computer's environment is not the round's fault - not
+            # counted as a try - and the repair it asked for comes first.
+            queue.release(job, count_try=not answer.get("env_fault"))
+            if answer.get("too_long"):
+                hung.add(job["id"])
+                say("helper_round_too_long",
+                    {"job": job.get("label", job["id"])})
             if stop() or answer.get("cancelled"):
                 break
+            if answer.get("env_fault") and newer_helper(now_too=True):
+                say("helper_update", {})
+                queue.status(worker, "stopped", device, done=done, can=can)
+                return "update"
             continue
         answer.setdefault("seconds", round(time.monotonic() - began, 1))
         while True:
@@ -1160,10 +1594,12 @@ def work(queue: Queue, worker: str, device: str, version: str,
                 say("helper_share_away", {"queue": queue.root})
                 sleep(max(1.0, idle_s))
         done += 1
-        say("helper_job_done", {"job": job.get("label", job["id"]),
-                                "seconds": answer["seconds"]})
-        if hot_now:
-            heat.aborted()
+        say("helper_job_done", {
+            "job": job.get("label", job["id"]),
+            "seconds": answer["seconds"],
+            "at": time.strftime("%H:%M", time.localtime(
+                job.get("began_at") or time.time())),
+            "minutes": round(float(answer["seconds"]) / 60.0)})
         if finish_check is not None and _asked(finish_check):
             # The owner's "stop after this round" goes before an update:
             # the update is found at the next start all the same.
@@ -1304,8 +1740,19 @@ def helper_can(queue: "Queue", capability: str) -> bool:
 
 #: v1.0.26 (B674): what the program leaves to a helper that has it. The
 #: WhisperX aligner (wav2vec2) took the whole program down twice, without
-#: a word in the log - a native crash or memory running out.
-LEAVE_TO_HELPERS = ("whisperx",)
+#: a word in the log - a native crash or memory running out. v1.0.31: the
+#: owner wants this computer in every test (what it leaves undone could
+#: change what the tests measure), so nothing is left to the helpers; the
+#: aligner's rounds run in a process of their own instead (:func:`_isolate`).
+LEAVE_TO_HELPERS: tuple = ()
+#: What makes a round run in a process of its own on this computer, also
+#: when it is the only one at a time.
+ISOLATED_NEEDS = ("whisperx",)
+
+
+def _isolate(job: dict) -> bool:
+    """Does this round need a process of its own (it can fall over)?"""
+    return any(need in ISOLATED_NEEDS for need in (job.get("needs") or ()))
 
 
 def program_capabilities(queue: "Queue", local) -> set:
@@ -1484,7 +1931,8 @@ def announce(queue: Queue, version: str) -> None:
 
 
 def forecast(queue: Queue, version: str) -> dict:
-    """How long the rounds of this version in the queue will still take,
+    """How long the rounds waiting in the queue will still take (v1.0.32:
+    of every version - a round brings its own code),
     over the workers there are (v1.0.20): every waiting round goes, in
     turn, to the worker that would be done with it first - counting the
     time each still needs for the round it is on - by what the answers
@@ -1504,9 +1952,10 @@ def forecast(queue: Queue, version: str) -> dict:
         for path in sorted(queue.jobs.glob("*.json"),
                            key=lambda path: (_mtime(path), path.name)):
             job = _read_json(path)
-            if isinstance(job, dict) and job.get("version") == version:
+            if isinstance(job, dict):
                 waiting.append(job)
-        held = sum(1 for path in queue.claimed.glob("*.json"))
+        held_ids = {path.stem for path in queue.claimed.glob("*.json")}
+        held = len(held_ids)
     except OSError:
         return {"seconds": None, "lanes": 1}
     slots = []
@@ -1519,7 +1968,28 @@ def forecast(queue: Queue, version: str) -> dict:
     if not slots or not (waiting or held):
         return {"seconds": None, "lanes": lanes}
     rough = False
-    for job in waiting:
+    # v1.0.31: a round that comes "after" others cannot start before they
+    # are done: it waits for the end of those still in the queue, and a
+    # round that is held now is done when the first slot is free.
+    ids = {job.get("id") for job in waiting}
+    done_at: dict = {}
+    held_done = min(slot[0] for slot in slots)
+    pending = list(waiting)
+    stalled = 0
+    while pending:
+        job = pending.pop(0)
+        blockers = [x for x in (job.get("after") or ()) if x in ids]
+        if any(x not in done_at for x in blockers):
+            pending.append(job)
+            stalled += 1
+            if stalled > len(pending):      # a cycle: count them as they are
+                done_at.update({x: 0.0 for x in blockers})
+            continue
+        stalled = 0
+        ready = max([done_at[x] for x in blockers] + [0.0]) if blockers \
+            else 0.0
+        if any(x in held_ids for x in (job.get("after") or ())):
+            ready = max(ready, held_done)
         cls = job_class(job)
         best = None
         for slot in slots:
@@ -1536,12 +2006,13 @@ def forecast(queue: Queue, version: str) -> dict:
                 takes = _rough_takes(speeds, cls)
                 if takes is not None:
                     rough = True
-            if takes is not None and (best is None
-                                      or slot[0] + takes < best[0]):
-                best = (slot[0] + takes, slot)
+            if takes is not None and (best is None or max(
+                    slot[0], ready) + takes < best[0]):
+                best = (max(slot[0], ready) + takes, slot)
         if best is None:
             return {"seconds": None, "lanes": lanes}
         best[1][0] = best[0]
+        done_at[job.get("id")] = best[0]
     return {"seconds": max(slot[0] for slot in slots), "lanes": lanes,
             "rough": rough}
 
@@ -1634,6 +2105,77 @@ def running() -> bool:
     return _RUNNING > 0
 
 
+#: v1.0.40 (B712): a test whose first rounds give nothing usable stops
+#: then, not hours later; and so does one in which this many rounds in a
+#: row gave nothing usable.
+EARLY_LOOK = 5
+USELESS_IN_A_ROW = 12
+
+
+class StoppedEarly(Exception):
+    """A test stopped because its rounds gave nothing usable (B712)."""
+
+
+def usable(answer: dict) -> bool:
+    """A round's answer that holds something: not failed, not empty."""
+    result = answer.get("result") or {}
+    if not isinstance(result, dict) or result.get("failed"):
+        return False
+    return any(key not in ("seconds", "worker", "kept") for key in result)
+
+
+def analysis_file(queue: "Queue", test: str, seq) -> Path:
+    """Where every answer of a run of a test is kept for analysis
+    (v1.0.40, B712): ``kt_data/analysis/<test>/run_<seq>.jsonl``."""
+    name = re.sub(r"[^\w.-]+", "_", test or "other")
+    return data_root(queue) / "analysis" / name / f"run_{seq}.jsonl"
+
+
+def keep_for_analysis(path: Path, answer: dict) -> None:
+    """One answer, as it came, with its round, on a line of its own."""
+    job = answer.get("job") or {}
+    line = {"at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "id": job.get("id"), "kind": job.get("kind"),
+            "label": job.get("label"), "version": job.get("version"),
+            "worker": answer.get("worker"), "payload": job.get("payload"),
+            "result": answer.get("result")}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(line, ensure_ascii=False, default=str)
+                         + "\n")
+    except OSError as exc:
+        logging.getLogger(__name__).warning(_text("log_analysis_not_kept"),
+                                            exc)
+
+
+#: v1.0.55 (B766): set when the newest test has no rounds waiting any
+#: more, only rounds being worked on - the panel may start the next.
+TAIL = threading.Event()
+#: v1.0.55 (B766): the newest thing the panel started (a run's id, or an
+#: action that does not go through the queue): only it may say TAIL.
+NEWEST: list = [None]
+#: v1.0.55 (B766): this computer does one round at a time, also when two
+#: tests run at once.
+_LOCAL_ROUND = threading.Lock()
+
+
+def local_free() -> bool:
+    """v1.0.55 (B766): this computer runs no round of a test now."""
+    if _LOCAL_ROUND.acquire(blocking=False):
+        _LOCAL_ROUND.release()
+        return True
+    return False
+
+
+#: v1.0.63 (B798): this computer does no rounds of the tests itself (the
+#: owner chose so for tests begun away from home); the helpers do them.
+LOCAL_OFF = False
+#: v1.0.65 (B799): this computer takes only rounds that end before this
+#: moment (seconds since the epoch), the owner's "stop before".
+STOP_BEFORE: float | None = None
+
+
 def run_jobs(*args, **kwargs) -> dict:
     """See :func:`_run_jobs`; counts itself in :func:`running`."""
     global _RUNNING
@@ -1652,7 +2194,10 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
               local_accept: Callable[[dict], bool] = lambda job: True,
               poll_s: float = 5.0, sleep=time.sleep,
               stuck_s: float = 60.0, local_lanes: int = 1,
-              can=()) -> dict:
+              can=(), test: str = "",
+              useful: Callable[[dict], bool] | None = None,
+              feed: Callable[[], list | None] | None = None,
+              feed_kinds=()) -> dict:
     """Every job of a test through the queue (v1.0.19, for all tests).
 
     Puts the jobs out, lets any worker take them - this computer too,
@@ -1672,7 +2217,51 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
     ``can`` is what this computer has; with it the program says in the
     queue what it is doing, like a helper does (v1.0.20), so that helpers
     can leave a round to it and the forecast counts it.
+
+    v1.0.32: the rounds carry a copy of the program's code
+    (:mod:`modules.run_code`) and, for a ``test`` (its panel code, such as
+    ``"1.5.14"``), the number of its run. A test started again while its
+    run is not finished carries on with that run: same copy, same version
+    label (so ``version`` is replaced by the run's), the rounds that are
+    in the queue or answered are picked up, and this computer does its own
+    rounds with the same copy, not with its newer code. The run is done
+    when every round is answered.
+
+    v1.0.40 (B712): every answer is kept for analysis
+    (:func:`analysis_file`), and a test whose rounds give nothing usable
+    (``useful``, else :func:`usable`) - its first ones, or many in a row -
+    is stopped and says so (:class:`StoppedEarly`), so nobody waits hours
+    for nothing.
+
+    v1.0.42 (B717): ``feed`` hands over more rounds while the test runs -
+    a list (maybe empty) each time it is asked, ``None`` once there are no
+    more - so the helpers start on the first ones while this computer still
+    prepares the rest; ``feed_kinds`` are the kinds it will hand over.
     """
+    asked_to_stop = cancelled
+    early = {"why": "", "seen": 0, "good": 0, "row": 0}
+    if LOCAL_OFF:
+        # v1.0.63 (B798): the owner chose that this computer does none
+        def local_accept(job: dict) -> bool:    # noqa: F811
+            return False
+    else:
+        # v1.0.65 (B799): only rounds that end before the owner's moment
+        owner_accept = local_accept
+
+        def local_accept(job: dict) -> bool:    # noqa: F811
+            if STOP_BEFORE is None:
+                return owner_accept(job)
+            from . import stop_before
+
+            expected = estimate(queue.read_speeds(), own_worker(),
+                                job_class(job))
+            return stop_before.fits(STOP_BEFORE, expected) and \
+                owner_accept(job)
+
+    def cancelled() -> bool:            # noqa: F811 - the test's own stop too
+        return bool(early["why"]) or asked_to_stop()
+
+    judge_answer = useful or usable
     queue.ensure()
     queue.write_where()
     # B666: a new test, so the helpers are wanted again.
@@ -1682,13 +2271,96 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
     legacy = _Legacy(queue)
     legacy.beacon(version)
     run = f"{int(time.time())}-{os.getpid()}"
-    kinds = {job["kind"] for job in jobs}
-    for kind in kinds:
-        queue.withdraw_other_versions(kind, version)
+    kinds = {job["kind"] for job in jobs} | set(feed_kinds)
+    code, record, resumed = "", None, False
+    try:
+        record = run_code.open_run(queue.root, test) \
+            if test and (jobs or feed) else None
+        if record is not None:
+            resumed = True
+            code, version = str(record["code"]), str(record["version"])
+            run = str(record.get("run") or run)
+        else:
+            code = run_code.publish_code(queue.root)
+            if test and (jobs or feed):
+                record = run_code.start_run(queue.root, test, version, code,
+                                            kinds, run)
+        if record is not None:
+            logging.getLogger(__name__).info(
+                _text("log_run_number"), record["seq"], test, version,
+                code, _text("log_run_carried_on") if resumed else "")
+    except OSError as exc:
+        logging.getLogger(__name__).warning(_text("log_run_code_failed"), exc)
+        code, record, resumed = "", None, False
+    NEWEST[0] = run
+    TAIL.clear()
+
+    def dress(job: dict) -> dict:
+        job = dict(job, run=run, version=version)
+        if code:
+            job["code"] = code
+        if record is not None:
+            job["seq"] = record["seq"]
+            job["label"] = f"#{record['seq']} {job.get('label', '')}".strip()
+        return job
+
     wanted = {}
     for job in jobs:
-        job = dict(job, run=run, version=version)
+        job = dress(job)
         wanted[job["id"]] = job
+    total = [len(wanted)]
+    feeding = [feed is not None]
+
+    def take_feed() -> None:
+        if not feeding[0]:
+            return
+        if finishing():
+            feeding[0] = False          # the owner's stop after the current
+            return
+        try:
+            more = feed()
+        except Exception:  # noqa: BLE001 - what was fed so far still runs
+            logging.getLogger(__name__).exception(_text("log_feed_failed"))
+            more = None
+        if more is None:
+            feeding[0] = False
+            return
+        for job in more:
+            job = dress(job)
+            if job["id"] in wanted:
+                continue
+            wanted[job["id"]] = job
+            total[0] += 1
+            try:
+                queue.publish(job)
+            except OSError:
+                pass
+    kept_at = analysis_file(queue, test or "-".join(sorted(kinds)),
+                            record["seq"] if record is not None else run)
+
+    def look_at(answer: dict) -> None:
+        try:
+            good = bool(judge_answer(answer))
+        except Exception:  # noqa: BLE001 - a look, never a fall
+            good = usable(answer)
+        early["seen"] += 1
+        early["good"] += int(good)
+        early["row"] = 0 if good else early["row"] + 1
+        if early["why"]:
+            return
+        failed = str((answer.get("result") or {}).get("failed") or "")[:200]
+        if early["seen"] >= EARLY_LOOK and early["good"] == 0:
+            early["why"] = _text("queue_stopped_first").format(
+                count=early["seen"], example=failed or "-")
+        elif early["row"] >= USELESS_IN_A_ROW:
+            early["why"] = _text("queue_stopped_row").format(
+                count=early["row"], example=failed or "-")
+        if early["why"]:
+            logging.getLogger(__name__).warning(_text("log_queue_stopped"),
+                                                test, early["why"])
+
+    use_snapshot = bool(resumed and code)
+    code_home = queue.root.parent / "kt_code"
     counts = {"answered": 0, "local": 0, "run": run}
     published = [time.monotonic()]
 
@@ -1724,15 +2396,26 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
             if "failed" not in result and not job.get("for"):
                 queue.note_speed(answer.get("worker", ""), job_class(job),
                                  result.get("seconds"))
+                queue.note_peak(job_class(job), result.get("peak_mb"))
+            keep_for_analysis(kept_at, answer)
+            look_at(answer)
             on_answer(answer)
             if wanted.pop(job["id"], None) is not None:
                 counts["answered"] += 1
         _tell_watchers()
+        # v1.0.55 (B766): nothing of this test waits any more - only
+        # rounds being worked on: the next test may begin
+        if out_there[0] and NEWEST[0] == run and not feeding[0] and not any(
+                (queue.jobs / f"{job_id}.json").exists()
+                for job_id in wanted):
+            TAIL.set()
 
+    out_there = [False]
     gather()
     for job in wanted.values():
         if not legacy.holds(job["id"]):
             queue.publish(job)
+    out_there[0] = True
     me = own_worker()
 
     def say_own(state: str, job: dict | None = None,
@@ -1774,7 +2457,8 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
     seen: dict = {}
     idle_since = None
     clock = time.monotonic
-    pool = _pool(local_lanes) if local_lanes > 1 else None
+    pool = _pool(local_lanes) if local_lanes > 1 and not use_snapshot \
+        else None
     running: dict = {}                  # future -> (job, count)
 
     def collect(wait: bool = False) -> None:
@@ -1802,7 +2486,17 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
             counts["local"] += 1
 
     broken = [False]
-    local_off = [False]
+    #: v1.0.31: rounds that fell over on this computer. A helper does those;
+    #: this computer goes on taking the others.
+    crashed_here: set = set()
+
+    def accept_here(job: dict) -> bool:
+        return job.get("id") not in crashed_here and local_accept(job)
+
+    while pool is not None and feeding[0] and not cancelled():
+        take_feed()                     # a pool of lanes takes them all first
+        if feeding[0]:
+            sleep(1.0)
     while pool is not None and wanted and not cancelled():
         try:
             gather()
@@ -1855,11 +2549,15 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
             collect(wait=True)
             gather()
         pool.shutdown(wait=not cancelled(), cancel_futures=True)
-    while pool is None and wanted and not cancelled():
+    while pool is None and (wanted or feeding[0]) and not cancelled():
+        take_feed()
         gather()
         queue.requeue_stale(seen)
         republish()
         if not wanted:
+            if feeding[0]:
+                sleep(1.0)
+                continue
             break
         if helpers_idle(queue) and any(queue.jobs.glob("*.json")):
             idle_since = idle_since if idle_since is not None else clock()
@@ -1871,16 +2569,33 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
         stuck = idle_since is not None and clock() - idle_since > stuck_s
         if finishing():
             stuck = False
-        if stuck or (not finishing() and not local_off[0]
-                     and may_work_here(queue)):
-            if stuck:
-                job, _newer = queue.claim(me, version, local_accept)
-            else:
-                job, _newer = smart.claim(version, local_accept)
+        # v1.0.55 (B766): two tests at once (the next began while this
+        # one waits for its last rounds) do one round at a time here
+        if (stuck or (not finishing() and may_work_here(queue))) and \
+                _LOCAL_ROUND.acquire(blocking=False):
+            try:
+                if stuck:
+                    job, _newer = queue.claim(me, version, local_accept)
+                else:
+                    job, _newer = smart.claim(version, accept_here)
+            except BaseException:
+                _LOCAL_ROUND.release()
+                raise
+            if job is None:
+                _LOCAL_ROUND.release()
             if job is not None:
                 on_local(job)
                 handler = handlers.get(job.get("kind"))
                 began = clock()
+                job["began_at"] = time.time()           # B774
+                expected = smart.mine(job_class(job))   # B777
+                job["until"] = (job["began_at"] + expected
+                                if expected is not None else None)
+                logging.getLogger(__name__).info(
+                            _text("log_own_round"), job.get("label", job["id"]),
+                            time.strftime("%H:%M",
+                                          time.localtime(job["began_at"])),
+                            end_at(job["began_at"], expected))
                 beating = threading.Event()
 
                 def beat(job=job, began=began) -> None:
@@ -1908,10 +2623,19 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
                         if handler is None:
                             box["answer"] = {
                                 "failed": f"unknown kind {job['kind']}"}
-                        elif local_lanes > 1:
+                        elif use_snapshot:
+                            # v1.0.32: a run carried on from before: this
+                            # computer does its rounds with the code the
+                            # run began with, like a helper.
+                            box["answer"] = run_code.run_round(
+                                job, queue.root, cancelled, code_home)
+                        elif local_lanes > 1 or _isolate(job):
                             # B674: rounds meant for a process of their
                             # own never run inside the program, also not
-                            # after the pool fell over.
+                            # after the pool fell over. v1.0.31: the
+                            # rounds that need the aligner too, so this
+                            # computer can take them: a crash costs the
+                            # round and not the program.
                             box["answer"] = _isolated_round(job, queue)
                         else:
                             box["answer"] = handler(job, queue, cancelled)
@@ -1934,6 +2658,7 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
                 finally:
                     beating.set()
                     beater.join(timeout=STATUS_S + 5.0)
+                    _LOCAL_ROUND.release()
                 answer = box.get("answer") or {"failed": "no answer"}
                 if answer.get("cancelled") or cancelled():
                     queue.release(job)
@@ -1941,13 +2666,13 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
                 if answer.get("crashed") and not stuck and \
                         _helper_for(queue, job):
                     # v1.0.27: the round's process died on this computer
-                    # - a helper does it, and this computer takes no more
-                    # rounds of this test unless the helpers cannot.
+                    # - a helper does it. v1.0.31: this computer goes on
+                    # with the other rounds; it takes part in every test.
                     queue.release(job, count_try=False)
-                    if not local_off[0]:
+                    if job["id"] not in crashed_here:
                         logging.getLogger(__name__).warning(
-                            _text("log_local_rounds_off"))
-                    local_off[0] = True
+                            _text("log_round_crashed_here"))
+                    crashed_here.add(job["id"])
                     continue
                 answer.setdefault("seconds", round(clock() - began, 1))
                 queue.finish(job, answer, me, "cpu")
@@ -1961,6 +2686,22 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
     gather()
     say_own("stopped")
     legacy.tidy()
+    if record is not None:
+        # Done when every round is answered; otherwise the run stays open
+        # and the next start of the test carries on with it.
+        if counts["answered"] >= total[0] and not feeding[0] and \
+                not cancelled():
+            run_code.finish_run(queue.root, record, "done")
+        elif early["why"]:
+            # B712: a run that gave nothing is not carried on with the
+            # same code next time.
+            run_code.finish_run(queue.root, record, "closed")
+        else:
+            run_code.touch_run(queue.root, record)
+    try:
+        run_code.tidy_code(queue.root)
+    except OSError:
+        pass
     if cancelled():
         taken_back = queue.withdraw(run)
         try:
@@ -1970,4 +2711,8 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
                                              taken_back)
         except Exception:  # noqa: BLE001 - a helper without texts
             pass
+    if early["why"] and not asked_to_stop():
+        raise StoppedEarly(early["why"] + "\n" + _text(
+            "queue_stopped_where").format(path=kept_at))
+    counts["analysis"] = str(kept_at)
     return counts
