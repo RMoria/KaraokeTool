@@ -243,16 +243,29 @@ def video_starts(lines: Sequence, heard: Sequence[tuple[str, float]],
 # Measures
 # ---------------------------------------------------------------------------
 
+#: v1.0.141: a video whose lines lie this far (median, s) from the
+#: program's is another version - no yardstick.
+FAR_SHIFT_S = 10.0
+
+
 def compare(truth: dict[int, float], guess: dict[int, float]) -> dict:
     """How near ``guess`` is to ``truth`` on the lines both have."""
     common = sorted(set(truth) & set(guess))
     errors = [abs(guess[k] - truth[k]) for k in common]
     if not errors:
         return {"lines": 0}
+    # v1.0.99 (the owner: karaoke videos and CDs colour a little early):
+    # the same with the median difference taken off
+    signed = [guess[k] - truth[k] for k in common]
+    shift = statistics.median(signed)
     return {"lines": len(errors),
             "within": round(100.0 * sum(e <= ON_TIME_S for e in errors)
                             / len(errors), 1),
-            "median": round(statistics.median(errors), 3)}
+            "median": round(statistics.median(errors), 3),
+            "shift": round(shift, 3),
+            "within_shifted": round(100.0 * sum(
+                abs(e - shift) <= ON_TIME_S for e in signed)
+                / len(errors), 1)}
 
 
 def together(program: dict[int, float], video: dict[int, float],
@@ -266,10 +279,19 @@ def together(program: dict[int, float], video: dict[int, float],
     return out
 
 
+#: v1.0.99: a shift this small is not shown.
+SHIFT_SHOWN_S = 0.05
+
+
 def _cell(found: dict) -> str:
     if not found.get("lines"):
         return "-"
-    return f"{found['within']:.0f}% ({found['lines']})"
+    text = f"{found['within']:.0f}% ({found['lines']})"
+    shift = found.get("shift")
+    if shift is not None and abs(shift) >= SHIFT_SHOWN_S and \
+            found.get("within_shifted") is not None:
+        text += f" [{found['within_shifted']:.0f}% {shift:+.2f} s]"
+    return text
 
 
 def _total(rows: Sequence[dict], key: str) -> dict:
@@ -278,7 +300,17 @@ def _total(rows: Sequence[dict], key: str) -> dict:
         return {"lines": 0}
     hits = sum((row[key]["within"] / 100.0) * row[key]["lines"]
                for row in rows if (row.get(key) or {}).get("lines"))
-    return {"lines": lines, "within": round(100.0 * hits / lines, 1)}
+    out = {"lines": lines, "within": round(100.0 * hits / lines, 1)}
+    shifted = [row[key] for row in rows
+               if (row.get(key) or {}).get("lines")
+               and row[key].get("within_shifted") is not None]
+    if shifted and sum(f["lines"] for f in shifted) == lines:
+        out["within_shifted"] = round(100.0 * sum(
+            f["within_shifted"] / 100.0 * f["lines"] for f in shifted)
+            / lines, 1)
+        out["shift"] = round(statistics.median(f["shift"]
+                                               for f in shifted), 3)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -414,19 +446,60 @@ def measure_own(project, lines, fresh: dict[int, float] | None = None
     video = {k: by_item[o] for k, o in mapping.items() if o in by_item}
     hand = _hand_starts(project)
     made = fresh or {}
+    same = {k: v for k, v in made.items() if k in video}
+    chosen, scores = choose_timing(project, same, video)
     return {"fit": {"tempo": fit.a, "shift": fit.b, "inliers": fit.inliers,
                     "pairs": fit.pairs},
             "video": compare(hand, video),
-            "program": compare(hand, {k: v for k, v in made.items()
-                                      if k in video}),
+            "program": compare(hand, same),
             "program_all": compare(hand, made),
             "together": compare(hand, {k: v for k, v in together(
-                made, video).items() if k in video})}
+                made, video).items() if k in video}),
+            "chosen": chosen, "scores": scores,
+            "choice": compare(hand, video if chosen == "video" else same)}
+
+
+#: The self-score's signals per project (several videos of one song).
+_SIGNALS: dict = {}
+
+
+def choose_timing(project, program: dict[int, float],
+                  video: dict[int, float]) -> tuple[str, dict]:
+    """v1.0.112 (the owner: "E.6 laat het programma kiezen"): the video's
+    starts or the program's, by the program's own score of each
+    (:data:`modules.self_score.CHOOSE_BY`, the voice getting louder at a
+    line start) - without the hand timing. The program's on a tie or
+    without a score."""
+    from types import SimpleNamespace
+
+    from . import self_score
+
+    if not program or not video:
+        return ("program" if program else "video"), {}
+    key = str(project.paths.output_dir)
+    try:
+        if key not in _SIGNALS:
+            _SIGNALS[key] = self_score.signals(project)
+        heard, onsets, envelope = _SIGNALS[key]
+    except Exception:  # noqa: BLE001 - a choice, never the test
+        return "program", {}
+
+    def scored(starts: dict[int, float]) -> float | None:
+        lines = [SimpleNamespace(start=float(v), end=float(v) + 1.0,
+                                 text="") for v in starts.values()]
+        found = self_score.score(lines, heard, onsets, envelope)
+        return found.get(self_score.CHOOSE_BY, found.get("total"))
+
+    scores = {"program": scored(program), "video": scored(video)}
+    if scores["video"] is not None and (scores["program"] is None or
+                                        scores["video"] > scores["program"]):
+        return "video", scores
+    return "program", scores
 
 
 def run_own(context, report, cancelled) -> str:
     """E.6 itself, on this computer (it only reads)."""
-    from . import pipeline, song_catalog, video_trial, work_queue
+    from . import pipeline, video_trial, work_queue
 
     folder = video_trial.videos_folder(context)
     videos = [v for v in video_trial.list_videos(folder)
@@ -436,8 +509,7 @@ def run_own(context, report, cancelled) -> str:
     queue = work_queue.queue_for(context).ensure()
     known = video_trial.projects(Path(context.paths.input_root))
     matches = [m for m in video_trial.match_videos(
-        videos, known, video_trial.load_overrides(folder),
-        song_catalog.for_folder(folder)) if m.project]
+        videos, known, video_trial.load_overrides(folder)) if m.project]
     rows = []
     for number, match in enumerate(matches):
         if cancelled():
@@ -471,23 +543,29 @@ def own_report(rows: Sequence[dict]) -> str:
     laid = [row for row in rows if "fit" in row]
     out = ["## " + t("vo_own_title"), "",
            t("vo_own_intro").format(videos=len(rows), laid=len(laid)), "",
-           t("vo_own_cols"), "| --- | --- | ---: | ---: | ---: | ---: | --- |"]
+           t("vo_own_cols"),
+           "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |"]
     for row in rows:
         if "fit" not in row:
             out.append(f"| {row['project']} | {row['file'][:40]} | - | - "
-                       f"| - | - | {row.get('why', '')} |")
+                       f"| - | - | - | {row.get('why', '')} |")
             continue
         fit = row["fit"]
+        chosen = t("vo_chosen_" + row.get("chosen", "program"))
         out.append(f"| {row['project']} | {row['file'][:40]} "
                    f"| {_cell(row['video'])} | {_cell(row['program'])} "
                    f"| {_cell(row['together'])} "
+                   f"| {_cell(row.get('choice') or {})} ({chosen}) "
                    f"| {_cell(row['program_all'])} "
                    f"| {fit['inliers']}/{fit['pairs']}, x{fit['tempo']:.3f} |")
     if laid:
         out += ["", t("vo_own_total").format(
             video=_cell(_total(laid, "video")),
             program=_cell(_total(laid, "program")),
-            together=_cell(_total(laid, "together")))]
+            together=_cell(_total(laid, "together")),
+            choice=_cell(_total(laid, "choice")),
+            videos=sum(1 for row in laid if row.get("chosen") == "video"),
+            laid=len(laid))]
     out += ["", t("vo_own_legend")]
     return "\n".join(out)
 
@@ -506,18 +584,10 @@ def originals(folder: Path) -> list[Path]:
                   if p.is_file() and p.suffix.lower() in ORIGINAL_SUFFIXES)
 
 
-def names_of(path: Path, catalog=None) -> tuple[str, str]:
-    """Artist and title of an original from its file name (the maker's
-    song list first, as for the videos)."""
+def names_of(path: Path) -> tuple[str, str]:
+    """Artist and title of an original or a video from its file name."""
     from . import lyrics_fetch
 
-    if catalog is not None:
-        try:
-            hit = catalog.lookup(path.stem)
-        except Exception:  # noqa: BLE001 - the list is a help
-            hit = None
-        if hit:
-            return hit[0], hit[1]
     return lyrics_fetch.clean_title(path.stem)
 
 
@@ -553,8 +623,10 @@ def _duration(path: Path) -> float:
         return 900.0
 
 
-#: v1.0.60 (B790): the texts E.7 makes a karaoke with.
-TEXTS = ("internet", "video", "combined")
+#: v1.0.60 (B790): the texts E.7 makes a karaoke with. v1.0.134: the
+#: two together gone (E.7 of 11 November: 24 % on time against 51 % and
+#: 52 % for each alone).
+TEXTS = ("internet", "video")
 
 
 def lyrics_name(text: str) -> str:
@@ -584,52 +656,65 @@ def alone_folder(queue, original: Path, texts: dict[str, Sequence[str]]
     return folder
 
 
+def sung_text(lines: Sequence) -> list[str]:
+    """v1.0.112: the lines of a video that are sung, once. E.7 of 3
+    November put every line read into the text - the line shown before
+    or after it is sung, the title, the credits - and "both together"
+    (16 % on time, lines up to 24 s off) laid the extra lines over the
+    song. Lines with a colour front when the video has those; credits
+    out; a line the same as the one before out."""
+    from . import karafun_check
+
+    sung = [line for line in lines if getattr(line, "kind", "") == "front"]
+    out: list[str] = []
+    for line in sung or list(lines):
+        text = str(line.text).strip()
+        if not text or karafun_check.is_credits(text):
+            continue
+        if out and _letters(out[-1]) == _letters(text):
+            continue
+        out.append(text)
+    return out
+
+
 def video_text(queue, folder: Path, videos: Sequence[Path]) -> list[str]:
-    """B790: the lines read of the song's video that shows most of them
-    (empty when none was read)."""
+    """B790: the sung lines (:func:`sung_text`) of the song's video that
+    shows most of them (empty when none was read)."""
     best: list[str] = []
     for video in videos:
         try:
             lines = read_lines(queue, folder, video) or []
         except Exception:  # noqa: BLE001 - one video
             lines = []
-        texts = [str(line.text).strip() for line in lines
-                 if str(line.text).strip()]
+        texts = sung_text(lines)
         if len(texts) > len(best):
             best = texts
     return best
-
-
-def combine_texts(internet: Sequence[str], video: Sequence[str]
-                  ) -> list[str]:
-    """B790: the internet text as the base; a line the video shows
-    differently takes the video's words, and lines only the video shows
-    are put in where they stand between the lines both have."""
-    pairs = align_texts(internet, video)
-    out: list[str] = []
-    i = j = 0
-    for a, b in pairs + [(len(internet), len(video))]:
-        out.extend(internet[i:a])
-        out.extend(video[j:b])
-        if a < len(internet) and b < len(video):
-            same = _letters(internet[a]) == _letters(video[b])
-            out.append(internet[a] if same else video[b])
-        i, j = a + 1, b + 1
-    return out
 
 
 def song_texts(internet: Sequence[str], video: Sequence[str]
                ) -> dict[str, list[str]]:
     """B790: the texts there are for one song."""
     out: dict[str, list[str]] = {}
+    if internet and video:
+        # v1.0.78 (the owner: what is learned goes to the KaraFun videos
+        # too): a word the text reader got almost right is put right by
+        # the lyrics, as on the karaoke CDs
+        from . import language_packs, text_check
+
+        words = " ".join(internet).split()
+        try:
+            language = language_packs.detect(" ".join(internet))
+            lexicon = language_packs.words(language) if language \
+                else frozenset()
+        except Exception:  # noqa: BLE001 - the word list is a help only
+            lexicon = frozenset()
+        video = [text_check.fix_line(line, words, lexicon)
+                 for line in video]
     if internet:
         out["internet"] = list(internet)
     if video:
         out["video"] = list(video)
-    if internet and video:
-        together = combine_texts(internet, video)
-        if together != list(internet) and together != list(video):
-            out["combined"] = together
     return out
 
 
@@ -656,7 +741,9 @@ def run_round(job: dict, queue, stop) -> dict:
     fresh = made[0]
     if not fresh:
         return {"failed": t("front_to_back_no_timing")}
-    return {"lines": [{"text": line.text, "start": round(float(line.start), 3)}
+    # v1.0.66: the word starts as well, for C.1 (:mod:`modules.cdg_truth`)
+    return {"lines": [{"text": line.text, "start": round(float(line.start), 3),
+                       "words": word_starts(line)}
                       for line in fresh
                       if not line.bg and not line.disabled],
             "heard": [[word, round(float(at), 3)] for word, at in heard],
@@ -664,9 +751,25 @@ def run_round(job: dict, queue, stop) -> dict:
             "seconds": round(time.monotonic() - began, 1)}
 
 
+def word_starts(line) -> list[list]:
+    """``[[word, start], ...]`` of a timed line: a piece that starts with
+    a space begins a word (as in the render); background pieces left
+    out."""
+    out: list[list] = []
+    for piece in line.syllables:
+        if getattr(piece, "bg", False):
+            continue
+        text = str(piece.text)
+        if not out or text.startswith(" "):
+            out.append([text.strip(), round(float(piece.start), 3)])
+        else:
+            out[-1][0] += text.strip()
+    return [word for word in out if word[0]]
+
+
 def run_alone(context, report, cancelled) -> str:
     """E.7 itself: the rounds through the helpers, compared here."""
-    from . import __version__, lyrics_fetch, song_catalog, test_panel
+    from . import __version__, lyrics_fetch, test_panel
     from . import video_trial, work_queue
     from .separation_trial import _clear_files, local_capabilities
 
@@ -675,7 +778,6 @@ def run_alone(context, report, cancelled) -> str:
     if not found:
         return t("vo_no_originals").format(
             folder=Path(folder) / ORIGINALS)
-    catalog = song_catalog.for_folder(folder)
     queue = work_queue.queue_for(context).ensure()
     version = work_queue.run_version(queue, CODE_ALONE, __version__,
                                      test_panel.REMEASURE)
@@ -683,7 +785,7 @@ def run_alone(context, report, cancelled) -> str:
     matches = video_trial.match_videos(
         [v for v in video_trial.list_videos(folder)
          if ORIGINALS not in v.relative_to(folder).parts],
-        known, video_trial.load_overrides(folder), catalog)
+        known, video_trial.load_overrides(folder))
     store_path = data_dir(queue) / "e7.json"
     try:
         results = json.loads(store_path.read_text(encoding="utf-8"))
@@ -691,7 +793,7 @@ def run_alone(context, report, cancelled) -> str:
         results = {}
     songs, jobs = [], []
     for original in found:
-        artist, title = names_of(original, catalog)
+        artist, title = names_of(original)
         song = {"file": original.name, "artist": artist, "title": title,
                 "videos": [m.video for m in videos_of(artist, title,
                                                       matches)]}
@@ -792,10 +894,15 @@ def measure_alone(queue, folder: Path, videos: Sequence[Path],
         starts, fit = video_starts(lines, heard, texts)
         if fit is None or not starts:
             continue
+        measured = compare(starts, program)
+        # v1.0.141 (E.7 of 14 November: Killers 86 s and Amy Winehouse
+        # 28 s away - another version or video): no yardstick
+        if abs(float(measured.get("shift") or 0.0)) > FAR_SHIFT_S:
+            continue
         found = {"video": Path(video).name,
                  "fit": {"tempo": fit.a, "inliers": fit.inliers,
                          "pairs": fit.pairs},
-                 "program": compare(starts, program),
+                 "program": measured,
                  "lines_made": len(made)}
         if best is None or fit.inliers > best["fit"]["inliers"]:
             best = found
@@ -846,13 +953,13 @@ def alone_report(rows: Sequence[dict]) -> str:
            t("vo_alone_intro").format(songs=len(rows),
                                       measured=len(measured)), "",
            t("vo_alone3_cols"),
-           "| --- | ---: | ---: | ---: | ---: | --- | --- |"]
+           "| --- | ---: | ---: | ---: | --- | --- |"]
     totals: dict[str, list] = {text: [] for text in TEXTS + ("choice",)}
     for row in rows:
         texts = row.get("texts") or {}
         if not texts:
             out.append(f"| {row['song'][:50]} | {row.get('videos', 0)} "
-                       f"| - | - | - | - | {row.get('why', '')} |")
+                       f"| - | - | - | {row.get('why', '')} |")
             continue
         cells = []
         for text in TEXTS:

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from modules import __version__, cuda, separation
+from modules import HELPER_VERSION, cuda, separation
 from modules import work_queue as wq
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -232,10 +232,12 @@ def test_a_small_card_gets_no_lane_unless_the_owner_says_so(
     # the card or on the processor.
     assert helper.choose_lanes("auto", True, big_enough=False) == \
         [helper.MIXED]
+    # v1.0.66: never the card and the processor side by side.
     assert helper.choose_lanes("auto", True, big_enough=True) == \
-        ["gpu", "cpu"]
+        [helper.MIXED]
     assert helper.choose_lanes("gpu,cpu", True, big_enough=False) == \
-        ["gpu", "cpu"], "the owner's choice"
+        [helper.MIXED]
+    assert helper.choose_lanes("gpu", True, big_enough=False) == ["gpu"]
     assert helper.lanes_wanted("auto", home=tmp_path) == "auto"
     (tmp_path / helper.LANES_FILE).write_text("GPU + CPU\n")
     assert helper.lanes_wanted("auto", home=tmp_path) == "gpu,cpu"
@@ -291,23 +293,19 @@ def test_a_round_waits_for_the_rounds_it_comes_after(tmp_path) -> None:
 def test_the_ensembles_are_blends_of_single_models() -> None:
     from modules import separation_trial as st
 
-    for key, models in (("roformer_karaoke_trio", st.KARAOKE_TRIO),
-                        ("roformer_music_clean", st.MUSIC_CLEAN),
+    for key, models in (("roformer_music_clean", st.MUSIC_CLEAN),
                         ("roformer_voice_clean", st.VOICE_CLEAN)):
         way = next(w for w in st.WAYS if w.key == key).way
         assert way.backend == "blend"
         assert [part.model for part in way.parts] == models.split("+")
         assert all(part.backend == "roformer" for part in way.parts)
-        assert st.needs_of(next(w for w in st.WAYS if w.key == key)) == \
-            ["ffmpeg", "roformer"]
-    trio = next(w for w in st.WAYS if w.key == "roformer_karaoke_trio")
+        assert st.needs_of(next(w for w in st.WAYS if w.key == key))[:2] \
+            == ["ffmpeg", "roformer"]
+    # v1.0.133: the karaoke trio went; a blend's parts are made once
+    clean = next(w for w in st.WAYS if w.key == "roformer_music_clean")
     karaoke = next(w for w in st.WAYS if w.key == "roformer_karaoke")
-    parts = st._parts_to_make([trio])
-    assert len(parts) == 3
-    assert karaoke.way in st._parts_to_make([trio]) and \
-        karaoke.way not in st._parts_to_make([trio, karaoke]), \
-        "a part that is a way of its own is made by its own round"
-    assert st.keeps_stems(karaoke)
+    assert len(st._parts_to_make([clean])) == 2
+    assert not st.keeps_stems(karaoke)      # no blend is made of it now
 
 
 def test_a_part_round_keeps_its_stems_for_the_blend(tmp_path,
@@ -360,7 +358,7 @@ def test_the_helper_files_carry_this_version() -> None:
     helper = _helper()
     for name in ("install_helper.bat", "helper_start.bat"):
         assert helper.installer_version(ROOT / "helper" / name) == \
-            __version__
+            HELPER_VERSION
 
 
 def test_every_new_text_is_in_both_languages() -> None:
@@ -899,7 +897,8 @@ def test_a_helper_aligns_only_where_whisperx_and_torch_are(
 
 def test_the_helper_installer_brings_whisperx_before_demucs() -> None:
     text = _read(ROOT / "helper" / "install_helper.bat")
-    whisperx = text.index('-m pip install whisperx %TORCHIDX%')
+    whisperx = text.index('-m pip install whisperx "torch<2.9" '
+                          '"torchaudio<2.9" %TORCHIDX%')
     demucs = text.index('-m pip install -U "demucs>=4.1" %TORCHIDX%')
     assert whisperx < demucs
 

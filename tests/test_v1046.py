@@ -11,7 +11,6 @@ import pytest
 from modules import lyrics_fetch as lf
 from modules import lyrics_sites as ls
 from modules import plugins
-from modules import song_catalog as sc
 from modules import song_links
 from modules import video_trial as vt
 
@@ -70,9 +69,13 @@ def test_a_broken_plugin_does_not_stop_the_program(tmp_path, monkeypatch,
     root = tmp_path / "private"
     root.mkdir()
     (root / "__init__.py").write_text("")
-    (root / "good.py").write_text(
+    # v1.0.84: every part is a folder of its own
+    (root / "good").mkdir()
+    (root / "good" / "__init__.py").write_text(
         "def register(r):\n    r.links.append(lambda a, t, l: [])\n")
-    (root / "bad.py").write_text("raise RuntimeError('broken')\n")
+    (root / "bad").mkdir()
+    (root / "bad" / "__init__.py").write_text(
+        "raise RuntimeError('broken')\n")
     monkeypatch.setattr(plugins, "FOLDER", root)
     monkeypatch.delenv(plugins.OFF_VARIABLE, raising=False)
     import sys
@@ -97,14 +100,14 @@ def test_the_private_parts_travel_to_the_helpers_but_never_out() -> None:
     files = [p.relative_to(ROOT).as_posix()
              for p in run_code._code_files(ROOT)]
     if (ROOT / "private").is_dir():
-        assert "private/youtube.py" in files
+        assert "private/youtube/__init__.py" in files
     if not (ROOT / "tools" / "github_export.py").exists():
         pytest.skip("the export tool does not export itself")
     spec = importlib.util.spec_from_file_location(
         "github_export", ROOT / "tools" / "github_export.py")
     export = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(export)
-    assert not export._wanted(ROOT / "private" / "youtube.py", ROOT)
+    assert not export._wanted(ROOT / "private" / "youtube" / "__init__.py", ROOT)
     assert "private/" in export.GITIGNORE_TEXT
 
 
@@ -209,22 +212,3 @@ def test_projects_without_a_video_get_a_link(without_private) -> None:
     rows = vt.missing_rows(known, [match])
     assert len([r for r in rows if r.startswith("| p")]) == 1
     assert "Band+Two+Short+Song" in "\n".join(rows)
-
-
-# -- B737: more names from the song list -----------------------------------------------------------
-
-def test_a_name_with_more_words_still_finds_its_song() -> None:
-    catalog = sc.Catalog("x", [("Neil Diamond", "Sweet Caroline"),
-                               ("Diamond Band", "Sweet"),
-                               ("Queen", "Forever"),
-                               ("Queen", "Who Wants to Live Forever")])
-    hit = catalog.lookup("Sweet Caroline Neil Diamond KaraFun HD")
-    assert hit[:2] == ("Neil Diamond", "Sweet Caroline")
-    hit = catalog.lookup("Queen Who Wants To Live Forever from a maker")
-    assert hit[:2] == ("Queen", "Who Wants to Live Forever")
-    assert catalog.lookup("Something else entirely") is None
-
-
-def test_two_songs_held_alike_are_no_answer() -> None:
-    catalog = sc.Catalog("x", [("Band", "One Song"), ("Other", "Band Song")])
-    assert catalog.lookup("band one song other karaoke") is None

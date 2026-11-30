@@ -24,8 +24,8 @@ separated again, from its own original, in each way:
   test (:mod:`modules.stem_store`), and a blend round takes its parts
   from there where they are - so a later blend of Roformer models does
   not separate every part once more;
-* since v1.0.23 (B643) the three ensembles - clean music, clean voice,
-  the karaoke trio - are blends of their models as well: every model a
+* since v1.0.23 (B643) the ensembles - clean music, clean voice (and
+  until v1.0.133 the karaoke trio) - are blends of their models as well: every model a
   round of its own through the queue (its stems kept), and the blend
   round after them joins them and measures. A task is one model instead
   of three, and the models of one song can run on three computers. They
@@ -124,6 +124,9 @@ BECRUILY_VOCALS = "mel_band_roformer_vocals_becruily.ckpt"
 MUSIC_CLEAN = separation.MUSIC_CLEAN
 VOICE_CLEAN = ("bs_roformer_vocals_revive_v2_unwa.ckpt"
                "+mel_band_roformer_kim_ft2_bleedless_unwa.ckpt")
+#: The three karaoke models together: no way of 1.5.14 any more (v1.0.133,
+#: crashed too often); the card profile of 1.5.18 still runs them, to show
+#: where a card ends.
 KARAOKE_TRIO = ("mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"
                 "+mel_band_roformer_karaoke_gabox_v2.ckpt"
                 "+mel_band_roformer_karaoke_becruily.ckpt")
@@ -144,7 +147,6 @@ WAYS: tuple[Way, ...] = (
     Way("roformer_becruily", separation.Way("roformer", BECRUILY_VOCALS)),
     Way("roformer_music_clean", _blend_of(MUSIC_CLEAN, "max_spec")),
     Way("roformer_voice_clean", _blend_of(VOICE_CLEAN, "min_spec")),
-    Way("roformer_karaoke_trio", _blend_of(KARAOKE_TRIO, "avg_wave")),
     Way("roformer_dry", separation.way_for("roformer", "vocals"),
         then=DEREVERB),
     Way("roformer_crowd", separation.Way("roformer", CROWD),
@@ -576,7 +578,10 @@ def run_round(job: dict, queue, stop) -> dict:
 
 
 def needs_of(way: Way) -> list[str]:
-    """What a computer needs for a round of this way."""
+    """What a computer needs for a round of this way. (v1.0.133: the
+    three karaoke models together went - they crashed too often, also on
+    the computers with 24 GB - and with them the ways that needed more
+    memory than the others.)"""
     return ["ffmpeg", *sorted(separation.backends(way.way))] + (
         ["roformer"] if way.then else [])
 
@@ -624,6 +629,10 @@ def local_capabilities() -> set[str]:
         have.add("ocr")
     if video_lyrics.newest_ocr_available():
         have.add("ocr3")                    # v1.0.45: for E.3
+    from . import ocr_together
+
+    if ocr_together.has_parseq():
+        have.add("parseq")                  # v1.0.149: for E.13
     # v1.0.59 (B781): enough memory for a whole song round
     from . import proc
 
@@ -1013,7 +1022,6 @@ def _share_out(context, songs, ways, todo_of, inputs_of, runs, stored,
             if way.way.backend == "blend":
                 # After the rounds of its parts, which keep their stems
                 # for it - never before, when it would make them itself.
-                job["priority"] = -1
                 job["after"] = sorted({after[part.tag]
                                        for part in way.way.parts
                                        if part.tag in after})
@@ -1043,13 +1051,29 @@ def _share_out(context, songs, ways, todo_of, inputs_of, runs, stored,
 _POLL_S = 5.0
 
 
+#: v1.0.139: a folder of rounds is cleared only when nothing touched it
+#: this long - another test may share the part ("alone": E.7, C.1, C.8)
+#: and still have rounds to put out.
+CLEAR_AFTER_S = 12 * 3600.0
+#: ... the parts several tests share.
+SHARED_PARTS = ("alone",)
+
+
 def _clear_files(queue, part: str) -> None:
     """The originals no waiting or claimed job needs any more go."""
+    import time
+
     needed = queue.referenced()
     folder_root = queue.files / part
     for folder in (sorted(folder_root.glob("*"))
                    if folder_root.is_dir() else ()):
-        if folder.relative_to(queue.root).as_posix() not in needed:
+        try:
+            young = part in SHARED_PARTS and \
+                time.time() - folder.stat().st_mtime < CLEAR_AFTER_S
+        except OSError:
+            young = False
+        if folder.relative_to(queue.root).as_posix() not in needed \
+                and not young:
             shutil.rmtree(folder, ignore_errors=True)
     try:
         folder_root.rmdir()

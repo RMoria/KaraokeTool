@@ -194,6 +194,9 @@ EXPECTED_NUMBERS = {
     "step_analyse": "1.3. ", "step_karaoke": "1.4. ",
     "video_edit_stress": "2.1. ", "video_timing": "2.2. ",
     "video_edit_timing": "2.3. ", "video_render": "2.4. ",
+    # v1.0.89
+    "open_video": "2.5. ", "video_collect": "2.6. ",
+    "cdg_videos_button": "2.7. ",
 }
 
 
@@ -391,7 +394,8 @@ def test_the_source_picker_uses_the_same_names_as_the_gui() -> None:
 # B328: the manual
 # --------------------------------------------------------------------------
 
-MANUAL = (ROOT / "docs" / "manual.md").read_text(encoding="utf-8")
+# v1.0.84: a manual per language; this one names the Dutch buttons
+MANUAL = (ROOT / "docs" / "manual_nl.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("key,number", sorted(EXPECTED_NUMBERS.items()))

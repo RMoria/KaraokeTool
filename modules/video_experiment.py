@@ -238,7 +238,10 @@ def render_round(job: dict, queue, stop) -> dict:
                 payload.get("title", ""), made, width=int(style["width"]),
                 height=int(style["height"]), fps=FPS,
                 font_path=str(font) if font.is_file() else "",
-                colors=_colours(style))
+                colors=_colours(style),
+                # v1.0.93: a style without intro stays without (a video
+                # without a logo has one now)
+                intro=bool(style.get("intro")))
         except video.VideoError as exc:
             return {"failed": str(exc)[:300]}
         if stop():

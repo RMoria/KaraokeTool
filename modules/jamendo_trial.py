@@ -61,7 +61,29 @@ MEASURED_VARIANTS = {
     # v1.0.53 (B758)
     # v1.0.57: B758 is on; measured is the program without it
     "no_two_aligners": {"B758": False},
+    # v1.0.75 (B800): a line's start onto where the voice comes in
+    "voice_start": {"B800": True},
 }
+
+#: v1.0.75 (the owner: results sooner): what a round measures beside the
+#: program as it is. The other variants changed next to nothing in 1.5.16
+#: on v1.0.74 (every "all models but one" gave the same 88.2 % of the
+#: words) and cost a run of both aligners each - they are measured on
+#: request (1.5.26).
+ROUND_VARIANTS = ("all_models", "no_two_aligners", "voice_start")
+#: v1.0.75: the quick set (1.5.25): this many songs per language.
+QUICK_PER_LANGUAGE = 5
+QUICK_FILE = "quick_set.json"
+
+
+def variant_changes(full: bool = False) -> dict[str, dict]:
+    """The variants of a round: the few of :data:`ROUND_VARIANTS`, or
+    (``full``) every measured variant and every "all models but one"."""
+    every = dict(MEASURED_VARIANTS, all_models=_rounds_before())
+    if full:
+        every.update(leave_one_out())
+        return every
+    return {name: every[name] for name in ROUND_VARIANTS if name in every}
 
 #: v1.0.60 (B784): every model of "all models" left out once - the
 #: models that are off do nothing on their own (+-0.1) but +0.9 and +1.3
@@ -100,7 +122,8 @@ def _rounds_before() -> dict:
 
     return {model.code: True for model in model_register.register()
             if not model.default_on and
-            model.code not in ("B740", "B741", "B750", "B752", "B756", "B759")}
+            model.code not in ("B740", "B741", "B750", "B752", "B756", "B759",
+                               "B800")}
 
 
 def data_dir(queue) -> Path:
@@ -212,7 +235,8 @@ def prepare(queue, report=lambda *a: None) -> list[dict]:
 
 
 def make_song(folder: Path, language: str, work: Path, cancelled,
-              extras: dict | None = None, lyrics: str = "lyrics.txt"):
+              extras: dict | None = None, lyrics: str = "lyrics.txt",
+              full: bool = False):
     """A normal karaoke of one song in a scratch installation of its
     own: the music made from the original, the words heard with the song
     text as hint, coupled and timed. Returns ``(fresh lines, hand)``."""
@@ -243,9 +267,13 @@ def make_song(folder: Path, language: str, work: Path, cancelled,
                                   store=ProjectStore(paths.project_file))
     if language:
         context.store.set_meta("language_choice", language)
-    pipeline.make_karaoke_from_original(context)
-    pipeline.detect_track(context, pipeline.TRACK_ORIGINAL,
-                          cancelled=cancelled)
+    # v1.0.75: how long every step takes, to see where a round's time goes
+    clock = _Clock(extras)
+    with clock("separate"):
+        pipeline.make_karaoke_from_original(context)
+    with clock("whisper"):
+        pipeline.detect_track(context, pipeline.TRACK_ORIGINAL,
+                              cancelled=cancelled)
     # v1.0.60 (B789): one model in memory at a time - Whisper goes before
     # the aligners come, so smaller computers can take rounds too
     from . import whisper
@@ -253,36 +281,64 @@ def make_song(folder: Path, language: str, work: Path, cancelled,
     whisper.release_models()
     # v1.0.62 (B796): the variants lay mostly the same lines again
     with pipeline.lines_laid_once():
-        return _after_transcription(context, hand, extras, cancelled)
+        return _after_transcription(context, hand, extras, cancelled,
+                                    full=full, clock=clock)
 
 
-def _after_transcription(context, hand, extras, cancelled):
+class _Clock:
+    """Seconds per step of a round, into ``extras["steps"]``."""
+
+    def __init__(self, extras: dict | None) -> None:
+        self.steps: dict[str, float] = {}
+        if extras is not None:
+            extras["steps"] = self.steps
+
+    def __call__(self, name: str):
+        import contextlib
+
+        @contextlib.contextmanager
+        def timed():
+            began = time.monotonic()
+            try:
+                yield
+            finally:
+                self.steps[name] = round(self.steps.get(name, 0.0)
+                                         + time.monotonic() - began, 1)
+
+        return timed()
+
+
+def _after_transcription(context, hand, extras, cancelled, full=False,
+                         clock=None):
     """The steps of :func:`make_song` after Whisper."""
     from . import pipeline
     from .test_panel import _regression_module
 
     regression = _regression_module()
-    try:
-        coupling = pipeline.build_coupling(context)
-    except Exception:  # noqa: BLE001 - measuring
-        coupling = None
+    clock = clock or _Clock(extras)
+    with clock("coupling"):
+        try:
+            coupling = pipeline.build_coupling(context)
+        except Exception:  # noqa: BLE001 - measuring
+            coupling = None
     if coupling is None or not coupling["timed"]:
         return None, hand, {}, None, {}
-    made = regression.finish_for(context, coupling, hand)
+    with clock("timing"):
+        made = regression.finish_for(context, coupling, hand)
     # B742: the steps after the coupling once more for every variant -
-    # the coupling (and Whisper) once, the variants cost seconds
+    # the coupling (and Whisper) once; v1.0.75 only the few that still
+    # tell something, unless all are asked for (1.5.26)
     from . import model_register
 
     variants = {}
-    for name, changes in dict(MEASURED_VARIANTS,
-                              all_models=_rounds_before(),
-                              **leave_one_out()).items():
-        try:
-            with model_register.switched(changes):
-                variants[name] = regression.finish_for(context, coupling,
-                                                       hand)[0]
-        except Exception:  # noqa: BLE001 - a variant, not the round
-            logger.exception(t("log_variant_failed"), name)
+    with clock("variants"):
+        for name, changes in variant_changes(full).items():
+            try:
+                with model_register.switched(changes):
+                    variants[name] = regression.finish_for(
+                        context, coupling, hand)[0]
+            except Exception:  # noqa: BLE001 - a variant, not the round
+                logger.exception(t("log_variant_failed"), name)
     # v1.0.55 (B764): a variant that could not run here for want of room
     # is no measure of it (it would count as "no change")
     from . import mms_align
@@ -314,8 +370,9 @@ def _after_transcription(context, hand, extras, cancelled):
     # v1.0.59 (B779): the words laid anew inside the hand's lines
     if extras is not None:
         try:
-            extras["hand_line_words"] = hand_line_words(context, made[0],
-                                                        hand)
+            with clock("hand_words"):
+                extras["hand_line_words"] = hand_line_words(
+                    context, made[0], hand)
         except Exception:  # noqa: BLE001 - a measure, not the round
             logger.exception(t("log_hand_line_words_failed"))
     return made[0], hand, variants, coupling, selfs
@@ -547,10 +604,15 @@ def run_round(job: dict, queue, stop) -> dict:
         try:
             fresh, hand, variants, coupling, selfs = make_song(
                 folder, payload.get("language", ""), Path(work), stop,
-                extras=extras)
+                extras=extras, full=bool(payload.get("all_variants")))
         except whisper.CancelledError:
             return {"cancelled": True}
         heard = heard_words(Path(work))
+        try:
+            original_hand = json.loads((Path(folder) / ORIGINAL_HAND)
+                                       .read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            original_hand = None
     if not fresh:
         return {"failed": t("front_to_back_no_timing")}
     pairs = _regression_module().paired_lines(
@@ -580,7 +642,47 @@ def run_round(job: dict, queue, stop) -> dict:
     # v1.0.59 (B779): the words laid anew inside the hand's lines
     if extras.get("hand_line_words"):
         out["hand_line_words"] = extras["hand_line_words"]
+    # v1.0.75: seconds per step, and per line the error of its start, of
+    # its first word and of its second
+    out["steps"] = dict(extras.get("steps") or {})
+    out["first_words"] = first_words(hand, fresh, pairs)
+    # v1.0.91: against the owner's word timing of the original too
+    if original_hand:
+        twin = _regression_module().paired_lines(
+            [str(line.get("text", "")) for line in original_hand],
+            [line.text for line in fresh])
+        if twin:
+            out["original"] = {
+                "starts": [round(float(fresh[j].start), 3) for _i, j in twin],
+                "hand": [round(_start(original_hand[i]), 3)
+                         for i, _j in twin],
+                "lines": len(original_hand),
+                "words": word_hits(original_hand, fresh, twin)}
     return out
+
+
+def first_words(hand: list[dict], lines: list, pairs) -> list[list]:
+    """``[[line error, first word error, second word error or None],
+    ...]`` per paired line (made minus hand, seconds). Tells whether a
+    line that starts early has its first word early only, or all."""
+    out = []
+    for i, j in pairs:
+        made = _word_starts(lines[j])
+        pieces = as_words([hand[i]])[0].get("syllables") or ()
+        if not made or not pieces:
+            continue
+        first = round(made[0] - float(pieces[0]["start"]), 3)
+        second = round(made[1] - float(pieces[1]["start"]), 3) \
+            if len(made) > 1 and len(pieces) > 1 else None
+        out.append([round(float(lines[j].start) - _start_of(hand[i]), 3),
+                    first, second])
+    return out
+
+
+def _start_of(line: dict) -> float:
+    from .front_to_back import _start
+
+    return float(_start(line))
 
 
 def word_hits(hand: list[dict], lines: list, pairs) -> list[int]:
@@ -701,7 +803,69 @@ def report_text(results: dict, songs: list[dict], version: str) -> str:
     lines += drift_text(results, songs, version)
     lines += self_text(results, songs, version)
     lines += causes_text(results, songs, version)
+    lines += first_words_text(results, songs, version)
+    lines += steps_text(results, songs, version)
     return "\n".join(lines)
+
+
+def first_words_text(results: dict, songs: list[dict], version: str
+                     ) -> list[str]:
+    """v1.0.75: of the lines that start 0.3 to 1 s early or late, how
+    many have their first word off while the second is on time - the
+    first word stretched over a breath or the end of the line before."""
+    rows = [results.get(f"{song['name']}|baseline|{version}") or {}
+            for song in songs]
+    found = [item for row in rows for item in row.get("first_words") or []]
+    if not found:
+        return []
+    out = ["", "### " + t("first_words_title"), "", t("first_words_cols"),
+           "| --- | ---: | ---: | ---: |"]
+    for label, test in ((t("first_words_early"),
+                         lambda e: -1.0 <= e < -0.3),
+                        (t("first_words_late"), lambda e: 0.3 < e <= 1.0)):
+        lines = [item for item in found if test(item[0])]
+        alone = sum(1 for item in lines if item[2] is not None
+                    and abs(item[2]) <= 0.3)
+        both = sum(1 for item in lines if item[2] is not None
+                   and abs(item[2]) > 0.3)
+        out.append(f"| {label} | {len(lines)} | {alone} | {both} |")
+    out += ["", t("first_words_legend")]
+    return out
+
+
+#: v1.0.75: the steps of a round in the order they come.
+STEP_ORDER = ("separate", "whisper", "coupling", "timing", "variants",
+              "hand_words")
+
+
+def steps_text(results: dict, songs: list[dict], version: str
+               ) -> list[str]:
+    """v1.0.75: minutes per step of a round, per computer - where the
+    time of the test goes."""
+    rows = [results.get(f"{song['name']}|baseline|{version}") or {}
+            for song in songs]
+    rows = [row for row in rows if row.get("steps")]
+    if not rows:
+        return []
+    by_worker: dict[str, list] = {}
+    for row in rows:
+        by_worker.setdefault(row.get("worker") or "?", []).append(row)
+    out = ["", "### " + t("steps_title"), "",
+           "| " + t("steps_worker") + " | " + t("steps_rounds") + " | "
+           + " | ".join(t(f"steps_{name}") for name in STEP_ORDER)
+           + " | " + t("steps_total") + " |",
+           "| --- | ---: |" + " ---: |" * (len(STEP_ORDER) + 1)]
+    for worker, group in sorted(by_worker.items(), key=lambda item: -len(
+            item[1])):
+        cells = []
+        for name in STEP_ORDER:
+            values = [row["steps"].get(name, 0.0) for row in group]
+            cells.append(f"{sum(values) / len(values) / 60:.1f}")
+        total = sum(row.get("seconds", 0.0) for row in group) / len(group)
+        out.append(f"| {worker} | {len(group)} | " + " | ".join(cells)
+                   + f" | {total / 60:.1f} |")
+    out += ["", t("steps_legend")]
+    return out
 
 
 def _within(starts, hand) -> float | None:
@@ -1100,14 +1264,82 @@ def causes_text(results: dict, songs: list[dict], version: str) -> list[str]:
     return out
 
 
-def run(context, report, cancelled) -> str:
-    """1.5.16 itself, through the work queue."""
+QUICK_CODE = "1.5.25"
+FULL_CODE = "1.5.26"
+
+
+def quick_set(queue, songs: list[dict], results: dict) -> list[dict]:
+    """v1.0.75: the quick set - :data:`QUICK_PER_LANGUAGE` songs per
+    language, chosen once and kept (``quick_set.json``) so every run
+    measures the same: from the newest results, the two worst, the best
+    and two in the middle; without results the first by name."""
+    path = data_dir(queue) / QUICK_FILE
+    try:
+        names = set(json.loads(path.read_text(encoding="utf-8")))
+        chosen = [song for song in songs if song["name"] in names]
+        if chosen:
+            return chosen
+    except (OSError, ValueError):
+        pass
+    newest = {}
+    for key, row in results.items():
+        name, _variant, version = (key.split("|") + ["", ""])[:3]
+        if "failed" in row or not row.get("starts"):
+            continue
+        if name not in newest or _version_key(version) > \
+                _version_key(newest[name][0]):
+            newest[name] = (version, _within(row["starts"], row["hand"]))
+    chosen = []
+    by_language: dict[str, list] = {}
+    for song in songs:
+        by_language.setdefault(song.get("language") or "?", []).append(song)
+    for language, group in sorted(by_language.items()):
+        scored = sorted(group, key=lambda song: (
+            (newest.get(song["name"]) or (None, None))[1] is None,
+            (newest.get(song["name"]) or (None, 0.0))[1] or 0.0,
+            song["name"]))
+        if all(newest.get(song["name"]) is None for song in group):
+            picked = sorted(group, key=lambda song: song["name"])[
+                :QUICK_PER_LANGUAGE]
+        else:
+            middle = len(scored) // 2
+            order = [0, 1, len(scored) - 1, middle, middle + 1]
+            picked = []
+            for number in order:
+                if 0 <= number < len(scored) and \
+                        scored[number] not in picked:
+                    picked.append(scored[number])
+            picked = picked[:QUICK_PER_LANGUAGE]
+        chosen += picked
+    try:
+        path.write_text(json.dumps(sorted(song["name"] for song in chosen)),
+                        encoding="utf-8")
+    except OSError:
+        pass
+    return chosen
+
+
+def run_quick(context, report, cancelled) -> str:
+    """1.5.25 (v1.0.75): 1.5.16 on the quick set."""
+    return run(context, report, cancelled, quick=True)
+
+
+def run_full(context, report, cancelled) -> str:
+    """1.5.26 (v1.0.75): 1.5.16 with every variant measured."""
+    return run(context, report, cancelled, full=True)
+
+
+def run(context, report, cancelled, quick: bool = False,
+        full: bool = False) -> str:
+    """1.5.16 itself, through the work queue. v1.0.75: on the quick set
+    (``quick``, 1.5.25) or with every variant (``full``, 1.5.26)."""
     from . import __version__, test_panel, work_queue
     from .separation_trial import local_capabilities
 
+    code = QUICK_CODE if quick else FULL_CODE if full else "1.5.16"
     queue = work_queue.queue_for(context).ensure()
     version = work_queue.run_version(
-        queue, "1.5.16", __version__, test_panel.REMEASURE)
+        queue, code, __version__, test_panel.REMEASURE)
     try:
         songs = prepare(queue, report)
     except Exception as exc:  # noqa: BLE001 - no data, no test
@@ -1118,6 +1350,8 @@ def run(context, report, cancelled) -> str:
         results = json.loads(store_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         results = {}
+    if quick:
+        songs = quick_set(queue, songs, results)
     if test_panel.REMEASURE:
         results = {key: value for key, value in results.items()
                    if not key.endswith("|" + version)}
@@ -1125,7 +1359,9 @@ def run(context, report, cancelled) -> str:
     for variant in VARIANTS:
         for song in songs:
             key = f"{song['name']}|{variant}|{version}"
-            if key in results and "failed" not in results[key]:
+            if key in results and "failed" not in results[key] and \
+                    (not full or len(results[key].get("variants") or {})
+                     >= len(variant_changes(True))):
                 continue
             folder = data_dir(queue) / song["folder"]
             jobs.append({"id": work_queue.job_id("jam|" + key),
@@ -1136,10 +1372,11 @@ def run(context, report, cancelled) -> str:
                                    queue.ram_need(f"jam:{variant}")],
                          "label": f"{song['name']} ({song['language']})",
                          "payload": {"key": key, "language": song["language"],
+                                     "all_variants": full,
                                      "folder": Path("..").joinpath(
                                          folder.relative_to(
                                              queue.root.parent)).as_posix()}})
-    steps = test_panel.Steps(report, "1.5.16", len(jobs),
+    steps = test_panel.Steps(report, code, len(jobs),
                              plan=[job["class"] for job in jobs],
                              forecast=work_queue.forecaster(queue,
                                                             version))
@@ -1168,7 +1405,7 @@ def run(context, report, cancelled) -> str:
                         local_accept=work_queue.accept_for(
                             local_capabilities(), handlers),
                         can=sorted(local_capabilities()),
-                        test="1.5.16", useful=lambda answer: bool(
+                        test=code, useful=lambda answer: bool(
                             (answer.get("result") or {}).get("starts")))
     return report_text(results, songs, version)
 
@@ -1236,7 +1473,43 @@ def own_folder(context, queue, song: str) -> Path | None:
         shutil.copy2(karaoke, folder / OWN_KARAOKE_TEXT)
     (folder / "hand.json").write_text(json.dumps(hand, ensure_ascii=False),
                                       encoding="utf-8")
+    # v1.0.91: the owner's word timing of the original lyrics, when he
+    # made one, as a second truth
+    original_hand = original_hand_lines(pipeline.original_word_timing(project))
+    target = folder / ORIGINAL_HAND
+    if original_hand:
+        target.write_text(json.dumps(original_hand, ensure_ascii=False),
+                          encoding="utf-8")
+    else:
+        target.unlink(missing_ok=True)
     return folder
+
+
+#: v1.0.91: the round's copy of the original's own word timing.
+ORIGINAL_HAND = "hand_original.json"
+
+
+def original_hand_lines(kept: list[dict]) -> list[dict]:
+    """The kept word timing of the original lyrics
+    (``timing_original.json``) as hand lines: per line its words, on the
+    original recording's clock (``o_start``/``o_end``) where it has it -
+    the clock the program's karaoke of the original is made on."""
+    out = []
+    for line in kept or ():
+        words = []
+        for word in line.get("words") or ():
+            start = word.get("o_start", word.get("start"))
+            end = word.get("o_end", word.get("end", start))
+            if not isinstance(start, (int, float)):
+                words = []
+                break
+            words.append({"text": str(word.get("text", "")),
+                          "start": float(start),
+                          "end": float(end if isinstance(end, (int, float))
+                                       else start)})
+        if words:
+            out.append(_line(len(out), words))
+    return out
 
 
 def run_own(context, report, cancelled) -> str:
@@ -1265,6 +1538,10 @@ def run_own(context, report, cancelled) -> str:
         project = pipeline.context_for_project(pipeline.read_only(context),
                                                song)
         language = str(project.store.get_meta("language_choice") or "")
+        if not language:
+            # v1.0.96: no language chosen - the one of the lyrics, for the
+            # report and for Whisper (every own song stood as "?")
+            language = lyrics_language(project)
         listed.append({"name": song, "language": language or "?",
                        "key": key})
         if key in results and "failed" not in results[key]:
@@ -1315,6 +1592,45 @@ def run_own(context, report, cancelled) -> str:
     return own_report(results, listed, word_timed(queue))
 
 
+def original_text(results: dict, listed: list[dict]) -> str:
+    """v1.0.91: the songs with the owner's word timing of the original,
+    held against it: lines and words within 0.3 s."""
+    rows = []
+    for song in listed:
+        found = (results.get(song["key"]) or {}).get("original")
+        if not found:
+            continue
+        compared, within = (found.get("words") or [0, 0])[:2]
+        line_share = _within(found.get("starts"), found.get("hand"))
+        rows.append(f"| {song['name'][:50]} "
+                    f"| {line_share:.0f}% ({len(found.get('hand') or [])}) "
+                    if line_share is not None else
+                    f"| {song['name'][:50]} | - ")
+        rows[-1] += (f"| {100.0 * within / compared:.0f}% ({compared}) |"
+                     if compared else "| - |")
+    if not rows:
+        return ""
+    return "\n\n" + "\n".join(["### " + t("own_original_title"), "",
+                                t("own_original_cols"),
+                                "| --- | ---: | ---: |"] + rows
+                               + ["", t("own_original_legend")])
+
+
+def lyrics_language(project) -> str:
+    """v1.0.96: the language of a project's lyrics, when it is clear."""
+    from . import pipeline
+
+    try:
+        candidates = pipeline.language_candidates(project,
+                                                  pipeline.TRACK_ORIGINAL)
+    except Exception:  # noqa: BLE001 - no language then
+        return ""
+    if candidates and not pipeline.language_ambiguous(candidates) and \
+            candidates[0][1] >= pipeline.LANGUAGE_MIN_PROB:
+        return str(candidates[0][0])
+    return ""
+
+
 def own_report(results: dict, listed: list[dict],
                timed_words: set | frozenset = frozenset()) -> str:
     """The table of 1.5.16 and its causes, for the own songs. v1.0.55:
@@ -1334,7 +1650,7 @@ def own_report(results: dict, listed: list[dict],
                                               words_within=0)
             by_key[f"{song['name']}|baseline|own"] = found
     songs = [{"name": s["name"], "language": s["language"]} for s in listed]
-    text = report_text(by_key, songs, "own")
+    text = report_text(by_key, songs, "own") + original_text(results, listed)
     return text.replace("## " + t("jamendo_trial_title"),
                         "## " + t("own_trial_title"), 1).replace(
         t("jamendo_trial_intro").format(count=len(songs)),

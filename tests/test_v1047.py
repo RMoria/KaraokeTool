@@ -7,7 +7,6 @@ import json
 import numpy as np
 
 from modules import lyrics_fetch as lf
-from modules import song_catalog as sc
 from modules import synced_lyrics as sl
 from modules import video_learning as vlearn
 
@@ -125,9 +124,3 @@ def test_lrclib_hits_with_times_come_first() -> None:
     page = lf.lrclib_page("Band One", "Long Track",
                           lambda url: json.dumps(hits))
     assert page.endswith("/2")
-
-
-def test_the_list_finds_names_without_apostrophes() -> None:
-    catalog = sc.Catalog("x", [("Some Singer", "Et si tu n'existais pas")])
-    hit = catalog.lookup("Et si tu nexistais pas Some Singer")
-    assert hit is not None and hit[1] == "Et si tu n'existais pas"

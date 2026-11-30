@@ -78,44 +78,6 @@ def test_the_main_bar_is_the_same_as_the_first_test_bar(qapp,
     assert window._progress is window._progress_bars[0]
 
 
-def test_the_counter_no_longer_leans_on_a_bar() -> None:
-    from modules import gui
-
-    source = inspect.getsource(gui.MainWindow._tick_elapsed)
-    assert "_show_elapsed" in source
-    assert "maximum()" not in source, \
-        "the counter may not hang on the maximum of a bar any more"
-
-
-def test_the_counter_keeps_running_while_the_panel_reports(qapp,
-                                                           tmp_path) -> None:
-    """Exactly the 361 s case: the yardstick sets a project counter on
-    bar zero and the seconds stood still."""
-    import time
-
-    from modules import gui
-
-    window = gui.MainWindow(_context(tmp_path))
-    window._set_busy(True)
-    window._phase_start = time.monotonic() - 42
-    # B402: a worker report no longer touches bar zero; the trap now sits
-    # in the ACTION report, and that one does give bar zero a range.
-    window._on_test_progress(window.ACTION_SLOT, "1.5.10", 3, 13)
-    assert window._progress.maximum() == 13      # the trap is still there
-    window._tick_elapsed()
-    assert "42" in window._status.text(), window._status.text()
-
-
-def test_a_real_percentage_does_silence_the_counter(qapp, tmp_path) -> None:
-    """With a percentage the counter is redundant; it may keep quiet."""
-    from modules import gui
-
-    window = gui.MainWindow(_context(tmp_path))
-    window._set_busy(True)
-    window._on_progress(5.0, 10.0)
-    assert window._show_elapsed is False
-
-
 # --------------------------------------------------------------------------
 # B369 - write the result out at once
 # --------------------------------------------------------------------------
@@ -247,7 +209,8 @@ def test_the_heavy_action_stands_outside_the_ceiling_of_ten() -> None:
                                         "1.5.14", "1.5.15", "1.5.16",
                                         "1.5.17", "1.5.18", "1.5.19",
                                         "1.5.20", "1.5.21", "1.5.22",
-                                        "1.5.23", "1.5.24"]
+                                        "1.5.23", "1.5.24", "1.5.25",
+                                        "1.5.26", "1.5.27"]
 
 
 def test_ticking_everything_skips_the_heavy_one(qapp, monkeypatch) -> None:

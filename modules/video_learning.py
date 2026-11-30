@@ -107,6 +107,59 @@ def tracks_file(queue, name: str) -> Path:
     return base(queue) / "tracks" / (_safe(name) + ".npz")
 
 
+def content_of(video: Path) -> str:
+    """v1.0.107: what a video is, whatever it is called (size and time of
+    the file): a video that was moved or renamed is the same video."""
+    info = Path(video).stat()
+    return f"{info.st_size}-{int(info.st_mtime)}"
+
+
+def _content_file(queue, content: str) -> Path:
+    return base(queue) / "tracks_by_content" / (_safe(content) + ".txt")
+
+
+def adopt_tracks(queue, name: str, content: str) -> bool:
+    """v1.0.107 (the owner: a video read once is not read again, by any
+    test): when this name has nothing measured but the same video was
+    measured under another name, its measuring is taken over. True when
+    there is something measured now."""
+    import shutil
+
+    target = tracks_file(queue, name)
+    if target.exists():
+        return True
+    if not content:
+        return False
+    try:
+        other = _content_file(queue, content).read_text(
+            encoding="utf-8").strip()
+    except OSError:
+        return False
+    source = tracks_file(queue, other)
+    if not other or not source.exists():
+        return False
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        spare = target.with_name(target.name + ".tmp")
+        shutil.copyfile(source, spare)
+        spare.replace(target)
+    except OSError:
+        return False
+    return True
+
+
+def remember_content(queue, name: str, content: str) -> None:
+    """The name under which this video's measuring is kept."""
+    if not content or not tracks_file(queue, name).exists():
+        return
+    path = _content_file(queue, content)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name, encoding="utf-8")
+    except OSError:
+        pass
+
+
 def truth_file(queue, name: str) -> Path:
     return base(queue) / "truth" / (_safe(name) + ".json")
 
@@ -130,13 +183,11 @@ def load_state(queue) -> dict:
             data.setdefault("global", {})
             data.setdefault("styles", {})
             data.setdefault("ignore", [])
-            data.setdefault("corrections", [])
             data.setdefault("history", [])
             return data
     except (OSError, ValueError):
         pass
-    return {"global": {}, "styles": {}, "ignore": [], "corrections": [],
-            "history": []}
+    return {"global": {}, "styles": {}, "ignore": [], "history": []}
 
 
 def save_state(queue, state: dict) -> None:
@@ -160,7 +211,6 @@ def settings_from(state: dict, style: str | None = None):
     if style and style in (state.get("styles") or {}):
         numbers.update(state["styles"][style])
     numbers["ignore"] = list(state.get("ignore") or [])
-    numbers["corrections"] = list(state.get("corrections") or [])
     return ReaderSettings.from_dict(numbers)
 
 
@@ -463,8 +513,7 @@ def run_round(job: dict, queue, stop) -> dict:
 
     payload = job["payload"]
     began = time.monotonic()
-    learned = {"ignore": payload.get("ignore") or [],
-               "corrections": payload.get("corrections") or []}
+    learned = {"ignore": payload.get("ignore") or []}
     scores: dict = {}
     truths = {}
     for name in payload["videos"]:
@@ -956,7 +1005,6 @@ def learn_words(evaluations: list[dict], state: dict) -> dict:
     knows."""
     from .video_lyrics import _letters_only
 
-    pairs: dict[tuple[str, str], set] = {}
     noise: dict[str, set] = {}
     real_words: set[str] = set()
     # v1.0.39: counted per song, not per video - two videos of one song
@@ -969,8 +1017,6 @@ def learn_words(evaluations: list[dict], state: dict) -> dict:
         text_only = found.get("kind") == "text"
         if text_only and not _same_song(found):
             continue
-        for wrong, right in found.get("pairs", ()):
-            pairs.setdefault((wrong, right), set()).add(song)
         for text in found.get("noise", ()):
             letters = _letters_only(text)
             if len(letters) < 4:
@@ -980,18 +1026,16 @@ def learn_words(evaluations: list[dict], state: dict) -> dict:
                 # the song, an 'ooh yeah') - not counted as no lyrics
                 continue
             noise.setdefault(letters, set()).add(song)
-    corrections = {tuple(pair) for pair in state.get("corrections") or []}
-    for (wrong, right), seen in pairs.items():
-        if len(seen) >= 2 and wrong not in real_words and wrong != right:
-            corrections.add((wrong, right))
+    # v1.0.130: no corrections of words any more (learned in one language
+    # they spoiled another: "the" -> "che"); the lyrics put a word right
+    # per song
+    state.pop("corrections", None)
     ignore = set(state.get("ignore") or [])
     for letters, seen in noise.items():
         if len(seen) >= 2:
             ignore.add(letters)
-    state["corrections"] = sorted([list(p) for p in corrections])[:2000]
     state["ignore"] = sorted(ignore)[:1000]
-    return {"corrections": len(state["corrections"]),
-            "ignore": len(state["ignore"])}
+    return {"ignore": len(state["ignore"])}
 
 
 def _same_song(found: dict) -> bool:
@@ -1050,12 +1094,8 @@ def gather(context, queue, report) -> dict[str, dict]:
 
         known = video_trial.projects(Path(context.paths.input_root))
         own = video_trial.list_videos(folder)
-        from . import song_catalog
-
         for match in video_trial.match_videos(own, known,
                                               video_trial.load_overrides(
-                                                  folder),
-                                              song_catalog.for_folder(
                                                   folder)):
             name = video_trial.video_key(folder, match.video)
             hand = None
@@ -1252,8 +1292,7 @@ def run(context, report, cancelled) -> str:
                 "label": t("video_learning_trying").format(
                     round=number + 1, part=first // PER_JOB + 1),
                 "payload": {"candidates": part, "videos": timed,
-                            "ignore": state.get("ignore") or [],
-                            "corrections": state.get("corrections") or []}})
+                            "ignore": state.get("ignore") or []}})
         scores: dict = {}
 
         def on_answer(answer: dict) -> None:

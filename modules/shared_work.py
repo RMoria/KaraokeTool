@@ -227,7 +227,10 @@ def _note_own(queue, cls: str, seconds: float) -> None:
     if queue is None:
         return
     try:
-        queue.note_speed(work_queue.own_worker(), cls, seconds)
+        from . import __version__
+
+        queue.note_speed(work_queue.own_worker(), cls, seconds,
+                         version=__version__)
     except OSError:
         pass
 

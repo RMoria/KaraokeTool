@@ -46,11 +46,14 @@ MAX_LINES = 3000
 
 
 def icon() -> QIcon:
-    for name in ("karaoketool.ico", "karaoketool.png"):
+    # v1.0.67: every picture there is (see ``gui._app_icon``)
+    found = QIcon()
+    for name in ("karaoketool.ico", "karaoketool_256.png",
+                 "karaoketool.png"):
         candidate = _ROOT / "assets" / "icons" / name
         if candidate.exists():
-            return QIcon(str(candidate))
-    return QIcon()
+            found.addFile(str(candidate))
+    return found
 
 
 def _own_taskbar_icon() -> None:
@@ -77,6 +80,83 @@ def _left(seconds) -> str:
         if hours else t("duration_minutes").format(minutes=minutes)
 
 
+CHIP_BUSY = ("background:#f2c200; border:1px solid #c9a400;"
+             " border-radius:8px; padding:1px 6px;")
+CHIP_IDLE = ("background:#d9d9d9; border:1px solid #b5b5b5;"
+             " border-radius:8px; padding:1px 6px; color:#333;")
+
+
+def lane_label(lane: str) -> str:
+    """The name of a lane in the window (v1.0.114: the extra lanes too)."""
+    from . import extra_lanes
+
+    if extra_lanes.is_extra(lane):
+        return t("helper_lane_extra").format(
+            number=lane[len(extra_lanes.PREFIX):])
+    return t(f"helper_lane_{lane}")
+
+
+def lane_block(lane: str, status: dict, now: float | None = None
+               ) -> tuple[str, bool]:
+    """v1.0.114 (the owner, 4 November): ``(text, busy)`` of a lane's
+    block - every lane that works, with how far its round is; a main lane
+    that does not work shows what it does; an extra lane that does not
+    work shows nothing (its block goes)."""
+    from . import extra_lanes
+
+    progress = lane_chip_text(lane, status, now)
+    if str(status.get("state") or "") == "working":
+        return f"{lane_label(lane)}  {progress}".rstrip(), True
+    if extra_lanes.is_extra(lane):
+        return "", False
+    state = str(status.get("state") or "")
+    return (f"{lane_label(lane)}  " + (t(f"helper_state_{state}")
+                                        if state else "-"), False)
+
+
+def lane_chip_text(lane: str, status: dict, now: float | None = None) -> str:
+    """v1.0.105 (the owner: the progress of the running round, not the
+    processor's): "45% · 3 min left" while the lane works on a round; past
+    its estimate "99% · running over (+12 min)"; without an estimate how
+    long it has been busy. The lane's name is the chip's tooltip."""
+    import time as _time
+
+    if str(status.get("state") or "") != "working":
+        return ""
+    now = _time.time() if now is None else now
+    since = status.get("since")
+    left = status.get("left_s")
+    spent = max(0.0, now - float(since)) \
+        if isinstance(since, (int, float)) else None
+    if isinstance(left, (int, float)) and float(left) > 0 and \
+            spent is not None:
+        percent = min(99, int(100 * spent / (spent + float(left))))
+        return t("helper_chip_progress").format(
+            percent=percent, left=t("helper_left").format(
+                left=_left(left)))
+    if isinstance(left, (int, float)):
+        # at or past the estimate: how far past, when it is known
+        until = status.get("until")
+        over = now - float(until) if isinstance(until, (int, float)) \
+            else None
+        if over is not None and over > 0:
+            return t("helper_chip_overrun").format(over=_left(over))
+        return t("helper_chip_progress").format(
+            percent=99, left=t("helper_left").format(
+                left=t("duration_under_minute")))
+    if spent is not None:
+        return t("helper_chip_spent").format(spent=_left(spent))
+    return ""
+
+
+#: v1.0.104: written by the button "try again now"; the helper's waits
+#: (:func:`tools.helper._wait`) end when it exists.
+RETRY_FLAG = "retry_now.flag"
+#: v1.0.114: written by the helper while it waits to try again
+#: (:data:`tools.helper.WAITING_FLAG`).
+WAITING_FLAG = "waiting_retry.flag"
+
+
 class HelperWindow(QWidget):
     """What the helper does, and the two ways to stop it."""
 
@@ -86,7 +166,8 @@ class HelperWindow(QWidget):
                  finished: Callable[[], bool],
                  remove: Callable[[], None] | None = None,
                  ended: Callable[[], bool] | None = None,
-                 options=None, stop_before=None) -> None:
+                 options=None, stop_before=None,
+                 settings_home: Path | None = None) -> None:
         super().__init__()
         # v1.0.31: the parts the owner can switch off on this computer
         # (:mod:`modules.helper_options`): ``options`` has ``keys``,
@@ -108,6 +189,15 @@ class HelperWindow(QWidget):
         self._ended_said = False
         self._finishing = False
         self._stopping = False
+        # v1.0.154 (the owner: the window keeps its place, minimized too,
+        # over an update): where it stood, kept beside the helper
+        self._place_file = Path(settings_home) / PLACE_FILE \
+            if settings_home is not None else None
+        self._placing = False
+        self._place_timer = QTimer(self)
+        self._place_timer.setSingleShot(True)
+        self._place_timer.setInterval(500)
+        self._place_timer.timeout.connect(self._keep_place)
         outer = QVBoxLayout(self)
         self._table = QTableWidget(0, 3)
         self._table.setHorizontalHeaderLabels(
@@ -132,9 +222,48 @@ class HelperWindow(QWidget):
                     lambda on, key=key: self._option_changed(key, on))
                 parts.addWidget(box)
                 self._boxes[key] = box
-            parts.addStretch(1)
-            outer.addLayout(parts)
+        else:
+            parts = QHBoxLayout()
+        if settings_home is not None:
+            # v1.0.114 (the owner, his KeepAwake.ps1): no sleep while the
+            # helper runs
+            from . import keep_awake
+
+            self._awake_home = Path(settings_home)
+            awake = QCheckBox(t("helper_keep_awake"))
+            awake.setToolTip(t("helper_keep_awake_hint"))
+            awake.setChecked(keep_awake.wanted(self._awake_home))
+            keep_awake.apply(awake.isChecked())
+            awake.toggled.connect(self._awake_changed)
+            parts.addWidget(awake)
+        # v1.0.102 (the owner): per lane a block with how far its round is
+        # and the time left, behind the ticks
+        # v1.0.114 (the owner): a block per lane - the extra lanes too,
+        # only while they work - in a row that stays in the window
+        from .chip_row import make_row
+
+        self._chip_row, self._lane_chips = make_row()
+        self._chip_labels: dict = {}
+        parts.addWidget(self._chip_row, 1)
+        outer.addLayout(parts)
         row = QHBoxLayout()
+        # v1.0.84: the small settings button (the main program's address,
+        # the web site) - :mod:`modules.helper_settings`
+        if settings_home is not None:
+            from . import helper_settings
+
+            row.addWidget(helper_settings.button(self, settings_home))
+            # v1.0.104 (the owner): "try again now" - the wait before the
+            # next try at the web site (or the share) is cut short
+            self._retry_button = QPushButton(t("helper_retry_now"))
+            self._retry_button.setToolTip(t("helper_retry_now_tip"))
+            self._retry_button.clicked.connect(
+                lambda: self._ask_retry(settings_home))
+            row.addWidget(self._retry_button)
+            # v1.0.114 (the owner: unclear what it does): only there while
+            # the helper waits to connect again
+            self._retry_home = Path(settings_home)
+            self._retry_button.setVisible(False)
         self._note = QLabel("")
         row.addWidget(self._note, stretch=1)
         self._finish_button = QPushButton(t("helper_finish"))
@@ -150,8 +279,15 @@ class HelperWindow(QWidget):
         self._before_button.clicked.connect(self._ask_stop_before)
         self._before_button.setVisible(stop_before is not None)
         row.addWidget(self._before_button)
-        self._remove_button = QPushButton(t("helper_remove"))
-        self._remove_button.clicked.connect(self._ask_remove)
+        self._shown_before = None
+        # v1.0.95 (the owner): removing is a tick that goes with "stop
+        # now", "stop after this round" and "stop before" - the helper
+        # takes itself off this computer once it stopped neatly
+        self._remove_button = QCheckBox(t("helper_remove_after"))
+        self._remove_button.setToolTip(t("helper_remove_after_tip"))
+        is_on = getattr(remove, "is_on", None)
+        self._remove_button.setChecked(bool(is_on and is_on()))
+        self._remove_button.toggled.connect(self._remove_toggled)
         self._remove_button.setVisible(remove is not None)
         row.addWidget(self._remove_button)
         outer.addLayout(row)
@@ -162,6 +298,12 @@ class HelperWindow(QWidget):
         self._status_every = 0
 
     # -- what happens --------------------------------------------------------
+
+    def _awake_changed(self, on: bool) -> None:
+        from . import keep_awake
+
+        keep_awake.remember(self._awake_home, on)
+        keep_awake.apply(on)
 
     def _option_changed(self, key: str, on: bool) -> None:
         """A switch clicked: done on a thread of its own (taking an
@@ -191,8 +333,7 @@ class HelperWindow(QWidget):
         self._lanes = lanes
         self._table.setRowCount(len(lanes))
         for row, lane in enumerate(lanes):
-            self._table.setItem(row, 0, QTableWidgetItem(
-                t(f"helper_lane_{lane}")))
+            self._table.setItem(row, 0, QTableWidgetItem(lane_label(lane)))
         self._table.setMaximumHeight(40 + 30 * max(1, len(lanes)))
 
     def _tick(self) -> None:
@@ -210,6 +351,12 @@ class HelperWindow(QWidget):
             self._status_every = 4            # every two seconds
             self._lanes_changed()
             self.show_status()
+            self._show_retry()
+            # v1.0.90: a moment kept from before the start, or set by
+            # the program's "everyone" button, shows on the button too
+            if self._stop_before is not None and \
+                    self._stop_before.get() != self._shown_before:
+                self._show_stop_before()
         if self._ended() and not self._ended_said:
             # The helper stopped by itself: the window stays, to be read,
             # and closes without a question.
@@ -237,6 +384,28 @@ class HelperWindow(QWidget):
             if left:
                 label += f"  ({t('helper_left').format(left=left)})"
             self._table.setItem(row, 2, QTableWidgetItem(label))
+            self._show_chip(lane, status)
+        self._hide_gone_chips()
+
+    def _show_chip(self, lane: str, status: dict) -> None:
+        from .chip_row import add_chip
+
+        chip = self._chip_labels.get(lane)
+        if chip is None:
+            chip = add_chip(self._lane_chips)
+            self._chip_labels[lane] = chip
+        text, busy = lane_block(lane, status)
+        chip.setVisible(bool(text))
+        if text:
+            chip.set_chip(text, lane)
+            style = CHIP_BUSY if busy else CHIP_IDLE
+            if chip.styleSheet() != style:
+                chip.setStyleSheet(style)
+
+    def _hide_gone_chips(self) -> None:
+        for lane, chip in self._chip_labels.items():
+            if lane not in self._lanes and not chip.isHidden():
+                chip.hide()
 
     # -- stopping ------------------------------------------------------------
 
@@ -266,6 +435,7 @@ class HelperWindow(QWidget):
         from . import stop_before
 
         moment = self._stop_before.get() if self._stop_before else None
+        self._shown_before = moment
         if moment is None:
             self._before_button.setText(t("stop_before_button"))
             if not self._finishing:
@@ -276,23 +446,41 @@ class HelperWindow(QWidget):
         self._note.setText(t("stop_before_note").format(
             at=stop_before.label(moment)))
 
+    def _show_retry(self) -> None:
+        home = getattr(self, "_retry_home", None)
+        if home is None:
+            return
+        waiting = (home / WAITING_FLAG).exists()
+        if self._retry_button.isHidden() == waiting:
+            self._retry_button.setVisible(waiting)
+
+    def _ask_retry(self, home: Path) -> None:
+        try:
+            (Path(home) / RETRY_FLAG).write_text("1", encoding="utf-8")
+            self._note.setText(t("helper_retry_now_note"))
+        except OSError:
+            pass
+
     def _ask_stop_now(self) -> None:
         answer = QMessageBox.question(self, t("helper_stop_now"),
                                       t("helper_stop_now_ask"))
         if answer == QMessageBox.StandardButton.Yes:
             self._now()
 
-    def _ask_remove(self) -> None:
-        answer = QMessageBox.question(self, t("helper_remove"),
-                                      t("helper_remove_ask"))
-        if answer != QMessageBox.StandardButton.Yes or self._remove is None:
+    def _remove_toggled(self, on: bool) -> None:
+        """v1.0.95: the tick "remove after stopping"."""
+        if self._remove is None:
             return
-        self._remove()
-        self._stopping = True
-        self._note.setText(t("helper_removing_note"))
-        for button in (self._finish_button, self._stop_button,
-                       self._remove_button):
-            button.setEnabled(False)
+        if on:
+            answer = QMessageBox.question(self, t("helper_remove"),
+                                          t("helper_remove_after_ask"))
+            if answer != QMessageBox.StandardButton.Yes:
+                self._remove_button.blockSignals(True)
+                self._remove_button.setChecked(False)
+                self._remove_button.blockSignals(False)
+                return
+        self._remove(on)
+        self._note.setText(t("helper_remove_after_note") if on else "")
 
     def _now(self) -> None:
         self._stopping = True
@@ -300,6 +488,60 @@ class HelperWindow(QWidget):
         self._note.setText(t("helper_stopping_note"))
         self._finish_button.setEnabled(False)
         self._stop_button.setEnabled(False)
+
+    # -- v1.0.154: the place of the window ----------------------------------
+
+    def _keep_place(self) -> None:
+        if self._place_file is None or self._placing:
+            return
+        place = load_place(self._place_file)
+        if not self.isMinimized():
+            rect = self.normalGeometry() if self.isMaximized() \
+                else self.geometry()
+            place.update(x=rect.x(), y=rect.y(), w=rect.width(),
+                         h=rect.height())
+        place["minimized"] = self.isMinimized()
+        save_place(self._place_file, place)
+
+    def _placed(self) -> None:
+        self._place_timer.start()
+
+    def moveEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().moveEvent(event)
+        self._placed()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        self._placed()
+
+    def changeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().changeEvent(event)
+        from PySide6.QtCore import QEvent
+
+        if event.type() == QEvent.Type.WindowStateChange:
+            self._placed()
+
+    def show_in_place(self) -> None:
+        """Where it stood last (when that is still on a screen), minimized
+        when it was; else as before."""
+        place = load_place(self._place_file) \
+            if self._place_file is not None else {}
+        self._placing = True
+        try:
+            if on_a_screen(place):
+                self.setGeometry(int(place["x"]), int(place["y"]),
+                                 int(place["w"]), int(place["h"]))
+            if place.get("minimized"):
+                self.showMinimized()
+                return
+            self.show()
+            # The start file runs minimized, and Windows gives its way of
+            # showing to the first window it opens; the second time counts.
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
+        finally:
+            self._placing = False
 
     def close_quietly(self) -> None:
         self._stopping = True
@@ -336,17 +578,53 @@ class HelperWindow(QWidget):
 
 def run(title: str, lanes, status_of, lines, finish, stop_now,
         finished, remove=None, ended=None, options=None,
-        stop_before=None) -> None:
+        stop_before=None, settings_home=None) -> None:
     """Show the window until the lanes are done."""
     _own_taskbar_icon()
     app = QApplication.instance() or QApplication([])
     app.setWindowIcon(icon())
     window = HelperWindow(title, lanes, status_of, lines, finish, stop_now,
-                          finished, remove, ended, options, stop_before)
-    window.show()
-    # The start file runs minimized, and Windows gives its way of showing
-    # to the first window it opens; the second time counts.
-    window.showNormal()
-    window.raise_()
-    window.activateWindow()
+                          finished, remove, ended, options, stop_before,
+                          settings_home)
+    window.show_in_place()
     app.exec()
+
+
+#: v1.0.154: where the window stood, beside the helper.
+PLACE_FILE = "window.json"
+
+
+def load_place(path: Path) -> dict:
+    import json
+
+    try:
+        found = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def save_place(path: Path, place: dict) -> None:
+    import json
+
+    try:
+        Path(path).write_text(json.dumps(place), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def on_a_screen(place: dict) -> bool:
+    """Is the kept place still on one of the screens (a screen may be
+    gone)? At least a corner of 100 by 50 pixels must show."""
+    try:
+        x, y, w, h = (int(place[key]) for key in ("x", "y", "w", "h"))
+    except (KeyError, TypeError, ValueError):
+        return False
+    from PySide6.QtCore import QRect
+
+    app = QApplication.instance()
+    screens = app.screens() if app is not None else []
+    wanted = QRect(x, y, max(1, w), max(1, h))
+    return any(screen.availableGeometry().intersected(wanted).width() >= 100
+               and screen.availableGeometry().intersected(wanted).height()
+               >= 50 for screen in screens)

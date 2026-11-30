@@ -296,3 +296,24 @@ def _private_files_stay_out(tmp_path_factory, monkeypatch):
     folder = tmp_path_factory.mktemp("youtube")
     monkeypatch.setattr(module, "CONFIG_FILE", folder / "youtube.json")
     monkeypatch.setattr(module, "CACHE_FILE", folder / "links.json")
+
+
+@pytest.fixture(autouse=True)
+def _no_stop_all_left():
+    """v1.0.113: a test that asks every test to stop does not leave that
+    asked for the next one."""
+    yield
+    from modules import work_queue
+
+    work_queue.clear_stop_all()
+
+
+@pytest.fixture(autouse=True)
+def _no_runs_left():
+    """v1.0.120: the runs one test began and ended are not known as ended
+    in the next (they share run names such as "r1")."""
+    yield
+    from modules import work_queue
+
+    work_queue.ENDED_RUNS.clear()
+    work_queue.ACTIVE_RUNS.clear()

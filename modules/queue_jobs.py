@@ -17,7 +17,10 @@ def handlers() -> dict[str, Callable]:
     from . import block_trial, jamendo_trial, musdb_trial, separation_trial
     from . import diagnose, shared_work, stem_trial, video_trial
     from . import ocr_experiment, video_experiment, video_learning
-    from . import pc_compare, video_on_original
+    from . import cdg_survey, cdg_videos, pc_compare, video_on_original
+    from . import aligners, difference, karafun_check, murmel_trial
+    from . import cdg_parseq_check, ocr_together, video_parseq_check
+    from . import karafun_colour_check, storage_host
 
     from . import plugins
 
@@ -39,7 +42,33 @@ def handlers() -> dict[str, Callable]:
             # v1.0.55: 1.5.23, the computers compared
             pc_compare.JOB_KIND: pc_compare.run_round,
             # v1.0.59: experiment E.7, an original alone
-            video_on_original.JOB_KIND: video_on_original.run_round}
+            video_on_original.JOB_KIND: video_on_original.run_round,
+            # v1.0.66: C.2/C.3, the karaoke CDs read
+            cdg_survey.JOB_KIND: cdg_survey.run_round,
+            # v1.0.83: the final pass of the karaoke CDs on the helpers
+            cdg_survey.FINISH_KIND: cdg_survey.run_finish_round,
+            # v1.0.185: the lyrics fetched by the helpers
+            cdg_survey.LYRICS_KIND: cdg_survey.run_lyrics_round,
+            # v1.0.68: C.4, karaoke CDs to videos
+            cdg_videos.JOB_KIND: cdg_videos.run_round,
+            # v1.0.92: experiment E.8, the voice as original minus karaoke
+            difference.JOB_KIND: difference.run_round,
+            # v1.0.96: experiment E.9, other singing aligners
+            aligners.JOB_KIND: aligners.run_round,
+            # v1.0.99: experiment E.10, murmel-flash against Whisper
+            murmel_trial.JOB_KIND: murmel_trial.run_round,
+            # v1.0.99: K.1's finishing on the helpers
+            karafun_check.FINISH_KIND: karafun_check.run_finish_round,
+            # v1.0.148: experiment E.13, the text readers together
+            ocr_together.JOB_KIND: ocr_together.run_round,
+            # v1.0.152: C.10, the discs at 100 % read with PARSeq
+            cdg_parseq_check.JOB_KIND: cdg_parseq_check.run_round,
+            # v1.0.153: K.6, the videos at 100 % read with PARSeq
+            video_parseq_check.JOB_KIND: video_parseq_check.run_round,
+            # v1.0.168: K.10, the KaraFun lines by their colours
+            karafun_colour_check.JOB_KIND: karafun_colour_check.run_round,
+            # v1.0.185: work done by the computer of the storage
+            storage_host.JOB_KIND: storage_host.run_round}
     # v1.0.64: the rounds of private parts
     found.update(plugins.registry().kinds)
     return found

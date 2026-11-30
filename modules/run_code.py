@@ -53,6 +53,9 @@ STALE_RUN_S = 14 * 86400.0
 #: How long a round gets to stop politely after a stop before its
 #: process is ended.
 STOP_GRACE_S = 90.0
+#: v1.0.106: a working folder of a round (or a copy being made) older
+#: than this is a leftover: no round runs that long.
+ROUND_LEFTOVER_S = 2 * 86400.0
 #: What a copy leaves out of the program's folders: the code only.
 _SKIP = ("__pycache__",)
 
@@ -264,6 +267,21 @@ def tidy_local(queue_root: Path, local_root: Path,
     for folder in sorted(local_root.iterdir()):
         if not folder.is_dir():
             continue
+        if folder.name.startswith("."):
+            # v1.0.106 (3 November: on BarWin10 31 rounds fell over at the
+            # end since 1 November - every start of its extra lane took the
+            # working folder of the round its cpu lane was doing for a copy
+            # the queue no longer had): the working folder of a round
+            # (``.round_<pid>_<ns>``) or a copy being made (``.<name>.tmp``)
+            # is no copy; only one left long ago goes
+            try:
+                left = now - folder.stat().st_mtime > ROUND_LEFTOVER_S
+            except OSError:
+                continue
+            if left:
+                _remove(folder)
+                gone.append(folder.name)
+            continue
         try:
             used = (folder / ".ready").stat().st_mtime \
                 if (folder / ".ready").exists() else folder.stat().st_mtime
@@ -301,15 +319,25 @@ def _run_files(queue_root: Path) -> list[Path]:
     return sorted((Path(queue_root) / RUNS_DIR).glob("run_*.json"))
 
 
+def _of_kinds(record: dict, kinds) -> bool:
+    """v1.0.115: a test with two parts (C.3 and K.1: reading, then the
+    last pass) has a run per part - the part is known by its kinds."""
+    if not kinds:
+        return True
+    return bool(set(record.get("kinds") or ()) & set(kinds))
+
+
 def open_run(queue_root: Path, test: str,
-             now: float | None = None) -> dict | None:
-    """The run of ``test`` that is not finished (and not abandoned)."""
+             now: float | None = None, kinds=None) -> dict | None:
+    """The run of ``test`` that is not finished (and not abandoned);
+    ``kinds``: of that part of the test only."""
     now = time.time() if now is None else now
     best = None
     for path in _run_files(queue_root):
         record = _read_json(path)
         if not isinstance(record, dict) or record.get("test") != test \
-                or record.get("state") != "open":
+                or record.get("state") != "open" or \
+                not _of_kinds(record, kinds):
             continue
         if now - float(record.get("touched", 0)) > STALE_RUN_S:
             continue
@@ -371,27 +399,39 @@ def finish_run(queue_root: Path, record: dict, state: str = "done") -> None:
         pass
 
 
-def close_runs(queue_root: Path, test: str) -> int:
-    """Give up the open run of a test (the owner wants it measured anew)."""
-    count = 0
+def close_runs(queue_root: Path, test: str, kinds=None) -> list[dict]:
+    """Give up the open runs of a test (the owner wants it measured
+    anew); the records given up."""
+    closed = []
     for path in _run_files(queue_root):
         record = _read_json(path)
         if isinstance(record, dict) and record.get("test") == test \
-                and record.get("state") == "open":
+                and record.get("state") == "open" and \
+                _of_kinds(record, kinds):
             finish_run(queue_root, record, "closed")
-            count += 1
-    return count
+            closed.append(record)
+    return closed
+
+
+def run_state(queue_root: Path, run: str) -> str:
+    """The state of the run with this id (``open``, ``done``,
+    ``closed``), or "" when unknown."""
+    for path in _run_files(queue_root):
+        record = _read_json(path)
+        if isinstance(record, dict) and str(record.get("run")) == str(run):
+            return str(record.get("state") or "")
+    return ""
 
 
 def run_version(queue_root: Path, test: str, current: str,
-                fresh: bool = False) -> str:
+                fresh: bool = False, kinds=None) -> str:
     """The version label a test works with: that of its open run - it
     carries on with the code it began with - else the current one.
     ``fresh`` (measure again) gives the open run up first."""
     if fresh:
-        close_runs(queue_root, test)
+        close_runs(queue_root, test, kinds)
         return current
-    record = open_run(queue_root, test)
+    record = open_run(queue_root, test, kinds=kinds)
     return str(record["version"]) if record else current
 
 

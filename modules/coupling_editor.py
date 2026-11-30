@@ -267,7 +267,11 @@ class CouplingCanvas(QWidget):
                     self._top_col[i] = col
                     col += 1
                 i += 1
-            for tj in target_list:                       # coupled tops (group)
+            # coupled tops (group), in their own order - v1.0.92: a found
+            # word inside a group that is not part of it (a hand link to
+            # found words 1, 2 and 4) gets its column in between, not far
+            # to the right in the safety net
+            for tj in range(first, target_list[-1] + 1):
                 if self._top_col[tj] == -1:
                     self._top_col[tj] = col
                     col += 1

@@ -196,12 +196,17 @@ def _inputs_of(context, song: str) -> str:
     other = pipeline.context_for_project(pipeline.read_only(context), song)
     digest = hashlib.sha1()
     for path in (other.paths.output_dir / "settings" / "timing.json",
+                 # v1.0.91: the original's own word timing counts too
+                 pipeline.original_timing_path(other),
                  other.paths.input_dir / song_text.LYRICS_FILENAME,
                  other.paths.input_dir / karaoke_text.FILENAME):
         try:
             digest.update(path.read_bytes())
         except OSError:
-            digest.update(b"-")
+            # v1.0.91: a song without the original's word timing keeps
+            # the key it had (no new measurement for nothing)
+            if path.name != pipeline.ORIGINAL_TIMING:
+                digest.update(b"-")
     return digest.hexdigest()[:12]
 
 

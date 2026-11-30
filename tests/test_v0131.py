@@ -33,7 +33,10 @@ def _sources() -> str:
         for p in list((ROOT / "modules").glob("*.py"))
         + list((ROOT / "tools").glob("*.py"))
         # v1.0.46 (B735): the private parts, when they are there
-        + list((ROOT / "private").glob("*.py"))
+        # v1.0.84: each in a folder of its own, the server script's
+        # template too (its texts stand as @key@)
+        + list((ROOT / "private").rglob("*.py"))
+        + list((ROOT / "private").rglob("*.sh.in"))
         + [ROOT / "KaraokeTool.py"]
         if p.name != "translations.py")
 
@@ -69,6 +72,7 @@ def test_no_translation_key_is_unused() -> None:
     prefixes = _composed_prefixes(text)
     dead = [key for key in TRANSLATIONS["nl"]
             if f'"{key}"' not in text and f"'{key}'" not in text
+            and f"@{key}@" not in text
             and not any(key.startswith(p) for p in prefixes)]
     assert not dead, \
         "unused translation keys: " + ", ".join(sorted(dead))

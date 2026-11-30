@@ -32,7 +32,7 @@ def test_one_song_twice_is_not_enough_to_learn() -> None:
         {"song": "x", "pairs": [("0ne", "one")], "noise": ["www.example.com"]},
         {"song": "x", "pairs": [("0ne", "one")],
          "noise": ["www.example.com"]}], state)
-    assert state == {"corrections": [], "ignore": []}
+    assert state == {"ignore": []}
 
 
 def _text_found(song, noise, read=3, matched=2):
@@ -48,13 +48,12 @@ def test_the_text_of_the_sites_is_used_with_care() -> None:
         _text_found("b", ["www.example.com", "oh baby baby"])], state)
     # a line of lyrics the sites lack is no noise; the credits are
     assert state["ignore"] == ["wwwexamplecom"]
-    assert state["corrections"] == [["0ne", "one"]]
     # a text that hardly fits the video (another song) teaches nothing
     state = {"corrections": [], "ignore": []}
     vlearn.learn_words([
         _text_found("a", ["www.example.com"], read=5, matched=1),
         _text_found("b", ["www.example.com"])], state)
-    assert state == {"corrections": [], "ignore": []}
+    assert state == {"ignore": []}
 
 
 def test_the_truth_of_a_video_from_the_sites() -> None:
@@ -120,7 +119,6 @@ def test_the_experiment_learns_words_from_videos_without_timing(
     # the settings are judged on the videos with times only
     assert tried_on and not any(n.startswith("load2/") for n in tried_on)
     state = vlearn.load_state(queue)
-    assert ["0ne", "one"] in state["corrections"]
     assert "wwwexamplecom" in state["ignore"]
     assert "2" in text
     # the text is fetched once

@@ -103,6 +103,9 @@ class TestAction:
     #: v1.0.22 (B630): does it take the test set when that is chosen? A
     #: job - the cache, the videos - is for every project.
     on_the_set: bool = True
+    #: v1.0.172: a test only the new code next to the program has
+    #: (:mod:`modules.hot_code`).
+    hot: bool = False
 
 # -- the individual actions ----------------------------------------------
 
@@ -1334,12 +1337,14 @@ class Steps:
         self._forecast = forecast
         self._report = report
         self._label = label
+        #: v1.0.98: the block of the test on the board of the window
+        self._code = str(label)
         self._total = max(1, int(total))
         self._done = 0
         self._plan = list(plan) if plan else None
         self._prior = {str(k): float(v) for k, v in (prior or {}).items()
                        if v and float(v) > 0}
-        self._seen: dict[str, list[float]] = {}
+        self._seen: dict[str, list] = {}       # kind -> [sum, count]
         self._kind: str | None = None
         self._last = time.monotonic()
         self._rough = False
@@ -1352,8 +1357,15 @@ class Steps:
             work_queue.watch(self.refresh)
         left = self.remaining_s()
         if left is not None:
-            logger.info(t("log_steps_estimate"), label, duration_text(left),
-                        finish_text(left))
+            from . import test_board
+
+            # v1.0.98: the clock time only when this is all that runs
+            if test_board.running_count() <= 1:
+                logger.info(t("log_steps_estimate"), label,
+                            duration_text(left), finish_text(left))
+            else:
+                logger.info(t("log_steps_estimate_many"), label,
+                            duration_text(left))
         self.tick(0)
 
     def more(self, count: int) -> None:
@@ -1370,13 +1382,20 @@ class Steps:
             self._kind = kind
         self._send()
 
+    def grow(self, more: int) -> None:
+        """v1.0.182: more rounds came (the next portion of a test that
+        goes on without stopping)."""
+        self._total += max(0, int(more))
+
     def tick(self, step: int = 1, kind: str | None = None) -> None:
         now = time.monotonic()
         if step > 0:
             spent = (now - self._last) / step
             if spent >= self.QUICK_S:
-                self._seen.setdefault(str(kind or self._kind or ""),
-                                      []).append(spent)
+                seen = self._seen.setdefault(str(kind or self._kind or ""),
+                                             [0.0, 0])
+                seen[0] += spent
+                seen[1] += 1
         self._last = now
         self._done = min(self._total, self._done + step)
         self._send()
@@ -1393,15 +1412,18 @@ class Steps:
         self._send()
 
     def _guess(self, kind: str) -> float | None:
+        # v1.0.130 (10 November: 38 of the 54 times the window stood
+        # still, ``statistics.mean`` over thousands of rounds was at
+        # work): the sums are kept, not the rounds
         seen = self._seen.get(kind)
-        if seen:
-            return statistics.mean(seen)
+        if seen and seen[1]:
+            return seen[0] / seen[1]
         if kind in self._prior:
             return self._prior[kind]
-        everything = [value for values in self._seen.values()
-                      for value in values]
-        if everything:
-            return statistics.mean(everything)
+        total = sum(values[0] for values in self._seen.values())
+        count = sum(values[1] for values in self._seen.values())
+        if count:
+            return total / count
         if self._prior:
             return statistics.mean(self._prior.values())
         return None
@@ -1419,7 +1441,14 @@ class Steps:
                 found = None
             if found and found.get("seconds") is not None:
                 self._rough = bool(found.get("rough"))
-                return float(found["seconds"])
+                seconds = float(found["seconds"])
+                # v1.0.73: a test that feeds its rounds in portions (C.3)
+                # has far more to come than the queue holds - the rest at
+                # the same pace
+                rounds = int(found.get("rounds") or 0)
+                if 0 < rounds < left:
+                    seconds *= left / rounds
+                return seconds
         kinds = (self._plan[self._done:self._total] if self._plan
                  else [str(self._kind or "")] * left)
         total = 0.0
@@ -1434,14 +1463,18 @@ class Steps:
         return total / max(1, lanes)
 
     def _send(self) -> None:
+        from . import test_board
+
         label = self._label
         self._rough = False
         left = self.remaining_s()
         self._sent = time.monotonic()
+        # v1.0.98: the block of this test on the board
+        test_board.running(self._code, self._done, self._total,
+                           None if self._done >= self._total else left,
+                           self._rough)
         if left is not None and self._done < self._total:
-            label += "  " + t("steps_eta_rough" if self._rough
-                              else "steps_eta").format(
-                left=duration_text(left), at=finish_text(left))
+            label += "  " + test_board.eta_text(left, self._rough)
         self._report(ACTION_SLOT, label, self._done, self._total)
 
 
@@ -3263,6 +3296,27 @@ def jamendo_trial(context, report: Reporter, cancelled) -> str:
     return trial.run(context, report, cancelled)
 
 
+def jamendo_quick_trial(context, report: Reporter, cancelled) -> str:
+    """1.5.25 - 1.5.16 on the quick set (v1.0.75)."""
+    from . import jamendo_trial as trial
+
+    return trial.run_quick(context, report, cancelled)
+
+
+def counterparts_trial(context, report: Reporter, cancelled) -> str:
+    """1.5.27 - the owner's songs against their counterparts (v1.0.93)."""
+    from . import counterparts
+
+    return counterparts.run(context, report, cancelled)
+
+
+def jamendo_full_trial(context, report: Reporter, cancelled) -> str:
+    """1.5.26 - 1.5.16 with every variant (v1.0.75)."""
+    from . import jamendo_trial as trial
+
+    return trial.run_full(context, report, cancelled)
+
+
 def own_songs_trial(context, report: Reporter, cancelled) -> str:
     """1.5.22 - the own songs front to back, through the helpers."""
     from . import jamendo_trial as trial
@@ -3604,6 +3658,17 @@ def heavy_trial(context, report: Reporter, cancelled) -> str:
 #:
 #: B365: the maximum is TEN. That forces merging instead of endless
 def check_all_projects(context, report: Reporter, cancelled) -> str:
+    """1.5.2 - one look at all the projects (v1.0.104: in a process of its
+    own in the program, so the window keeps its turn; the work is
+    :func:`_check_all_projects_here`)."""
+    from . import apart
+
+    return str(apart.run_function(
+        "modules.test_panel:_check_all_projects_here", context, report,
+        cancelled) or "")
+
+
+def _check_all_projects_here(context, report: Reporter, cancelled) -> str:
     """1.5.2 - one look at all the projects, in five parts (B563).
 
     The panel had ten numbered actions. Nine of them were experiments
@@ -3785,6 +3850,15 @@ ACTIONS: tuple[TestAction, ...] = (
     # owner's lines, a new video beside the old ones
     TestAction("1.5.24", "test_word_retime", "test_word_retime_hint",
               True, word_retime_action, on_request=True),
+    # v1.0.75 (the owner: results sooner): 1.5.16 on a quick set, and
+    # with every variant on request
+    TestAction("1.5.25", "test_jamendo_quick", "test_jamendo_quick_hint",
+              True, jamendo_quick_trial, on_request=True),
+    TestAction("1.5.26", "test_jamendo_full", "test_jamendo_full_hint",
+              True, jamendo_full_trial, on_request=True),
+    # v1.0.93: the owner's songs against their counterparts (CD, KaraFun)
+    TestAction("1.5.27", "test_counterparts", "test_counterparts_hint",
+              True, counterparts_trial, on_request=True),
 )
 
 
@@ -3977,7 +4051,8 @@ RUNNING_FILE = "tests_running.json"
 
 def remember_running(logs_dir: Path, codes: Sequence[str], scope: str,
                      remeasure: bool = False, heavy: Sequence[str] = (),
-                     stop_helpers: bool = False) -> None:
+                     stop_helpers: bool = False,
+                     again: Sequence[str] = ()) -> None:
     import json
 
     try:
@@ -3986,9 +4061,101 @@ def remember_running(logs_dir: Path, codes: Sequence[str], scope: str,
             {"codes": list(codes), "scope": scope,
              "remeasure": bool(remeasure), "heavy": list(heavy),
              "stop_helpers": bool(stop_helpers),
+             # v1.0.97: asked again while they ran
+             "again": [c for c in again if c in codes],
              "at": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
     except OSError:
         pass
+
+
+def _change_running(logs_dir: Path, change, again=None) -> None:
+    import json
+
+    path = Path(logs_dir) / RUNNING_FILE
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(found, dict):
+        return
+    codes = change(list(found.get("codes") or ()))
+    found["codes"] = codes
+    if again is not None:
+        found["again"] = again(list(found.get("again") or ()))
+    try:
+        spare = path.with_name(path.name + ".tmp")
+        spare.write_text(json.dumps(found), encoding="utf-8")
+        spare.replace(path)
+    except OSError:
+        pass
+
+
+def done_running(logs_dir: Path, code: str) -> bool:
+    """v1.0.86: ``code`` is done - a next start does not begin it again.
+    v1.0.97: unless it was asked again while it ran (:func:`ask_again`):
+    then it goes to the end of the line and True is returned."""
+    wanted = code in running_again(logs_dir)
+    if wanted:
+        _change_running(logs_dir, lambda codes: [c for c in codes
+                                                 if c != code] + [code],
+                        again=lambda codes: [c for c in codes if c != code])
+    else:
+        _change_running(logs_dir,
+                        lambda codes: [c for c in codes if c != code])
+    return wanted
+
+
+def ask_again(logs_dir: Path, code: str) -> None:
+    """v1.0.97 (the owner: K.1 asked again while it ran, for the 612 new
+    KaraFun videos, was thrown away): ``code`` begins once more after
+    the run of it that goes on - also after a restart."""
+    _change_running(logs_dir, lambda codes: codes if code in codes
+                    else codes + [code],
+                    again=lambda codes: codes if code in codes
+                    else codes + [code])
+
+
+def running_codes(logs_dir: Path) -> list[str]:
+    """v1.0.105: the tests that run or wait in the run on record."""
+    import json
+
+    try:
+        found = json.loads((Path(logs_dir) / RUNNING_FILE).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(c) for c in (found.get("codes") or ())] \
+        if isinstance(found, dict) else []
+
+
+def running_again(logs_dir: Path) -> list[str]:
+    import json
+
+    try:
+        found = json.loads((Path(logs_dir) / RUNNING_FILE).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(c) for c in (found.get("again") or ())] \
+        if isinstance(found, dict) else []
+
+
+def add_running(logs_dir: Path, code: str) -> None:
+    """v1.0.86: ``code`` was put in line of the run that goes on."""
+    _change_running(logs_dir, lambda codes: codes if code in codes
+                    else codes + [code])
+
+
+def paused_actions(logs_dir: Path, starting: Sequence[str]
+                   ) -> list[TestAction]:
+    """v1.0.122: the tests a pause left on record (and not among
+    ``starting``), to go on after them."""
+    found = interrupted(logs_dir)
+    if not found:
+        return []
+    known = {action.code: action for action in runnable_actions()}
+    return [known[code] for code in found["codes"]
+            if code in known and code not in starting]
 
 
 def forget_running(logs_dir: Path) -> None:
@@ -4024,7 +4191,33 @@ def runnable_actions() -> tuple[TestAction, ...]:
     that was cut off can go on with."""
     from . import experiments
 
-    return visible_actions() + tuple(experiments.actions())
+    # v1.0.83: and what the window starts from a button of its own
+    found = visible_actions() + tuple(experiments.actions()) + \
+        tuple(experiments.background_actions())
+    return found + hot_actions({action.code for action in found})
+
+
+def _only_in_a_child(*_args, **_kwargs) -> str:
+    raise RuntimeError(t("hot_only_child"))
+
+
+def hot_actions(known: set[str]) -> tuple:
+    """v1.0.172: the tests only the new code next to the program has
+    (:mod:`modules.hot_code`) - run in a child, on that code."""
+    from . import hot_code
+
+    try:
+        extra = hot_code.extra_actions(known)
+    except Exception:  # noqa: BLE001 - no new code, no extra tests
+        return ()
+    out = []
+    for item in extra:
+        action = TestAction(str(item["code"]), str(item.get("name") or
+                                                   item["code"]),
+                            str(item.get("hint") or ""), True,
+                            _only_in_a_child, on_request=True, hot=True)
+        out.append(action)
+    return tuple(out)
 
 
 def visible_actions() -> tuple[TestAction, ...]:

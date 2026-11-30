@@ -1,0 +1,293 @@
+"""New karaoke CDs (v1.0.79: and KaraFun videos) read by themselves
+(v1.0.78).
+
+v1.0.105 (the owner: new files only come when Claude has taken them out of
+``new``): no hourly look any more, no setting. The program looks once two
+minutes after it starts, and when ``new_files.flag`` appears in its config
+folder (written after new discs or videos were put in place; the program
+removes it and looks once). A look reads the folders in a thread of its own
+(the storage can be slow). When ``karaokecd`` or the KaraFun videos hold
+something never read, C.3 (K.1) is put first in line: at once when nothing
+runs, else ahead of the tests that still wait (:func:`ask`, taken by the
+panel's run). C.3 reads only those discs; what it reads completely goes to
+``karaokecd_read`` (:mod:`modules.cdg_done`).
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from pathlib import Path
+
+from .translations import t
+
+logger = logging.getLogger(__name__)
+
+FLAG = "new_files.flag"
+CODE = "C.3"
+#: The tests that go first when something new came (v1.0.79: K.1 too).
+FIRST_CODES = ("C.3", "K.1")
+FIRST_MS = 120_000
+FLAG_LOOK_MS = 300_000       # is the flag there? (a local file)
+#: v1.0.149: asked tests left over while nothing runs - looked at this often
+LEFTOVER_LOOK_MS = 60_000
+#: v1.0.149: the reviewers' answers taken this often (first after the
+#: start), never beside the passes that write the same readings
+SETTLE_LOOK_MS = 30 * 60_000
+SETTLE_FIRST_MS = 180_000
+SETTLE_NOT_BESIDE = ("C.3", "C.9")
+
+_ASKED: list[str] = []
+_FIRST: set[str] = set()
+_TRIED: set[str] = set()
+_LOCK = threading.Lock()
+
+
+def new_discs(discs_folder: Path) -> list[Path]:
+    """The discs of the folder that were never read."""
+    from . import cdg_text, cdg_truth
+
+    discs = list(cdg_truth.cd_files(Path(discs_folder).parent))
+    # v1.0.100: a renamed disc keeps its reading
+    try:
+        moved = cdg_text.adopt_renamed(discs_folder, discs)
+        if moved:
+            logger.info(t("log_cdg_renamed_kept"), moved)
+    except OSError:
+        pass
+    out = []
+    for disc in discs:
+        target, _text = cdg_text.paths(discs_folder, disc)
+        if not target.exists():
+            out.append(disc)
+    return out
+
+
+def ask(code: str = CODE, first: bool = True) -> None:
+    """Put a test in line of the run that goes on: first (it begins
+    beside what runs), or (v1.0.82) after the tests that wait."""
+    with _LOCK:
+        if code not in _ASKED:
+            _ASKED.append(code)
+        if first:
+            _FIRST.add(code)
+        else:
+            _FIRST.discard(code)
+
+
+def take_asked() -> list[str]:
+    with _LOCK:
+        out = list(_ASKED)
+        _ASKED.clear()
+    return out
+
+
+def is_first(code: str) -> bool:
+    """v1.0.82: was this test asked to go first (C.3 for new discs, or
+    a start file that says ``"first": true``)?"""
+    with _LOCK:
+        return code in _FIRST or code in FIRST_CODES
+
+
+def done_first(code: str) -> None:
+    with _LOCK:
+        _FIRST.discard(code)
+
+
+def scan(context) -> dict:
+    """The folder work of a look, with no window and no state: the names of
+    the discs never read and of the new KaraFun videos. It may be slow
+    (the folders lie on the storage); v1.0.105: never on the window's
+    thread - on 2 November the window stood still for twenty minutes in
+    ``rglob`` of an unreachable storage."""
+    from . import cdg_truth, karafun_check, video_makers, video_trial
+    from . import work_queue
+
+    folder = video_trial.videos_folder(context)
+    discs = new_discs(Path(folder) / cdg_truth.CD_FOLDER)
+    try:
+        makers = video_makers.load(work_queue.queue_for(context))
+    except Exception:  # noqa: BLE001 - the makers are a help
+        makers = {}
+    videos = karafun_check.new_videos(folder, makers)
+    return {"discs": [disc.name for disc in discs],
+            "videos": [str(video) for video in videos],
+            # v1.0.183: when the newest came, to see whether a run that
+            # goes on took it already
+            "newest": {CODE: _newest(discs),
+                       karafun_check.CODE: _newest(videos)}}
+
+
+def _newest(paths) -> float:
+    found = 0.0
+    for path in paths:
+        try:
+            info = Path(path).stat()
+        except OSError:
+            continue
+        found = max(found, info.st_mtime, info.st_ctime)
+    return found
+
+
+#: v1.0.183: per test, when the newest file it was asked for came.
+_NEWEST: dict[str, float] = {}
+
+
+def newest(code: str) -> float:
+    with _LOCK:
+        return _NEWEST.get(code, 0.0)
+
+
+def decide(found: dict) -> tuple[list[str], int]:
+    """From a :func:`scan`: the tests to ask for and how many new things
+    there are. What cannot be read stays new, but is not asked again and
+    again."""
+    from . import karafun_check
+
+    wanted, count = [], 0
+    with _LOCK:
+        for code, moment in (found.get("newest") or {}).items():
+            if moment:
+                _NEWEST[code] = max(_NEWEST.get(code, 0.0), float(moment))
+    names = set(found.get("discs") or ())
+    if names and not names <= _TRIED:
+        _TRIED.update(names)
+        wanted.append(CODE)
+        count += len(names)
+    names = set(found.get("videos") or ())
+    if names and not names <= _TRIED:
+        _TRIED.update(names)
+        wanted.append(karafun_check.CODE)
+        count += len(names)
+    return wanted, count
+
+
+def act(window, wanted: list[str], count: int) -> int:
+    """The tests asked for, or started when nothing runs (the window's
+    thread)."""
+    if not wanted:
+        return 0
+    if window.tests_busy():
+        for code in wanted:
+            ask(code)
+        # v1.0.127: the tests asked (10 November: the KaraFun download's
+        # K.3 was logged as "new karaoke CDs ... C.3")
+        logger.info(t("log_cdg_watch_asked"), count, ", ".join(wanted))
+    else:
+        window.start_tests_by_code(wanted)
+        logger.info(t("log_cdg_watch_started"), count, ", ".join(wanted))
+    return count
+
+
+def start(window) -> None:
+    from PySide6.QtCore import QTimer
+
+    box: dict = {"thread": None, "found": None}
+
+    def work() -> None:
+        # v1.0.105: the folders are read beside the window
+        try:
+            box["found"] = scan(window._context)
+        except Exception:  # noqa: BLE001 - a look, never the window
+            logger.exception(t("log_cdg_watch_failed"))
+            box["found"] = {}
+
+    def collect() -> None:
+        """The window's thread, every few seconds: take what the scan
+        found."""
+        thread = box["thread"]
+        if thread is None or thread.is_alive():
+            return
+        box["thread"] = None
+        found, box["found"] = box["found"], None
+        if found:
+            try:
+                wanted, count = decide(found)
+                act(window, wanted, count)
+            except Exception:  # noqa: BLE001 - a look, never the window
+                logger.exception(t("log_cdg_watch_failed"))
+        poller.stop()
+
+    def tick() -> None:
+        if box["thread"] is not None:           # still looking: not twice
+            return
+        box["thread"] = threading.Thread(target=work, daemon=True,
+                                         name="cdg_watch_scan")
+        box["thread"].start()
+        poller.start()
+
+    def flag_look() -> None:
+        """A flag in the config folder asks for one look (a local file)."""
+        flag = Path(window._context.paths.config_dir) / FLAG
+        if not flag.exists():
+            return
+        try:
+            flag.unlink()
+        except OSError:
+            return
+        tick()
+
+    def leftover() -> None:
+        """v1.0.149 (16 November: K.3 for 14 new videos was asked while
+        E.2 hung, and never began): what was asked while a run ended, and
+        nothing runs now - it begins."""
+        if window.tests_busy():
+            return
+        asked = take_asked()
+        if asked:
+            started = window.start_tests_by_code(asked)
+            logger.info(t("log_cdg_watch_leftover"),
+                        ", ".join(started) or "-")
+
+    settling: dict = {"thread": None}
+
+    def settle_work() -> None:
+        from . import cdg_survey, cdg_truth, test_board, video_trial
+
+        try:
+            folder = video_trial.videos_folder(window._context)
+            found = cdg_survey.settle_answers(
+                Path(folder) / cdg_truth.CD_FOLDER,
+                lambda: any(test_board.is_running(code)
+                            for code in SETTLE_NOT_BESIDE))
+        except Exception:  # noqa: BLE001 - a help, never the window
+            logger.exception(t("log_settle_failed"))
+            return
+        if found.get("discs"):
+            logger.info(t("log_settle_done"), found["discs"],
+                        found["words"], found["complete"], found["moved"])
+
+    def settle() -> None:
+        """v1.0.149: the answers of the reviewers taken now and then, not
+        only by the next pass of C.3."""
+        from . import test_board
+
+        thread = settling["thread"]
+        if thread is not None and thread.is_alive():
+            return
+        if any(test_board.is_running(code) for code in SETTLE_NOT_BESIDE):
+            return
+        settling["thread"] = threading.Thread(target=settle_work,
+                                              daemon=True,
+                                              name="answers_settle")
+        settling["thread"].start()
+
+    poller = QTimer(window)
+    poller.setInterval(3000)
+    poller.timeout.connect(collect)
+    timer = QTimer(window)
+    timer.setInterval(FLAG_LOOK_MS)
+    timer.timeout.connect(flag_look)
+    timer.start()
+    QTimer.singleShot(FIRST_MS, tick)
+    window._cdg_watch_timer = timer             # kept with the window
+    asked = QTimer(window)
+    asked.setInterval(LEFTOVER_LOOK_MS)
+    asked.timeout.connect(leftover)
+    asked.start()
+    window._cdg_watch_asked = asked
+    settler = QTimer(window)
+    settler.setInterval(SETTLE_LOOK_MS)
+    settler.timeout.connect(settle)
+    settler.start()
+    QTimer.singleShot(SETTLE_FIRST_MS, settle)
+    window._cdg_watch_settle = settler

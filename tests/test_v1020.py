@@ -30,7 +30,7 @@ from pathlib import Path
 
 import pytest
 
-from modules import __version__
+from modules import HELPER_VERSION, __version__
 from modules import work_queue as wq
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,7 +129,7 @@ def test_the_helper_files_carry_the_programs_version() -> None:
     helper = _helper()
     for name in ("install_helper.bat", "helper_start.bat"):
         assert helper.installer_version(ROOT / "helper" / name) == \
-            __version__, name
+            HELPER_VERSION, name
 
 
 def test_a_worker_stops_for_a_newer_helper_after_its_job(tmp_path) -> None:
@@ -318,7 +318,8 @@ def test_the_forecast_shares_the_rounds_over_the_workers(tmp_path) -> None:
     queue.status("b", "working", "cpu", _job("x"), left_s=50.0)
     found = wq.forecast(queue, "1.0")
     # a: 3 rounds = 300; b: 50 + 3 x 100 = 350 -> greedy: a 300, b 350
-    assert found == {"seconds": 350.0, "lanes": 2, "rough": False}
+    assert found == {"seconds": 350.0, "lanes": 2, "rough": False,
+                     "rounds": 6}
 
 
 def test_mutation_adding_up_the_rounds_would_be_twice_too_long(
@@ -396,23 +397,6 @@ def test_the_trials_forecast_through_the_queue() -> None:
 
 # -- ordinary steps: how long still ------------------------------------------------
 
-def test_a_step_learns_how_long_it_takes(tmp_path, monkeypatch) -> None:
-    from modules import step_times
-
-    monkeypatch.setattr(step_times, "_FILE", tmp_path / "step_times.json")
-    assert step_times.expected("separate:x", 200.0) is None
-    step_times.note("separate:x", 200.0, 100.0)          # 0.5 s per s
-    assert step_times.expected("separate:x", 100.0) == pytest.approx(50.0)
-    step_times.note("separate:x", 100.0, 100.0)          # 1.0 s per s
-    assert step_times.expected("separate:x", 100.0) == pytest.approx(75.0)
-    step_times.note("separate:x", 100.0, 0.5)            # a cache hit
-    assert step_times.expected("separate:x", 100.0) == pytest.approx(75.0)
-    with step_times.timed("separate:x", 100.0):
-        left = step_times.current_left()
-        assert left == pytest.approx(75.0, abs=1.0)
-    assert step_times.current_left() is None
-
-
 def test_a_bar_says_how_long_is_left() -> None:
     from modules import step_times
 
@@ -423,11 +407,9 @@ def test_a_bar_says_how_long_is_left() -> None:
 
 def test_the_window_shows_the_time_left() -> None:
     source = _read(ROOT / "modules" / "gui.py")
-    assert source.count('t("progress_left")') == 2
-    assert "step_times.current_left()" in source
+    # v1.0.110: only from a progress bar (the status line went)
+    assert source.count('t("progress_left")') == 1
     assert "step_times.left_from_progress(" in source
-    separation = _read(ROOT / "modules" / "separation.py")
-    assert 'step_times.timed(f"separate:{way.tag}"' in separation
 
 
 # -- ordinary work on a helper that is sooner done ------------------------------------
@@ -533,8 +515,6 @@ def test_the_program_knows_its_queue_and_its_card_at_the_start() -> None:
     assert "shared_work.use_queue(work_queue.queue_for(context).root)" in \
         source
     assert '_cuda.use_card_file(paths.config_dir / "cuda.json")' in source
-    assert '_step_times.use_file(paths.config_dir / "step_times.json")' in \
-        source
     from modules import queue_jobs, shared_work
     assert queue_jobs.handlers()[shared_work.JOB_KIND] is \
         shared_work.run_round
@@ -660,7 +640,7 @@ def test_the_launcher_installs_for_the_card_and_tests_it() -> None:
     launcher = _read(ROOT / "KaraokeToolGUI.bat")
     assert "--extra-index-url https://download.pytorch.org/whl/cu126" in \
         launcher
-    assert launcher.index("pip install whisperx %TORCHIDX%") < \
+    assert launcher.index('pip install whisperx "torch<2.9" "torchaudio<2.9" %TORCHIDX%') < \
         launcher.index('pip install -U "demucs>=4.1" %TORCHIDX%'), \
         "WhisperX pins PyTorch first"
     assert 'nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"' in launcher
@@ -725,25 +705,13 @@ def test_the_report_says_how_much_of_a_round_is_separating() -> None:
 def test_the_requirements_run_on_313() -> None:
     text = _read(ROOT / "requirements.txt")
     assert text.startswith("# KaraokeTool - Python 3.13")
-    assert "librosa>=0.10,<1" in text
+    # v1.0.99: librosa 1.0 (measured the same, pyin faster)
+    assert "librosa>=1.0,<2" in text
     assert os.path.exists(ROOT / "tools" / "find_python.bat")
 
 
 # -- what the review before delivery found ------------------------------------------
 
-def test_a_newer_job_alone_does_not_restart_a_helper_that_knows_its_share(
-        tmp_path) -> None:
-    queue = _queue(tmp_path)
-    queue.publish(_job("new", version="9.9"))
-    outcome = wq.work(queue, "pc-cpu", "cpu", "1.0", {}, lambda: False,
-                      idle_s=0, sleep=lambda s: None, once=True,
-                      update_check=lambda: False)
-    assert outcome == "stopped", "no newer installer: it waits"
-    outcome = wq.work(queue, "pc-cpu", "cpu", "1.0", {}, lambda: False,
-                      idle_s=0, sleep=lambda s: None, once=True)
-    # v1.0.59 (B778): a round of a newer version is not taken; without a
-    # share to ask, it is the sign to update
-    assert outcome == "update"
 
 
 def test_the_program_is_on_standby_when_its_helper_works_here(

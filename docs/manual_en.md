@@ -1,0 +1,996 @@
+# KaraokeTool Manual
+
+A short guide to the workflow, the text notation, the editors and the
+choices on offer. For the technical state of affairs see
+`docs/development_log.md`; for what falls away when you replace
+something near the start of the chain see `docs/dependencies.md`.
+
+The buttons carry a double number: the first digit is the tab, the
+second its position on that tab. "2.2. Refine timing" is therefore the
+second button on tab 2 (Karaoke video).
+
+This manual follows the interface language (Settings > Interface
+language): with English chosen it is all English, with Dutch all Dutch.
+The button and tab names quoted below are the ones you see on screen in
+English. Private parts that are installed on this computer add their
+own chapter at the end.
+
+## The workflow in brief
+
+The buttons below appear in the same order as in the app. Steps marked
+*(optional)* can be skipped; the rest feed each other.
+
+**From a song at 100 percent.** Beside "New project" is **From a song at 100 percent...**: search a CD or KaraFun video that was read completely (folders `karaokecd_read` and `karafun_read`), choose it, name the project and paste your parody if you have it. The project gets the music as its karaoke track, the read word timing as `timing_original.json` and your parody line by line on the song's times (`timing_auto.json`, never hand timing); what was there stays.
+
+**Media that is not at 100 % to Pav.** `tools\media_to_storage.py <videos folder> <storage folder>` shows what of `karaokecd` and `karafun` (everything not yet at 100 %) can go to the storage; with `--do` it is copied, checked by size and the original moves to `_to_delete`. Not while tests run (without `--force`). The program's setting for the folder of CDs and videos has to point to the storage afterwards.
+
+1. **Load music & analyse** (tab 1)
+   - Pick the **Original** (mp3/wav) and the **Karaoke**. If you have no
+     karaoke track, make one with **"Make karaoke from original
+     (Demucs)"** (Demucs strips out the vocals; the result also lands in
+     the output folder as `karaoke_demucs.mp3`).
+   - **Make full karaoke**, on the original's row: for a song that has
+     no karaoke version and no lyrics. Pick only the original and click
+     it. The program makes the music from the original, listens to the
+     words and makes a text of them - one line per sung line, an empty
+     line between blocks - as both the original lyrics and the karaoke
+     text. Then a window opens to check that text: correct and complete
+     it, mark a selection or the line the cursor is in as **[bg]**
+     (background vocals) or **[crowd]** (the audience sings), start a new
+     block, and play the line the cursor is in to listen. **Save and go
+     on** listens once more with your text as a hint, so words you added
+     get a time too, and makes the timing and the video. **Close** keeps
+     the text; the next click on the button opens it again. A project
+     that already had texts asks first; its texts are kept next to the
+     new ones as `lyrics.txt.before_full_karaoke` and
+     `karaoke_text.txt.before_full_karaoke`. Choosing a text by hand
+     afterwards makes it an ordinary project again.
+   - Put the **Original lyrics** (`lyrics.txt`), the **Karaoke text**
+     (`karaoke_text.txt`) and optionally a **logo** in place on this tab.
+   - **Link blocks...**, next to the karaoke text: a window with every
+     block of the karaoke text (the lines between two empty lines) and
+     the group it is linked in. Blocks with the same text - at most a
+     word or so different, and as many lines - are linked by the program
+     already. Select blocks and press **Link chosen blocks** or **Unlink
+     chosen blocks** to change it, **As the program links** to go back
+     to what the program suggests. Linked blocks share their timing
+     inside the block in the timing editor (see 2.3). The links are kept
+     per project; change the text of a block and it falls back to what
+     the program links.
+     The original lyrics drive the language detection and the linking;
+     the karaoke text and the logo are what go into the video (without a
+     logo the video still gets an intro with title, artist and, for a
+     duet, the singers, and title and artist at the end). Behind
+     each file you see the name it had on your machine, not the internal
+     name.
+   - **1.1. Detect words** → transcribes with Whisper. If Demucs is
+     available this runs on the isolated vocal track, which makes the
+     words and their timings far more reliable. This step also
+     determines the offset between original and karaoke.
+   - **1.2. Couple words** → links the transcribed words of the
+     **original** to the **original lyrics** (correctable by hand). Both
+     rows therefore show text from the original, not the karaoke; the
+     karaoke only appears at "2.2. Refine timing" and in the waveform
+     editor.
+   - **1.3. Analyse** → sound clusters (for damping leftover vocals). It
+     also produces an HTML report ("Open HTML report") in which you can
+     see the findings per cluster side by side.
+   - **1.4. Adjust karaoke** *(optional)* → damps the ticked clusters and
+     exports `karaoke_edit`. Only needed when leftover vocals from the
+     original bleed into the karaoke and you want to soften them.
+     Afterwards a list of damped fragments replaces the cluster list:
+     clearing a tick immediately reapplies the damping.
+   - **1.5. Test** → the test panel: measurements of the program on your
+     own songs and on data sets, and long jobs that run through the
+     helpers. See "The test panel" below.
+
+2. **Karaoke video** (tab 2)
+   - **2.1. Edit stress** *(optional)* → every word automatically gets
+     its stress on the first syllable; here you correct that where
+     needed. Mind the order: this button needs a `timing.json`, so run
+     "2.2. Refine timing" first.
+   - **2.2. Refine timing** → produces the timing at syllable level, tied
+     to the original lyrics.
+   - **2.3. Edit timing (waveform)** → fine-tuning: shift and stretch
+     lines, with original and karaoke shown one above the other.
+   - **2.4. Make video** → renders the karaoke video. In the window that
+     opens you choose both the **text** (timed karaoke text or timed
+     original lyrics) and the **music**.
+   - **2.5. Open video** → opens a video of the project that is open; when
+     there are several versions it asks which one (the newest is
+     preselected).
+   - **2.6. Collect and copy** → copies the videos of all projects to a folder
+     of your choice: the videos only, or per project a folder with the
+     video, the original recording, the original lyrics and the karaoke
+     text.
+   - **2.7. Karaoke CDs to videos...** → videos of the karaoke CDs, per person
+     with his own settings. See "Karaoke CDs to videos" below.
+
+Order matters: a later step uses the output of an earlier one. If that
+output is missing, the button tells you which step has to be run (again)
+first. Replace an input file and the derived results are discarded and
+the steps have to be redone - see "What affects what".
+
+While a step is running its button turns yellow. **Stop** aborts the
+running step; that button never turns yellow itself, because it starts
+nothing. While the program works on something long (a test, the last
+pass of reading the karaoke CDs), the bar at the top says what it is
+doing, how far it is and when it expects to be done.
+
+## The test panel (1.5. Test)
+
+The panel lists numbered tests. Tick what you want and press **Start**
+at the bottom; the ticks are always cleared when the window opens, so
+you can never kick off a long measurement by accident. The radio
+buttons choose whether the measurements cover **All projects**, **This
+project only** or the **Test set** (a few of your songs in three groups:
+songs that already go well, songs in the middle and the problem cases).
+**Choose test set…** shows every song with its error in the last
+measurement and lets you put it in a group; **Proposal from the last
+measurement** fills in a proposal. The set is kept in
+`config\test_set.json`.
+
+What has already been measured is tracked per test, project and
+version, so a project that has not changed since the previous run is
+skipped. **Measure again** at the top measures anyway. Each test drops
+its result into the log window as soon as it finishes; the reports also
+go to `docs\verslagen`.
+
+The tests that are there:
+
+| Code | Test | What it does |
+| --- | --- | --- |
+| 1.5.1 | Fill cache | Transcribes what is missing and rebuilds a missing `timing_auto.json`. Starts Demucs and Whisper, so it can run for hours; always a deliberate click. |
+| 1.5.2 | Check all projects | Five reports about your songs in one go: what is measurable, the cheap project reports, what was heard but is not in the lyrics, the yardstick against your own timing, the word and syllable checks. Under a minute. |
+| 1.5.12 | Make every video again | A job: renders every video again through the helpers, beside the existing files; the old ones go aside once the new one has passed its own check. |
+| 1.5.14 | Which separation gives the best music (night job) | Every song with a hand timing separated again in every way (Demucs, Roformer, karaoke models, blends), measured on the music and the transcription. An mp3 per way to listen to in `_to_delete`. |
+| 1.5.16 | Other people's songs front to back (JamendoLyrics) | The 79 songs of JamendoLyrics made as "Make full karaoke" makes them, every line start against the hand timing: the share within 0.3 s, the mean error, the lines more than 2 s off. |
+| 1.5.17 | Separations against the real stems (MUSDB18) | 50 songs of which voice and music exist on their own; every way of separating held against them (signal-to-distortion in dB). |
+| 1.5.18 | Check the helpers (through the work folder) | Every helper checks its card, PyTorch, a trial separation and its logs, and on an NVIDIA card makes a profile of the card. |
+| 1.5.21 | Reading karaoke videos against the real text | The video reader against karaoke videos of which the text is known. |
+| 1.5.22 | Own songs front to back (with causes) | Your songs made from the original only, against your hand timing, with the causes of the errors. When you also timed the original's words in the timing editor, a table against that timing comes with it. |
+| 1.5.23 | Computers compared (why they give other results) | The same rounds on every computer, to find why one gives other results. |
+| 1.5.24 | Words laid anew in your own lines (with a new video) | The words laid again on your own lines, with a new video to look at. |
+| 1.5.25 | Other people's songs, quick set (20 songs) | 20 songs of JamendoLyrics: the quick version of 1.5.16, for every version. |
+| 1.5.26 | Other people's songs with every variant | 1.5.25 with every variant of the steps after the linking, on the same linking. |
+| 1.5.27 | Own songs against their counterpart (CD, KaraFun) | (v1.0.104: a counterpart at 100 % gives a project without your hand timing its word timing, lead taken off, as `timing_original.json`; the old file stays in the history; the report names the projects.) For every project whose song is in the collection as a karaoke CD or KaraFun video: the disc finished first, then the line starts of your hand timing and of the program against the disc's. Those discs also go first in C.3's last pass. A counterpart the names do not show goes in `config\counterparts.json` (project: file names). |
+| E.1 | Video reader against the hand timing (JamendoLyrics) | The video reader on karaoke videos of the JamendoLyrics songs. |
+| E.2 | Let the video reader learn | The video reader learns from the videos with a truth. |
+| E.3 | Text readers compared (videos) | The newest text reader against the current one. |
+| E.6 | Karaoke video on the original through its text (own songs) | A karaoke video laid on the original through its text. |
+| E.7 | Only the original: does a good karaoke come out? | A karaoke from the original alone, held against the video. |
+| E.8 | Voice as original minus karaoke (own songs) | For songs with both original and karaoke version: the voice as the difference of the two, against the Demucs voice; measured is how many words of the lyrics Whisper heard on each. |
+| E.9 | Other singing aligners (MainPC and Pav only) | Tries the freely licensed singing aligners (LyricsAlignment-MTL as Baseline, MTL and MTL with boundaries; lyrics-aligner by Schulze-Forster; LyricsAlignment-Multilingual on the Demucs voice) on your songs with a hand timing. Only MainPC and Pav take the rounds; each aligner is installed there once, next to the program. Reported per aligner: words and line starts within 0.3 s, median error, seconds, memory, graphics memory and installation size. SOFA (no English/Dutch model) and AutoLyrixAlign (Linux and Kaldi only) are listed with the reason they were not run. |
+| E.10 | murmel-flash against Whisper on singing (MainPC and Pav only) | murmel-flash (open Dutch speech recognition) and Whisper large-v3 both hear the Demucs vocals, without the lyrics as a hint, of your songs with a timing of the original words and of 20 karaoke CDs with vocals. Per recogniser and set: word errors, share of words heard, starts within 0.3 s, median error, seconds and memory. Needed once: ask for access on the model's Hugging Face page (theaifactorybv/murmel-flash-m-v5) and log in on MainPC and Pav with `hf auth login` in the program's environment; without access the round says "no access". murmel-flash goes beside the program in `%LOCALAPPDATA%\KaraokeToolMurmel`, without replacing the program's PyTorch. |
+| C.1 | Karaoke CDs as the truth (CD+G) | The karaoke CDs as the truth for the timing. |
+| C.3 | Read karaoke CDs: all | Every karaoke CD read, letter by letter, and held against the lyrics; see "Karaoke CDs and KaraFun videos". |
+| C.5 | Karaoke CDs: one per font | One disc per font, to bring every font to 100%. |
+| C.6 | Karaoke CDs: five per font | Five discs per font. |
+| K.1 | KaraFun videos to 100% | The KaraFun videos read and held against the lyrics. |
+| C.7 | Song tags made the same (artist, title, version) | Only artist, title and version left in the music of the karaoke CDs, as the file name gives them. |
+| C.8 | Listening against the karaoke CDs with vocals | A fixed set of 60 discs with vocals: the karaoke of the disc's own music made and every line and word start held against the disc's timing, plus how many words Whisper heard. |
+| C.9 | The finished karaoke CDs checked again | Every disc in karaokecd_read finished again with today's rules (letters that touch, words shorter than in the lyrics); nothing moved, a row per disc in nacontrole_c9.csv. |
+| C.10 | Discs at 100% again with PARSeq | Every word of every disc at 100% read again with PARSeq and rapid (on the helpers). Per disc: both read the word, one of them, or neither (doubt; strong doubt when they read the same other word), and how many words a twin disc got answered otherwise. List in karaokecd_read/parseq_c10.csv. Nothing changes. |
+| K.5 | The finished KaraFun videos checked again | The text of every video in karafun_read held against its lyrics again; nothing moved, a row per video in nacontrole_k5.csv and the faults per thousand words. |
+| K.6 | Videos at 100% again with PARSeq | Of every video in karafun_read with its picture: per line one picture (after it appears, before it is sung), read by rapid and by PARSeq on rapid's lines (on the helpers). Per word: both right, one, neither (doubt; strong when they read the same other word), or line not found. List in karafun_read/parseq_k6.csv. Nothing changes. |
+| C.11 | CD collection on the storage | Doubles (same size and content) to _dubbel, a portion of new discs read, foreign languages from 10 songs in a folder of their own. Nothing is removed. |
+| C.12 | Read the CDs at 100% again | Reads the CDs in karaokecd_read that were read with an older reader again, as C.3 does, and says which are no longer complete (nakijken_c12.csv). Nothing is moved. |
+| K.11 | Subtitles of film songs (trial) | English and Dutch subtitles of two films from OpenSubtitles (config\opensubtitles.json), against the text of our CD. Files in logs\ondertitels_k11. |
+| K.12 | Dutch karaoke from YouTube | Looks in playlists (config\nl_afspeellijsten.txt) and with search terms (config\nl_zoektermen.txt, beside the program's own terms), in channels (config\nl_kanalen.txt, grows by itself) and on Dutch artists we have for Dutch karaoke videos we do not have yet and downloads them; KaraFun to karafun, the rest to the videos folder. |
+| K.10 | Colour reader KaraFun | Finds the lines of KaraFun videos with lyrics by their colours (when a line comes, is sung and goes) and reads each line in its own strip; measures K.1, the colour reader and the two together against the lyrics. K.1 then takes the times and the missed lines over. |
+| K.8 | Golden set as yardstick | Holds the CDs and videos of the golden set against the lines you checked: lines and words right, every measurement in gouden_set\measures_k8.csv. Nothing changes. |
+| K.9 | KaraFun subtitles (sample) | Asks which subtitles YouTube has for 20 downloaded KaraFun videos. Nothing is downloaded. |
+| K.7 | Fetch originals | The original of every song in config\originelen_gezocht.txt looked up on YouTube (direct link in originelen_links.csv) and its sound downloaded to the originelen folder, with an archive of its own (originelen_gedownload.txt). |
+| E.13 | Text readers together | Of 40 discs the words two reviewers chose alike, read again with every text reader (rapid1, rapid3, rapid3_latin, tesseract, and since 1.0.150 PARSeq) beside the program's own glyph reading. Per reader and per way of deciding together (majority, two alike, all alike, disc's letters plus one): how often it says something and how often that is wrong. Of use for 100 % only when 'sure and wrong' is nearly nothing. |
+| E.14 | The same song at 100% as the check | What a KaraFun video or another disc of the same song at 100% says at the spot of a word two reviewers chose alike (the words beside it must be alike); right or wrong, per kind (video or other disc) and whether it confirms the own reading. Plus how many open words it would fill. Measuring only. |
+| E.15 | CD letters learned from the answers | Half the discs with answers teach the glyph table; the words of the other half are read with the table as it is and with the answers: right, wrong, not known. Measuring only. |
+
+The tests E.4, K.3 and K.4 belong to private parts and are only
+there when those are installed.
+
+Below the bar there is a block per test or process (making videos too):
+**yellow** while it runs, with its count (32/100), its share and the time
+left; **green** when it is done; **grey** while it waits in line. The last
+block says when everything will be done; where the duration is not known
+yet it is a generous estimate marked "±". "Ready at ..." is only shown
+when one thing runs - otherwise "takes another ...", because the time of
+one test is its time as if it ran alone. Behind every helper stands how
+hard the computer works (processor, memory and graphics card); every
+10 minutes that also goes into the log, and per kind of round the mean
+and the peak into `load_by_class.json`. The finishing steps in the
+program itself (such as finishing K.1) get a block with count, share and
+time left too. K.1 finishes in rounds of 10 videos on the helpers (and
+the program), and keeps the outcome per video: a video with the same
+reading is not finished again next time.
+
+**C.3 learning.** The learning of C.3's last pass runs in a process of its own; the window stays usable and C.3's block shows how far it is.
+
+**Own rounds.** Every round the program does itself runs in a process of its own that ends after it; the program runs at a higher priority. Heavy rounds are left to the helpers while two or more are there. If the window still hangs, the log says what it was busy with.
+
+**A helper on which a round crashed or failed (v1.0.105).** When a round crashes or fails on a computer (not when it is merely slow), it does no more rounds of that kind in the same test (the log says so; after the test it is free again). When no computer is left for a kind of round, the test stops and says why; what was done stays. A computer with under 12 GB of memory makes the models of an ensemble one after another.
+
+**1.5.2 and K.1 apart.** The look at all projects (1.5.2) and the fetching of lyrics for K.1's finishing also run in a process of their own; the window keeps its turn. K.1 keeps its judgement per video (the file, the way it is judged and what the text reader learned): a video that did not change and is finished already is not copied or read again after a restart. "Measure again" redoes everything.
+
+**Unknown pieces.** When an unknown sign (C.3) is solved through the lyrics or a word list, the program keeps which letter it became and on which disc (never the text itself) in `cdg_text\unknown_pieces`. The same letter on three discs or more counts as general and is used for everything in the next run; a piece that belongs to one disc stays an example. A piece that cannot be solved gets a picture in `unknown_pieces\pictures`, so the disc does not have to be read again. The log counts general, once, mixed and open. K.1 reports the same for its corrections.
+
+**Blocks.** Green = done, yellow = busy, grey = waiting; a row that does not fit goes on on the next line. Extra lanes show only while they work, and an extra lane that stops is not announced. The status line names the tests that run now.
+
+**Extra lanes.** A helper whose processor stays under 60% for a few
+minutes, with at least 2.5 GB of memory free, starts an extra lane by
+itself ("extra1", "extra2", … up to four) while light rounds wait - rounds
+that leave the processor waiting, such as finishing C.3, and kinds
+measured light on that computer. An extra lane runs at a lower priority,
+so the computer stays usable, and stops after its round as soon as the
+processor goes over 92% or memory runs short. The log says when one
+starts or stops; together with the measurement every 10 minutes it shows
+whether the extra lanes help.
+
+**Stop after current** in the "Program" row is for the program alone:
+it finishes its own round and takes no new one. The rounds stay ready
+for the helpers, which go on working, and the tests go on at the next
+start (for example after a restart of the computer). The same button in
+the "Program + helpers" row also stops the helpers after their round;
+then too the tests go on later. When you ask for a test that is already
+running (for example through the command file), it begins once more
+when the run going on is done, also after a restart. A test with many
+rounds never takes every computer: when sixty percent of them are on
+its rounds while rounds of another test wait, those go first.
+
+**Stop before...** stops the work at a moment you choose: only rounds
+that will be done in time are started, then the program closes (for a
+laptop that goes away). The hours and minutes go round: after 23 comes
+0, after 59 minutes 0 (and back). The moment stays after an update or a
+restart, in the program and on the helpers, until it has passed or you
+take it back. **Update after current...** installs a newer
+version once the round this computer is working on is done; the tests
+that ran go on after the start, and C.3's last pass and C.7 go on where
+they were. A helper also finishes its round before it updates, so no
+work is lost. A test that is done does not begin
+again after a restart. Since 1.0.105 a test that goes on after a stop,
+a restart or an update takes over the answers it already had: only the
+rounds being worked on at that moment are done again. An update no
+longer has to wait until a test is done. (Rounds that hand files besides
+their answer, such as separations, are done again: those files are gone
+once used.)
+
+### Helpers
+
+**New in 1.0.186.** The public copy for GitHub calls the laptop MainPC; the export no longer stops on it.
+
+**New in 1.0.185.** The computer the storage hangs on (config\storage_host.json, Pav for instance) does the start of C.11 on its own disk; when it does not take it within ten minutes, the program does it itself. The helpers fetch the lyrics for reading the CDs.
+
+**New in 1.0.184.** C.11 keeps the fingerprints of the discs, so its start no longer takes hours, and the board shows each step of the start.
+
+**New in 1.0.183.** A test asked again during its run runs once more only when something new came after it began. A KaraFun video at 100% is finished by one test. C.11 begins in minutes instead of hours. The server mounts the storage again when it was away at the start (run the server's setup script once more).
+
+**New in 1.0.182.** C.11 takes the next portion of 500 while the last rounds of the one before go out, so the line never runs dry. C.12 reads the CDs at 100% that were read with an older reader again. The copy to the storage (M.1) and the tools (M.2) show their progress on the board.
+
+**New in 1.0.181.** K.1 takes lines of the colour reader only when it read the video about as well as K.1 (from K.10: 758 of the 790 gains stay, 111 of the 150 losses go); the times it always takes. The K.1 report says what the colour did.
+
+**New in 1.0.180.** The copy to the storage (and with it the move) runs again; since 1.0.177 it fell over at once. A web site that refused the program for the helpers is tried again every hour.
+
+**New in 1.0.179.** When the web site refuses the program for the helpers, it is not sent again and again.
+
+**New in 1.0.178.** The program for the helpers goes on the web site once a version (through the site itself when it does not see it on the storage).
+
+**New in 1.0.177.** K.12 stops looking for the day when YouTube says too much was asked; refused artists come first the next day. An artist of the discs counts as Dutch only from two Dutch discs. Videos YouTube never gives are not tried again by K.12 (config\nl_karaoke_geweigerd.txt). At its start K.10 removes every copy of a video no round needs now. The videos (KaraFun, CDs, what was read) and the small copies move to the storage: once all is there the same, the program works there and it goes here (config\storage_move.json; storage not reachable: again at the next start). The storage's user and password are in Settings, Storage (NAS).
+
+**New in 1.0.176.** When a test says nothing for 20 seconds, its bar shows where in the code it is busy and for how long. K.10 says what it does and takes the measurements of before instead of measuring everything again.
+
+**New in 1.0.175.** K.12 skips a search YouTube refuses (the reason in the log) and looks further; only when the key is refused does the looking stop for the day.
+
+**New in 1.0.174.** A stop file can name tests (`{"tests": ["K.1"]}`): only those stop. Tests in `config\held_tests.json` are not started by the program itself (by hand they are). Helpers working through the web site update there, never give up and go back to the laptop once it is there. K.10 skips what it read already. K.12 also searches channels, Dutch artists and more terms, and says why videos were left.
+
+**New in 1.0.173.** yt-dlp and ffmpeg are updated through winget once a day (program and helpers), their versions are in the log; a helper with older tools starts anew after its round. Before downloading from YouTube the program starts the PO-token server of bgutil when it is there.
+
+**New in 1.0.172.** Big tests go in portions of 500 (C.3.1, C.3.2 ...) and put themselves in line again. New code can be made ready next to the program: tests that start afterwards run on it without starting the program anew; the installation proper follows when nothing runs.
+
+**New in 1.0.171.** K.11: subtitles of the Disney films we have songs of (33 films, 133 songs) from OpenSubtitles, the Dutch spoken version first; the program starts it itself a day and a minute after the last time and learns how many downloads a day are allowed. New: K.12, Dutch karaoke from YouTube, against the text of our CDs. When the translation works, a copy goes to karaokevideo\vertaald under the Dutch title (or with (Nederlands) behind it). Settings > Translating: the OpenSubtitles key and the list of Dutch titles.
+
+**New in 1.0.170.** C.3 fetches the lyrics of new discs four at a time and says in the log how far it is. C.11 counts only the discs of the collection towards a language folder.
+
+**New in 1.0.169.** The CD collection on the storage (kt_media\cd_collectie) takes part: C.11 moves discs we have already (same size and content) to _dubbel, reads the new ones in portions (200 first) and puts languages other than English and Dutch from 10 songs in a folder of their own. Nothing is removed.
+
+**New in 1.0.168.** KaraFun lines are now also found by their colours: per video the singing colour(s), when each line comes, is sung and goes. K.10 measures that against the lyrics and gives K.1 the right times of the lines and the lines the reading missed.
+
+**New in 1.0.167.** A helper with 'no sleep' now also stays awake while it updates: the installation itself keeps the computer awake while it runs (four hours at most). KaraFun videos are read better: K.6 looks at a line first while it is still white and once more when it has been sung, reads the line's strip at twice the size too, measures how the colour runs through the line (word times for lines without a colour front), looks for missed lines where none stands and learns the letters. K.8 holds everything against the golden set; K.9 looks at the subtitles on YouTube. nakijken_per_video.csv lists the open words per video, the shortest first.
+
+**New in 1.0.166.** A karaoke CD of the same song confirms the words of a KaraFun video it has at the same place in the line (read on the CD); such a word no longer counts as other than the lyrics. 3144 CDs of KaraFun songs were added.
+
+**New in 1.0.165.** K.6 now also reads the videos not at 100% yet (only the lines with a word other than the lyrics); what PARSeq or rapid read on the screen decides that word when K.1 finishes. New action K.7 Fetch originals: looks up the original of the songs in config\originelen_gezocht.txt on YouTube (direct links in originelen_links.csv) and downloads the sound to the originelen folder, with an archive of its own.
+
+**New in 1.0.164.** KaraFun videos: a line without a colour change gets the timing of the line (words shared over the time the line is shown, marked as line timing); lines of the lyrics the video does not show do not count when the video has no room for them. K.1 finishes everything again. Discs: a word PARSeq or rapid read in C.10 as the disc has it counts as read.
+
+**New in 1.0.163.** A disc word one or two letters short of the lyrics' word at its place ("te" for "the", letters that touch) takes the lyrics' word, also when it was read exactly. C.9 puts the new reading of discs that stay complete in karaokecd_read (the old ones go to _to_delete); a text you changed yourself stays.
+
+**New in 1.0.162.** Every helper on the network gets its own key on the web site (named after the computer), so like a web helper it can be seen and revoked on its own; the main program makes it. A last line shown again without colour no longer counts as the end screen.
+
+**New in 1.0.161.** K.1 finishes every video again with the rules of 1.0.160.
+
+**New in 1.0.160.** Videos: a chorus line shown again later is no longer left out as an 'echo' (only within 6 s of the same sung line); words split at a letter with an accent are joined; KaraFun lines at the top count beside those in the middle. Web helpers get the rounds in the same order as the helpers at home (the test begun first first), and more per web helper.
+
+**New in 1.0.159.** Helpers update again (also through the web site): the installation looks for the helper version of the program, not the program version. A change that touches only the program is no update for the helpers.
+
+**New in 1.0.158.** C.3, C.9, K.1 and K.5 run in a process of their own too. The small video copies of K.1 and E.3 go to the storage as well (`video_clips`), and helpers on the network read them there. Disc texts get capitals by the rules of a sentence (also discs in capitals), i/l/I mix-ups are put right (aii → all), count-downs and directions ("- - - -", "4 bar", "break") are no longer in the text. For videos the lyrics win a small difference (British/American too), the screen's apostrophe stays (evenin'). C.9 sends discs that are no longer complete back to be checked (karaokecd_read/sent_back_c9.csv).
+
+**New in 1.0.157.** Tests of the queue (C.10, K.6, E.3, E.13, E.14, E.15) run in a process of their own (`python -m modules.test_child ... --test=C.10`), so the window always answers; their log lines are in the daily log with the test code in front. The karaoke videos, discs and KaraFun videos are copied to `kt_media` on the extra storage (new or changed only, nothing is ever removed there); helpers on the network read the discs and videos of C.3, C.10 and K.6 from there.
+
+**New in 1.0.156.** Tests are finished in the order they began (within a test by weight). The program does no rounds itself while two or more helpers are there: the window first, then handing out. A silent helper leaves the view after half an hour. Web helpers get more rounds ready. A helper only goes to the web site after 15 minutes without the shared folder, and back only when the folder answered for 15 minutes. E.3 measures a fixed sample (40/30/40 videos).
+
+**New in 1.0.155.** A helper silent for more than 3 hours is no longer reported and has no block any more; a helper away that long (off, asleep) lets its round go. Helpers only update when the helper itself changes (a helper version of its own); new tests need no update. K.6 looks at a line just after it appears and, when needed, at three later moments.
+
+**New in 1.0.154.** E.3 now measures every video with a truth, and "together" too: rapid1, rapid3 and PARSeq read every picture and what two of them read alike counts. A helper's update window opens minimized. The helper window keeps its place and size (in window.json beside the helper) and comes back there after an update or restart, minimized when it was.
+
+**New in 1.0.153.** PARSeq for videos too: rapid finds the lines, the program cuts a line into words at the gaps between the letters and PARSeq reads each word; rapid stays the second meter. E.3 measures this against the rapid readers; only then does it become the standard. New test K.6 reads the videos at 100% again with PARSeq and rapid; nothing changes.
+
+**New in 1.0.152.** The discs are read with PARSeq, with rapid as the second meter: when they read a word otherwise, that word counts as unsure. The Windows text reader is gone. New test C.10 reads the discs at 100% again with PARSeq and rapid and counts per disc the doubtful words and the words where a twin disc got another answer; nothing changes. C.3 now also learns the letters from the reviewers' answers.
+
+**New in 1.0.151.** The rounds go by weight: how long such a round takes on average, then how much memory it asks. The big computers (the faster half) take from the top, the heaviest they can; the small ones and the extra lanes from the bottom, the lightest first. A kind of round never done counts as the heaviest. No priority for CD or K.1 rounds and no share per test any more; only a check of a computer itself goes first on that computer. The window shows the helpers big to small.
+
+**New in 1.0.150.** E.13 also measures PARSeq and the Windows text reader; new measurements E.14 (the same song at 100% as the check) and E.15 (CD letters learned from the answers). The order for the second review now goes by the words with only one answer.
+
+**New in 1.0.149.** The program takes the reviewers' answers every half hour (not while C.3 or C.9 runs), without reading the disc again; a disc that is complete then goes to karaokecd_read. A helper stops a round whose test has ended.
+
+**New in 1.0.148.** Test E.13 reads the words two reviewers chose alike again with every text reader, and shows whether readers together catch their own mistakes.
+
+**New in 1.0.147.** Once one lane of a helper sees a new version, no lane takes work until it is installed. Helpers through the web site now start extra lanes too when there is room. On the web site's main page you make a users' link with a short code: whoever opens it can only install a helper (name, Windows or Linux, download). A new users' link ends the old one.
+
+**New in 1.0.146.** Helpers through the web site fell over since 1.0.140; that is fixed. Start a stopped web helper once again.
+
+**New in 1.0.145.** The tasks never get a whole text any more, only single words in doubt; a disc without lyrics is done when every word is proven (by the reviewers, or because the text reader read the same). Videos are read with the newest text reader (faster, better spaces). E.5 is gone. A helper that is removed says so itself, and the program clears it at once; a helper on Linux stopped by the system says so too.
+
+**New in 1.0.144.** A helper not heard of for a week is lost: its data goes and it is no longer reported. When it comes back, it is simply there again. A helper through the web site only after three weeks; then the site revokes its key too. Installing it again from the site only sets a new key; the rest stays.
+
+**New in 1.0.143.** A disc's word also counts as right when one reviewer chose what both the disc's letters and the text reader read: two separate readings of the disc itself plus a reviewer. W.1 is gone.
+
+**New in 1.0.142.** The program lists the files reviewed once (`_tweede_volgorde.txt`), fewest open words first. The second reviewers work through that list from the top, so a disc or video reaches 100% as soon as possible.
+
+**New in 1.0.141.** A word counts as right only when two reviewers chose the same, or one reviewer and a learned rule. Tasks 4 to 7 review a second time (folder answers_haiku2). E.7 does not measure with a video more than 10 seconds off (another version).
+
+**New in 1.0.140.** A helper without anything it has the memory for takes a round anyway; when it fails, a bigger computer does it. Bigger helpers without work do such rounds twice at the end, spread out (every round once first). The memory a round asks follows the last rounds instead of the heaviest ever. C.3 leaves out discs without pictures ("No Graphics").
+
+**New in 1.0.139.** A test that is done no longer clears folders another test still needs (E.7 stopped on "path not found" when C.8 was done).
+
+**New in 1.0.138.** The answers of the second scheduled task (folder answers_haiku) count too. The window no longer stands still for seconds while the test board estimates a time or the status file is written. QQ Music is asked more calmly, and once more when it refuses.
+
+**New in 1.0.137.** Beside the scheduled task, Codex (and later Copilot) can judge open words, each in a folder of its own in nakijken_taak (answers_codex, answers_copilot). The program takes their answers like the task's; a word they answer differently stays open.
+
+**New in 1.0.136.** Two new lyrics sites: QQ Music and YouTube Music (switched on and off like any site in the settings). E.4 no longer asks all KaraFun videos, at most 300, and shows its progress; Kugou went (it found almost nothing). A helper takes work only with at least 7 GB of memory. The Linux installer is for a normal Linux computer (not a live CD): it checks memory and disk room first.
+
+**New in 1.0.135.** On the web site, New helper now also offers Linux: you get a .sh file, started on the Linux computer with bash file.sh (it asks once for the sudo password for ffmpeg). Such a helper computes on the processor only, without Roformer, card or extra lanes, and starts by itself after a start of the computer. Removing it: bash ~/.local/share/KaraokeToolHelper/app/helper/install_helper.sh /remove. A helper installed from the web site revokes its key there when it is removed (on Windows too).
+
+**New in 1.0.134.** The video reader only reads pictures that changed (E.11: the same lines, 17 percent fewer looks); test E.11 went. E.7 no longer makes a karaoke with the internet text and the video text together (it was worse than each alone). E.4 no longer asks Megalobiz, but asks Kugou, QQ Music and YouTube Music (no account). A round on a helper that ran out of memory or broke on the network is done again. C.8 only takes discs C.3 has read. What the scheduled task solves the same way often enough (at least 20 times, 99 percent the same choice), the program now does itself; it keeps count in nakijken_taak\learned.json.
+
+**New in 1.0.133.** The way 'Roformer karaoke, three models together' went from 1.5.14: it crashed too often. Its rounds still waiting leave the line when 1.5.14 carries on. The computer check 1.5.18 runs the three models together on 15 seconds of sound only, so that trial stays short.
+
+**New in 1.0.132.** The time of every round that comes in counts at once, also of a test that is not running now; after a helper's first round its second has an expected end. A helper that never did a kind of round gets the time the others took, and a kind nobody did yet the time of related rounds. Extra lanes on a helper no longer take heavy rounds (separations, whole songs), also not when the processor stays low because the graphics card does the work.
+
+**New in 1.0.131.** A test that has made all its copies no longer waits for rounds that never come (K.1 stood still for hours that way). The chip of the main program now says per test how many rounds wait for a computer, how many are with which helper and how many the program does itself, or that the test still has to put new rounds out.
+
+**New in 1.0.130.** The window stalls less often (the estimate and the tidying cost next to nothing now) and K.1 no longer reads whole videos on the main program. A line read in several pictures votes per word. The reader no longer learns corrections of words. On CDs a word that is not in the lyrics counts only when the text reader read the same at its place. New test K.5 holds the finished KaraFun videos against their lyrics again (faults per thousand words). The tests C.2 and E.12 went. Letters that stick together on a disc are taken apart with the loose letters of the same disc. Words still open after that go to the folder nakijken_taak (beside the program's folder): open holds per disc or video what there is to choose from, answers gets the choice of the scheduled task (or the chat); the program takes an answer only when it is one of the words offered or - on a disc - when the glyphs really spell it.
+
+**New in 1.0.129.** A helper is shut out of a kind of round only after three faults in the same test (was one), for an hour (was three), and a helper that starts anew - after a change of its settings, say - is shut out of nothing. A file close.json in kt_work\commands makes the program finish its own round and close (before a Windows reboot); the tests go on at the next start.
+
+**New in 1.0.128.** The program's own round that takes ten times its expected time (at least half an hour) goes back to the helpers; the log says where it stood. K.1 does not carry on a finishing run from before 1.0.126 (other rules) but begins a new one.
+
+**New in 1.0.127.** The website for helpers gets only rounds a web helper there can do and weighs at most 40 new rounds a minute, so it no longer hangs when a test puts many rounds out at once. The log names the test that goes first when new work is found.
+
+**New in 1.0.126.** 100 % is stricter: only against lyrics (a word list alone is no proof), and a word where the lyrics have another word is not confirmed (CDs and KaraFun videos). A KaraFun video at 100 % stays beside its text, timing and sound in karafun_read.
+
+**New in 1.0.125.** On karaoke CDs two letters that touch ("tt", "th", "ft") form one glyph that was learned as one letter; discs stood at 100 % with "litle", "te" and "dow". Such a glyph, far wider than its letter, now counts as unknown and the word comes from the lyrics. A word a letter or two shorter than the lyrics' word at its place no longer counts as confirmed by a word list or other discs (KaraFun videos too). New test C.9 finishes every disc at 100 % again and registers it in karaokecd_read\nacontrole_c9.csv; nothing is moved.
+
+**New in 1.0.124.** In the settings, group KaraFun download, the next and the last time are followed by what the last round brought: new placed, replaced by a better one, skipped (of which as a CD already and in another language) and failed. Doubles go only once a version is at 100 %: a second video or disc of a song stays beside the first as "(2)"; once one is at 100 % the worse ones go and a better one stays until it is at 100 % itself - only then does it replace. In videos a line without a colour front outside the part of the picture where the sung lines stand (credits, marks, words of a moving background), or that is only a singer's name, is no longer reported. Corrections the reader learned that are a real word in another language ("the" became "che") are no longer used.
+
+**New in 1.0.123.** A test that goes on after an update keeps what it measured, but its rounds run the newest code from then on.
+
+**New in 1.0.122.** E.10 measures murmel against Whisper on Dutch songs only; only the murmel rounds are bound to the computers with access, Whisper runs on every helper. A test a pause left goes on after the tests started next. A round that crashed on a small computer goes to a computer with more memory. When no computer is left for a kind of round for a while, the test waits until the shut-outs lapse.
+
+**New in 1.0.121.** K.1 takes the text of the site that fits the video, also one that was dropped before, and looks a song without fitting lyrics up by its title and its own lines (covers, film songs, standards). The video reader finds the colour front back behind a moving background, only where the colour really goes through the line; a video without colour fronts gets the timing of its lines. C.3 counts the disc's marks and I/l words the lyrics confirm as read. A helper of the web site installs from the laptop, or else from the web site.
+
+**New in 1.0.120.** C.3 learns its glyphs only from lyrics that fit the disc and counts a word once per disc; a song found by the disc's own lines counts only when the disc fits it. New statuses: `version` (fits 60-70%: another version) and `no_text` (discs "(No Graphics)"). The KaraFun song list is gone; the settings now have the group **KaraFun download** with a tick for every week and the button **Download now**. A round of a test that has ended no longer waits in the line.
+
+**New in 1.0.119.** A KaraFun video with every word read, confirmed and timed counts as 100% also when the site's lyrics have more lines (verses KaraFun does not sing) - unless the video has room between its lines where those lines could have been (a screen not read).
+
+**New in 1.0.118.** K.1 finishes again: the step that fetches the lyrics for the finishing fell over (twice on 5 November, after reading every video).
+
+**New in 1.0.117.** Every round has the code of its test in its name (for example "#105 K.1 …"). A helper lane that falls silent while it had a round shows as a block in the window with the round and "silent since"; so you see what runs where. A round put back goes to the end of its test's list; when its answer comes after all, it leaves the list again. A round just taken is no longer put back as "silent". Only one helper runs on a computer: when a new one starts (after an update), the old one stops. With "No sleep" on, the computer also stays awake during an update of the helper (until two minutes after the installation, at most an hour).
+
+**New in 1.0.116.** K.1 puts out only 200 reading rounds at a time instead of every video (7600). A helper lane that starts begins a round within a minute again; with thousands of waiting rounds every lane read them all over the network first (8 to 30 minutes). A test carried on after a restart hands its waiting rounds out again in portions.
+
+**New in 1.0.115.** C.3 and K.1 survive an update or a close: the reading and the last pass go on with the code they began with, rounds already with the helpers simply go on, and the last pass of C.3 does not learn again after a restart. When a run is given up after all (measure again), all its waiting rounds leave the queue and the helpers stop its rounds at once; a round of a run that is over never comes back in the queue. After "Stop now" a helper starts no extra lanes any more.
+
+**New in 1.0.114.** A round already answered no longer goes back in the queue; a second answer does not count. Every round put back is in the log with the reason. While no web helper is there, the web site rests: the program looks there only every 5 minutes. The helper window has a block per lane; an extra lane only while it works. The test blocks and messages name the run number (for example "K.1 #105"), and every test says what it does when it starts. The weekly KaraFun download takes the YouTube cookies from Firefox (or from `config\karafun_cookies.txt`) and looks at the start and every 2 hours whether it is due. E.10 also tests murmel on the Dutch songs in `karaokevideo\originelen`. The helper window has "No sleep": while the helper runs the computer does not go to sleep (the screen may still go off). The button "Connect again now" shows only while the helper waits because it cannot reach the main program or the web site.
+
+**New in 1.0.113.** The window no longer stalls on the row of blocks. A stop through the command file stops every test, also those still waiting, and nothing goes on by itself at the next start. A helper starts extra lanes only when there are rounds it may do, and stops them when there is nothing left; 1.5.23 no longer makes rounds for extra lanes. A computer shut out of a kind of round may try again after 3 hours. K.1 hands out the videos it never read first. E.10 also tests murmel on own songs with a Dutch original (measured by the lyrics) and EDE takes part. When a karaoke CD finds no lyrics, the program also looks with artist and title the other way round and by the lines the CD itself shows. A word of a sung KaraFun line without a time of its own gets one between the words around it.
+
+**New in 1.0.112.** With the High performance and Normal profiles the program separates every song in three ways (Roformer clean music, Demucs with clean music, Demucs). When a project has a karaoke version of its own, it also makes the voice by difference (original less karaoke). For the transcription it takes the voice in which Whisper hears most of the lyrics; for the karaoke from the original the music with the least voice and the fewest gaps. The log says what was chosen. This takes more time per song. A new test first runs 2 songs; when those give faults, it skips the rest. The helper blocks no longer run out of the window: when they do not fit, a block "+N" holds the rest in its tooltip. Rounds left lying silent go back to the queue sooner, also when a computer let a round meant only for itself hang once. A test stopped because the program closes goes on at the next start. K.2 is gone. 1.5.21 measures every step of putting right on its own, E.6 lets the program choose between the video and its own timing, and E.7 uses only the sung lines of a video.
+
+**New in 1.0.111.** A new private part fetches new KaraFun videos from YouTube once a week and puts them straight into `karaokevideo\karafun` with the right name (see the private parts); then K.3 reads only those new videos. It is off until you switch it on. A KaraFun video at 100% keeps its sound as it was in the video (.m4a or .opus) instead of an mp3; "From 100%" and the CD videos read those too. LRCLIB is asked only once per song; when the site is busy, the program waits 30 seconds and asks again, and a song for which LRCLIB gave an error is asked again the next time. E.4 reports errors in one line per round.
+
+**New in 1.0.110.** The blocks of the helpers and of the tests stay on one row and share its width; when the text does not fit it ends in "…" and the whole text is in the tooltip (hover). The status line under the buttons is gone and the stop buttons keep their height. A round only one computer may do that hung there twice counts as failed, so the test can go on.
+
+**New in 1.0.108.** The blocks of the helpers (and of the tests) are all in sight again; they lay on top of each other when they appeared while their row was still hidden. A test that goes on after a restart takes back waiting rounds it no longer asks for (such as 1.5.21's KaraFun videos, now K.1's).
+
+**New in 1.0.107.** K.1 (and C.3) now put words read right in steps against the lyrics: a word put right before in the same song gets the same correction at once (choruses); words read run together are split into the words that are most common (the lyrics, else the word list); one letter off, or it sounds like one word of the lyrics; and a stretch between words that do agree becomes the lyrics when it has as many words, the same letters without spaces or as many syllables. A split word shares the time it had. The lyrics of the sites vote per word: two sites against one win, and a word two sites have counts as confirmed too. K.1's report says per step how many words were put right so. 1.5.21 no longer takes the KaraFun videos (they are for K.1) and says how many lines are found after such putting right. A video that was moved or renamed is not read again: what was measured of it goes along (by the size and time of the file). When the program closes (also for an update), it stops at once instead of waiting for work that was still running; the tests go on at the next start. When it does not close anyway, the update ends it after three minutes. New: E.11 and E.12 (see the list of experiments).
+
+**New in 1.0.106.** A helper lane that starts no longer removes the working folder of a round another lane of the same computer is still doing (on BarWin10 rounds fell over at the end because of it). A helper's log that is open on the laptop no longer holds up the update of the web site; it comes the next minute. The window reads the helpers beside itself and the test history only when it changed, so it no longer stands still for a moment.
+
+**New in 1.0.105.** The program looks for new CDs and KaraFun videos two minutes after the start and when `config\new_files.flag` appears, beside the window (there is no hourly look any more); when the storage is slow or unreachable the window stays usable. **Plan update...** (beside "Update after current...") lets you choose when the version that lies ready is installed: after chosen tests (those that run or wait now), not before a moment, or only when no test runs at all; everything you tick must hold. Until then the program goes on as usual; afterwards it finishes its own round, installs and starts again, and the tests go on with the same run. A planned update can be cancelled in the same window. Whoever writes `install.json` by hand adds `"when": {"after_tests": ["1.5.21"], "from": "2026-11-04 06:00", "when_idle": true}`. The block per lane in the helper window shows the progress of the running round and the estimated time left ("45% · 3 min left"; past the estimate "99% · running over (+12 min)"); the lane name is the tooltip. An update needs only 1 GB of free disk space and is skipped (the helper starts again as it was) when there is less. A lock left by a cut-off installation no longer holds the helper once nothing happened for 20 minutes. A computer that stopped for an update and did not come back shows as a chip in the window ("waits for restart after update") and in the log after half an hour.
+
+**New in 1.0.104.** The helper window has a **Try again now** button: the wait before the next try (address or web site) is cut short. A helper signs in at the end of its installation (name, computer, version, through the shared folder or the web site); the program logs which helpers signed in but said nothing and which went quiet for a while. A helper that is updating stays in the window. When a helper cannot reach the shared folder's installer it fetches it from the web site (`helper.py --web-update`), so a helper that works only through the web site can update when the local address is out of reach.
+
+**Other computers can help** with every test. Share the folder that
+holds KaraokeTool (for the owner `C:/Muziek` as `\\10.0.0.18\Tools`, with
+permission to change), and on the other computer double-click
+`install_helper.bat` in the `helper` folder of KaraokeTool on the share,
+once. It installs everything on that computer - with an NVIDIA card the
+versions that work on the card - puts **KaraokeTool helper** on the
+desktop and starts it. Leave the window open: it waits until there is
+work, and while a test runs it takes rounds, works them out and gives
+them back. A computer with a working card does two rounds at once, one
+on the card and one on the processor. Closing a helper is always fine:
+its round goes back into the queue, and one that falls silent goes back
+after five minutes. The helper keeps itself up to date: after every
+round it looks whether the share has a newer version, stops, runs the
+installer in a window of its own and starts again. When the laptop gets
+another address, the helper finds it again by the laptop's name, its
+last known addresses and at last by looking over its own network.
+
+**The queue shares out by speed.** From the answers it knows how long
+each computer takes for each kind of round. A slow computer leaves the
+last rounds to a faster one when that one would be done sooner, and a
+fast computer that is idle also does a round a slow one is still on,
+when it would be done well before; the first good answer counts.
+
+**This computer and the helpers.** The program hands out the rounds and
+keeps the answers; it does a round itself only when no helper waits that
+could do it. The last pass of reading the karaoke CDs (C.3) goes to the
+helpers in rounds of twenty discs; this computer does none of those
+while a helper is there, also when the helpers are busy with other
+tests. Meanwhile this computer does take rounds of the other tests (K.1
+for instance) when no helper waits for them. Without an own round this
+computer says what it does instead, for instance "K.1: making copy 412
+of 650" or "C.3: 2583 of 11120 rounds done, 402 handed out"; its chip
+says it too. K.1 hands out its rounds while the copies of the videos are
+still being made. A helper that stops neatly (stop, after the round, stop
+before, update) says so in the log, with the time and the reason, and
+goes from the window. A helper says how it stands every 45 seconds, also
+while it looks for a round or is long on one, so it stays in sight. The
+helper's window has **Remove after stopping**: ticked, the helper takes
+itself off the computer once it stopped neatly (Stop now, Stop after this
+round or Stop before); the tick stays after an update. Every helper looks
+for the laptop first (also one installed from the web site: the laptop
+says through the web site under which share it is found) and only goes
+through the web site when the laptop is not there; when the laptop comes
+back it goes over after its round. When you change the address of the main program in the helper, it goes to the new address after its round (at once when it is waiting), without a restart. Always give the laptop's shared folder as the address (for example `\\10.0.0.18\Tools\karaoketool`), not a folder on the helper itself. When nothing happens at the address (no rounds, no other computer in 10 minutes), the helper tries the web site too; after every round it looks at the address first again, and without a round at both every 5 minutes (the address first, then the web site). **Helpers through the web site** get the rounds with the least to send
+per minute of work, and only as many as they can take soon; rounds with
+much data (videos, large copies) stay for the helpers at home. When a
+web helper is gone (stopped, or silent for a few minutes), its rounds go
+straight back to the helpers at home.
+**Ordinary work** uses the helpers too, where that is sooner
+done: separating the voice from the music and rendering a video go to a
+helper that waits and would be done well before this computer.
+
+**The helper's window** shows per lane what it is doing (waiting, the
+round it is on and how long it still takes, cooling down) and the lines
+it writes. **Stop after the current round** lets every lane finish its
+round and then ends the helper (click again to take it back); **Stop
+now** gives the rounds back to the queue at once. Closing the window
+asks which of the two. **Remove helper** stops the helper and takes it
+off the computer (its folder, the shortcut, the downloaded models, and
+ffmpeg and Python when the helper installed them itself).
+
+**The helper's settings** (the small ⚙ button at the bottom left of its
+window):
+
+- **The main program's address...** - the KaraokeTool folder on the
+  share the helper looks at, for instance `\\10.0.0.18\Tools\KaraokeTool`.
+  Within one network the helper finds the laptop by itself; when the
+  main program and the helper are in another network for a while, type
+  or choose the address here. The helper remembers every address it was
+  given, so switching back is a choice in the list. It counts from the
+  helper's next look (within a minute).
+- **Web site...** - only when the private part for the web site is
+  installed: the site (choose one it knows, or a new one), its address
+  and this helper's key, and **Sign in**, which asks the site whether it
+  knows the key and keeps both. The helper keeps every site it used.
+  Installing a helper from a site where one is there already takes the
+  new site and keeps the old settings as a backup
+  (`relay.json.backup_<moment>`); the old site stays in the list.
+
+A card with less than 6 GB of memory gets one lane ("card or
+processor") that separates on the card and does all other rounds on the
+processor. `lanes.txt` in `%LOCALAPPDATA%\KaraokeToolHelper` can say
+`gpu,cpu` or `cpu` to choose. On an NVIDIA card a lane takes no new round
+above 80 °C, until it is below 70 °C. What a helper did is on the laptop
+in `KaraokeTool\logs\helpers\<computer>`; logs older than 30 days go.
+
+While a test runs, the top bar shows how long it will still take and at
+what time it will be done, worked out over all computers taking part.
+
+## Karaoke CDs and KaraFun videos
+
+The karaoke CDs (CD+G: a `.cdg` with its `.mp3`) are in
+`karaokevideo\karaokecd`, named `Artist - Title.cdg`. **C.3** reads every
+disc letter by letter, fills in what it cannot read from the lyrics
+found on the internet and from the dictionaries (also sung forms such as
+"thinkin'"), and holds it against those lyrics. A disc read completely -
+every word read or confirmed - gets a `.txt` and a `.timing.json` and
+moves with its music to `C:/Muziek\karaokecd_read`. What is not certain
+is listed in `cdg_text\controle\nakijken.csv`, with why. New discs are
+found by themselves: the program looks two minutes after it starts,
+and then only when `config\new_files.flag` appears (the file put there
+after new discs or videos were placed; the program removes it), whether
+`karaokecd` holds discs that were never read, and puts C.3 first in
+line. The look happens beside the window. After a restart or an update the last pass of C.3 goes on with the
+discs it had not finished; the rounds of the pass before leave the line.
+The picture of a disc (and of a KaraFun video) is read only once; looking
+again is only recognising the letters, and a disc read completely before
+stays as it is. A word counts as read when the lyrics, a word list or
+other discs confirm it; that includes held words written with dots
+("ye...ah"), a word with punctuation or a quote stuck to it, censored
+words with asterisks, two words written as one ("offkey" for "off key"),
+British and American spelling, words written without their spaces that
+stand apart in the lyrics, and a typo on the disc itself (one letter,
+only when every letter of the word is certain). When a letter of the disc
+keeps standing for something else than the lyrics need (a joined "th"
+read as "tbh"), the program learns that disc by disc and reads it right
+everywhere from then on. When it finds no lyrics it also asks without
+what stands between brackets ("(Live)", "(Radio Version)"), with the
+first artist only and with "The" in front or behind. To do everything again (a final state), tick "Measure
+again". For K.1 "Measure again" means: the newest text reader looks again
+at the stretches of every video where the letters were unsure - not at
+the whole video.
+
+**K.1** does the same for the KaraFun videos in `karaokevideo\karafun`:
+it reads the text off the picture, with the times of the words, and
+holds it against the lyrics. Of a video read completely only the sound
+is kept, as an `.mp3` (copied when it is mp3 already, otherwise at the
+highest rate), with a `.txt` and a `.timing.json`, in
+`C:/Muziek\karafun_read`. The video itself goes to
+`_to_delete\karafun_read_videos`; `karafun_read\read.json` remembers it
+(hash, size, picture and sound), so the same file is not read again.
+Since 1.0.151 no test's rounds go first: every round has its weight (see
+Helpers).
+
+**C.7** makes the tags of the music the same everywhere: only artist,
+title and version, as the file name gives them (`Artist (with vocals) -
+Title (Version).mp3` gives artist "Artist", title "Title" and version
+"with vocals, Version"). Album, genre, comments, pictures and the rest
+go; the sound itself is copied as it is. The readings of the discs get
+the same artist, title and version.
+
+The names follow a few rules: `Artist - Title`; "Surname, First name"
+becomes "First name Surname", but "Beatles, The" stays for an artist
+(for a title, "The" goes in front: "The House Of The Rising Sun");
+versions stand between brackets after the artist - "(with vocals)",
+"(with backing vocals)", "(duet)" - or after the title. Two names of one
+song with the same content are one disc too many; with other content
+the larger disc stays.
+
+## Karaoke CDs to videos
+
+**2.7. Karaoke CDs to videos...** (the last button in the row on tab 2) makes videos of
+the karaoke CDs for a person, each with his own settings. The window:
+
+- **For:** the person (a profile). **New...** makes one (with the
+  settings of the one shown as a start), **Rename...** and **Remove**
+  speak for themselves; removing a person leaves his videos where they
+  are.
+- **This person's settings:** the background (one of the stored
+  backgrounds, or none), the font (or as the video settings), the
+  letter colours - before, sung, after and the background colour; empty
+  is as the video settings, **Defaults** empties them - the letters
+  (smooth, or xBR: crisper), the quality and the output folder.
+- **Quality:** fast (960x540, 25 frames/s), normal (1280x720, 50
+  frames/s) or best (1920x1080, 50 frames/s, slower). Below it the
+  window says how many videos it will make and about how long that takes
+  with the computers there are, measured from earlier videos of that
+  quality.
+- **What to make:**
+  - **Update** - new songs are added, and a video of a song for which a
+    better source came since is made again: a disc read completely
+    replaces a video made straight from the disc.
+  - **Rework** - everything made with other settings (another
+    background, letters or colours) is made again, besides the update.
+    That may take long.
+  - **Chosen songs** - only the songs ticked in the list (search above
+    it).
+
+Per song the best source counts: our way from a disc read completely
+(our letters, our sweep, the singers' colours, from its timing), our way
+from a KaraFun video read completely, or else straight from the picture
+of the disc in our colours.
+
+**Per customer on the storage.** Without a chosen output folder a
+customer's videos go to `KaraokeTool_klanten\<name>` on the storage
+(beside `KT_overflow`), so this computer does not fill up; when the
+storage is not there, to `karaokecd\cdg_videos\<name>`. Per customer the program keeps in `made.json`
+in his folder which video was made from which source, with which
+settings and when; the window shows the count ("For ...: 120 videos
+made (90 from the disc, 30 our way) ... New: 5, to improve: 12").
+The same folder holds the **catalogue** (`catalogus.json` and
+`catalogus.csv`, opened in Excel with `;`): per video that is there the
+artist, title, version, language, duet, duration, source, quality, file
+name and when made. It is for lists for the customer and later a
+player; it is updated after every video made.
+
+A video straight from the disc gets our own intro (title, artist, the
+singers' colours) over the disc's title screen and the maker's logo.
+Where that intro ends is kept per disc in
+`karaokecd\cdg_text\intro.json` (`intro_end`, in seconds, beside the
+first and last sung line). When it is wrong for a disc, change
+`intro_end` there and add `"fixed": true`: then that value is used.
+
+The helpers make the videos; the run waits beside the tests that run
+(it goes first in line) or starts at once when nothing runs.
+
+## Text notation (karaoke_text.txt)
+
+- **One logical sentence per line.** Never break lines arbitrarily.
+- **Blank line** = section break (block).
+- `# comment` (e.g. `# Intro`, `# Verse 2`): not sung, not shown.
+- **Crowd** (the audience sings along): colours white → red → grey.
+  - As a block:
+
+        [crowd]
+        La-la-la...
+        Hey...
+        [/crowd]
+
+  - Inline (mid-sentence): `G Z R, G Z R [crowd]Waertje![/crowd]`
+    remains one sentence; only that fragment ("Waertje!") turns red in
+    the video, the rest stays green. A `[pause]` in front of it keeps
+    the ordinary colour.
+  - A line that is entirely `[crowd]...[/crowd]` counts as a normal line
+    in the sentence linking as soon as the number of karaoke lines in
+    the block (crowd included) exactly matches the number of lines of
+    the original lyrics - it then links one-to-one to its counterpart
+    (say, a parody chorus in the place of the original chorus). If the
+    counts do not match, it falls back to a short "shout" slot after the
+    previous sentence and, for orientation, is mirrored into the
+    original-lyrics track in the waveform editor (2.3. Edit timing
+    (waveform)) with a dotted red border and the label "[crowd]", so it
+    stays clear that this is not real original text.
+- **Simultaneous backing vocals** (`[bg]...[/bg]`): for a second voice
+  that sounds *at the same time* as the previous line - a backing vocal
+  singing "Tonight, tonight" while the lead vocal carries on, often
+  written in brackets in the lyrics, e.g. "Sunday, Bloody Sunday
+  (Tonight, tonight)". Works in `lyrics.txt` (original) as well as in
+  `karaoke_text.txt` (karaoke), independently of each other.
+  - As a block:
+
+        [bg]
+        Tonight, tonight
+        [/bg]
+
+  - Or attached to a single line: `[bg]Tonight, tonight[/bg]`.
+  - A `[bg]` line gets no slot of its own in the sentence linking (it
+    does not count towards the number of lines per block) but takes the
+    same time slot as the preceding line, and by default it is neither
+    shown in "2.2. Refine timing" nor rendered (just like a disabled
+    line) - the text does help Whisper's recognition and the
+    hallucination check. If you do want it shown or rendered, switch
+    that on per line in the timing editor.
+- **`[pause]`** (or `[pauze]`): marks a sung pause inside a single
+  logical sentence. The sentence stays one whole in the render, but for
+  placement and timing it counts as two parts with a slot of its own for
+  the pause. At that point in the video, dots appear that light up one
+  by one during the pause (on the average beat). Works inside a
+  `[crowd]` block too.
+- **Stress** *(optional; button "2.1. Edit stress" on the video tab)*:
+  every word automatically gets its stress on the first syllable. If
+  that is wrong, click the right syllable; click the marked one again to
+  remove the stress. The stressed syllable gets a subtle accent in the
+  video. Skip this step and the automatic stress applies throughout.
+
+## The editors
+
+Four windows do the handwork. They look alike, but they **treat closing
+differently** - that is the first thing to remember:
+
+| Window | "Close" (and Esc) |
+| --- | --- |
+| 1.2. Couple words | saves |
+| 2.1. Edit stress | saves |
+| 2.3. Edit timing (waveform) | discards unsaved work |
+| Edit damping | discards unsaved work |
+
+### 1.2. Couple words
+
+The words Whisper heard are on top, the original lyrics underneath.
+Click a word above and one below to link them; click a line to remove
+it. Click the same word again to drop the selection. If a word sits
+inside a merged block, your click lands on the word you are actually
+pointing at (the dotted lines within the block show the word
+boundaries) and a click on the link releases the whole group.
+
+The colours are given as a **legend** above the rows, with the rest of
+the explanation. The line between two words is green for a high
+similarity, orange for a middling one, red for a low one, and **blue
+when you drew it yourself**. Only those manual links are kept; the
+automatic ones are recomputed every time. A border around a word means:
+
+- **dotted orange** - skipped filler word;
+- **dotted pink/red** - no match found;
+- **dotted purple** - filtered out as a hallucination;
+- **dotted grey-blue** - Whisper heard nothing here (a gap in the
+  transcription);
+- **dotted blue-green** - not linked, but timed on the vocal track: the
+  tool measured its position from the vocal energy.
+
+A **struck-through** word in the top row is a detected word that has
+been filtered out. You are free to link it by hand anyway if it turns
+out to be right.
+
+Two boxes in the legend are buttons: **"filtered out as a
+hallucination"** and **"skipped filler word"**. Select a word and click
+one of them to mark it as such yourself - hallucination on the top row
+(what Whisper found), filler word on the bottom one (the lyrics). The
+word joins the list for the language of this song, so every later song
+in that language benefits; clicking again takes it off. The other three
+markings are measurements and are there for explanation only.
+
+**Cut** splits the selected word in two, **Merge** glues it to its
+right-hand neighbour. Both work on the top row as well as the bottom
+one. Saving invalidates the sentence linking, the timing and the video;
+cutting or merging in the lyrics also invalidates the saved stresses and
+the manual line timings, because the words get renumbered.
+
+**"Listen again..."** takes every place where the link is missing or
+weak and tries again, aimed at that place only. What is linked well and
+everything you linked by hand stays exactly as it is - those words are
+the anchors that decide where a place begins and ends and which lyrics
+belong in it. Per place the tool makes up to three candidates: Whisper
+on only that stretch of the vocal track, with the lines that belong
+there as a hint; the known lyrics laid straight onto the singing by the
+aligner; and one that lays the lyrics on the sung stretches itself, with
+the pauses as line boundaries - for sounds like "jalala" that the
+aligner cannot follow. The vocal track then judges them: do the words
+lie on real singing, how much of the singing of the place do they take
+up, does their number of syllables match the onsets it can hear, and did
+Whisper really hear the words or only read back its hint. A candidate
+that squeezes a line - more syllables per second than anyone sings - or
+that makes a line far shorter or longer than the same line elsewhere is
+not offered at all; the log says which one and why. A window follows
+with one row per place, the best candidate chosen and ticked; untick
+what you do not want or choose another candidate, and press **"Take"**.
+What you do not take stays as it is and comes up again the next time
+you press the button. After taking something over, the sentence linking
+and the timing have to be made again; your hand-made links stay on
+their word. Words that came in this way have their own colour in the
+top row: **lilac** for heard again, **sand** for laid on the singing.
+Below the new places the window lists what you took over before, each
+with its own tick; **"Clear the ticked earlier stretches"** takes out
+only what you ticked, and Whisper's own words come back there. Hover
+over a candidate to see how its score came about. **Stop** while it
+listens changes nothing.
+
+What it needs: the vocal track (Demucs, step 1.1 with vocal separation
+on) - without it the button says so and does nothing. The aligner
+candidate also needs forced alignment switched on in the settings, the
+aligner (whisperx) installed, and a known song language (not "auto");
+without those, only Whisper's answer is offered.
+
+Step 1.1 already does part of this by itself for a song transcribed for
+the first time: where the singing runs on for more than thirty seconds
+without a pause, the cut-up listening uses short pieces of about twelve
+seconds, and a stretch of five seconds or more of measured singing that
+is still unheard gets the lyrics that belong there laid onto it by the
+aligner, marked as aligned rather than heard. A project that was
+transcribed before keeps the old way; for such a project "Listen
+again..." is the way.
+
+### 2.1. Edit stress
+
+Click the syllable that carries the stress; click the marked one again
+to remove it. One stress per word. The original lines sit beside the
+karaoke lines, so the stress of the parody can be placed on that of the
+original. Saving redistributes the best-effort line duration on the
+basis of the stresses.
+
+### 2.3. Edit timing (waveform)
+
+Five tracks stacked up: the waveform of the **original**, the
+**original lyrics**, the waveform of the **karaoke**, the **karaoke
+lines** and the **vocal track**. The original and the vocal track are
+projected onto the karaoke timeline, so the peaks line up vertically
+even when the tempo differs.
+
+- **Clicking in a waveform, on the time bar or in the vocal track** puts
+  the playhead there and leaves a permanent grey tick behind to align
+  against. Playback keeps running.
+- **Dragging in the middle of a block** shifts the line; its start
+  **snaps to the playhead** when that is close by.
+- **Dragging an edge** (the cursor turns into ↔) stretches or shrinks.
+  A line never gets shorter than 0.2 s and never collides with another
+  line; crowd lines may overlap, and overlapping a disabled line is
+  allowed too.
+- Drag an **original sentence** and the karaoke lines linked to it move
+  along. It works the other way round as well: a karaoke line that is
+  linked one-to-one is mirrored in the original track.
+- **View: Blocks / Sentences / Words / Syllables.** In *Blocks* you drag
+  a whole block at once (the lines inside scale with it), in
+  *Sentences* a single line. In *Words* you drag or stretch one word and
+  in *Syllables* one syllable: only its own letters scale along, the
+  rest of the line stays where it is, so a pause between two words is
+  simply dragged open. The first and the last word are the edges of the
+  sentence and follow the same rules as in *Sentences*.
+- In *Words* a line under the words shows which words make one
+  sentence, and in *Syllables* a line under the syllables shows which
+  make one word. A crowd word inside a sentence is red in both views.
+- **Linked blocks follow**, a tick box, on by default: move or stretch a
+  sentence, a word or a syllable inside a block, and the same one in the
+  linked blocks moves the same way. Moving a whole block (the *Blocks*
+  view) stays per block. Where the change does not fit, that linked
+  block is left as it was, and a message under the editor says which
+  block.
+- **Line off/on** disables the selected line (or block, or word): it
+  turns grey, gets a mark in front of it and stays out of the render.
+  Switching it back on makes room among its neighbours by itself.
+- **The original's own word timing** (in *Words*): drag a word in the
+  original lane to move it, or its edge to stretch it, between its
+  neighbours - on the original's own clock, the karaoke lines stay
+  where they are. **Save original word timing** keeps these words apart
+  in `timing_original.json`, beside the karaoke text's `timing.json`:
+  for tests, and for a karaoke video of the original (2.4. Make video
+  with the original lyrics uses it when it is there). A sentence you
+  did not touch keeps its words spread evenly.
+- **Fetch back from original** marks the selected sentence - or, in
+  *Words* and *Syllables*, the selected word - see below at "Fetch back
+  from original (2.3)". A marked sentence wins over its single words.
+- **Reset original timing** throws away the manual corrections on the
+  original track and rebuilds the linking. Careful: it resets the
+  karaoke lines too.
+- **Save (timing.json)** saves the lines plus only those original
+  sentences that changed. **Close does not save.**
+
+### Edit damping
+
+Reachable from tab 1 as soon as "1.1. Detect words" has run. Red blocks
+damp a stretch of karaoke; the green blocks (**"Restore from
+original"**) do the opposite - there the matching stretch of the
+original is laid over the karaoke. That is meant for material Demucs
+removed while it should have stayed. Blue blocks are the same, but
+marked in the timing editor. Click in the waveform to place the
+playhead, drag a block or its edge, and **Remove** removes the selected
+block. No block lies over another. While playing you hear straight away
+what the blocks do, also before saving. **Save and apply** applies
+everything and exports again; **Close does not save.**
+
+## Which songs work well?
+
+The tool leans on what Whisper makes of the vocal track. A single voice
+singing intelligibly gives the best linking. Songs get difficult when a
+backing choir sings something *else* at the same time, when there are
+many short shouts in a row, or when an outro repeats nearly the same
+line six or seven times. Whisper often writes nothing down there, or it
+gets stuck and repeats one word dozens of times.
+
+You can spot it in the linking editor: many words with the blue-green
+border (timed but not linked) or the pink border (no match), usually
+towards the end of the song. The tool places those lines on the vocal
+energy, but the placement is then an estimate, and the waveform editor
+is your tool. The start and the middle of the song are usually accurate
+to a fraction of a second.
+
+When a second voice really does overlap, help it along with `[bg]` (see
+Text notation). For a tightly sung song with a single voice you usually
+need to do nothing.
+
+## Choices and settings
+
+Settings apply to the whole app (not per project), apart from the titles
+and the artist - those belong to the song and live on tab 1.
+
+- **Way of working (for new projects):** one choice instead of a row of
+  model settings. **High performance (default)** uses the best models
+  and every listening path that measured as a gain and takes the most
+  time. **Normal** uses somewhat faster models and fewer paths. **Quick
+  and dirty** uses the fastest models and only the best-tested path. The
+  choice only applies to new projects: a project follows it until its
+  first step and keeps it from then on. Below the choice it says
+  whether the Roformer environment is installed.
+- **Parallel detection:** original and karaoke at the same time (faster,
+  more memory; falls back to one at a time).
+- **Vocal-track analysis** (part of High performance and Normal): it uses
+  the separated vocal track to lengthen sustained notes, to place
+  "na-na" lines that were not transcribed on their energy pulses, to
+  give lyrics words that exact matching skipped a timing after all, and
+  to put an estimated line start on the vocal onset where it belongs.
+- **The song's rhythm:** where a song is sung tightly, the tool measures
+  for itself how long a line takes and how long a repeated sentence
+  ought to be, so a chorus that comes round four times stays the same
+  length everywhere. There is nothing for you to set.
+- **Diagnostics (local only):** writes the transcription history and
+  `timing_diagnostiek.txt` to `output/<title>/diagnostiek/`. Nothing is
+  sent anywhere.
+- **Kept versions of your own work:** `timing.json`,
+  `timing_auto.json` and `project.json` are copied before they are
+  overwritten, into `output/<title>/settings/history/`, named after the
+  moment they were replaced; the last ten of each are kept. If a run has
+  made a mess of a timing, close the program, copy the file you want out
+  of `history/` over the original and start again.
+- **Cache:** "Clear cache on start and exit" is off by default, and that
+  is deliberate - without a transcription in the cache the timing falls
+  back to even distribution. **Clear now** clears it once, for **all**
+  projects.
+- **Output folder:** where the project folders end up; a network
+  location (UNC) is allowed too. When you change it, existing projects
+  move along.
+- **Interface language:** Dutch/English (separate from the audio
+  language, which is detected from the lyrics). Takes effect after a
+  restart. Everything the program writes for you to read follows it:
+  the window, the log, the reports, this manual.
+- **Video text colours and font:** the colour before, during and after
+  singing, the crowd colour and the video background, plus the font
+  (`.ttf` from `assets/fonts`). Beside each text colour is the colour of
+  the **outline** around the letters of the line currently up; leave it
+  empty and the tool picks the contrasting colour itself. **Reset to
+  defaults** resets colours, outlines and font alike.
+- **Background image:** belongs to the song. A chosen image is kept in a
+  central collection (`background_001`, `background_002`, ...) and as a
+  copy in the project. Click a thumbnail and press **Use this one** (or
+  double-click it), or **Delete stored background** to remove it from
+  the collection - projects using it keep their own copy. **Remove
+  image** takes the background out of *this* project; when there is
+  none you see "None".
+- **Interface colours:** background, buttons, and the colour of a
+  button that is busy.
+- **Fetch back from original (2.3):** in the timing editor, point out a
+  sentence - or in the word or syllable view a single word - with
+  **Fetch back from original**. It turns blue in both tracks, and at
+  **1.4. Adjust karaoke** it is waiting as a blue block: the sound of the
+  original is put in place of the karaoke one-to-one, with a short fade
+  in and out. Handy for shouts that have disappeared from the karaoke
+  version.
+- **Music when rendering:** **Karaoke music** (the audio the timing was
+  made against), **Original music** or **Vocals only**; beside that you
+  choose which text appears: the karaoke text or the original lyrics.
+- **Volume:** the separated tracks keep the volume the separation gave
+  them, so a stretch fetched back from the original fits in without a
+  jump. The volume of the video is set once, at the render.
+- **Crowd lines in the video** are red from the moment they appear, so
+  the crowd knows its turn is coming. While a word is sung it sweeps in
+  the ordinary singing colour, and as soon as the word is done it is red
+  again.
+- **Language (phonetic timing):** the audio language is detected from
+  the lyrics. Dutch, English and French are built in; other languages
+  are created automatically.
+
+## What affects what
+
+Everything comes out of four source files through a chain of
+intermediate steps: the original, the karaoke version, the original
+lyrics and the karaoke text. Change something at the start of such a
+chain and almost everything after it falls away, and the app tells you
+which steps have to be redone. The full list is in
+`docs/dependencies.md`.
+
+Two of the connections are not obvious, and they explain most of the
+surprises:
+
+- through the filler-word priority, the **karaoke text** also steers the
+  word linking of the original lyrics, and hence the line timings;
+- the **original lyrics** travel to Whisper as the initial prompt and
+  are therefore part of the cache key: replacing the file can force a
+  full re-transcription. A correction in the linking editor deliberately
+  does *not*.
+
+What does *not* fall away matters just as much: changing the parody
+lyrics leaves the transcription and your manual word links untouched, a
+different logo only makes the video stale, and the rendered video is
+never discarded automatically.
+
+## Using the diagnostics
+
+When the timing goes wrong somewhere, look in
+`output/<title>/diagnostiek/timing_diagnostiek.txt`: one line per
+sentence with start/end/duration/syllable-count/quality plus automatic
+markers (too short, overlap). The top line shows the app version and the
+offset used. `transcriptie_<track>.json` keeps a timestamped run per
+detection, so it is visible whether and when a step was redone. If a
+language was created on the fly, it sits as `<code>.json` in the same
+diagnostics folder, so you can send the whole folder in one go. The
+day's log is `logs\<date>.log`; libraries that write a great deal (such
+as numba) only put their warnings in it.

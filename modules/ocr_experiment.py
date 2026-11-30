@@ -19,7 +19,9 @@ The videos and their truths are those of E.2.
 
 The readers: ``rapid1`` (the program's), ``rapid3`` (PP-OCRv6 small, comes
 with the package) and ``rapid3_latin`` (PP-OCRv5 with the model for Latin
-letters with accents, fetched by the helper at its first use).
+letters with accents, fetched by the helper at its first use); v1.0.153
+``parseq``: PARSeq on the lines rapid3 finds, word by word, rapid3 as the
+second meter.
 """
 from __future__ import annotations
 
@@ -37,7 +39,10 @@ logger = logging.getLogger(__name__)
 CODE = "E.3"
 JOB_KIND = "ocr_compare"
 #: Videos of each kind in the experiment (chosen the same way every time).
-PER_KIND = {"words": 10, "lines": 8, "text": 10}
+#: v1.0.154 (the owner: "test over de hele set"): every video. v1.0.156
+#: (32,000 rounds, about 25 days of computing; the owner: tests should end
+#: soon): a large sample, the same every time.
+PER_KIND = {"words": 40, "lines": 30, "text": 40}
 #: The kinds of truth, in the order of the report.
 KINDS = ("words", "lines", "text")
 
@@ -48,7 +53,7 @@ def data_dir(queue) -> Path:
     return work_queue.data_root(queue) / "ocr_experiment"
 
 
-def _pick(names: list[str], count: int) -> list[str]:
+def _pick(names: list[str], count: int | None) -> list[str]:
     return sorted(names, key=lambda n: hashlib.sha1(n.encode()).hexdigest()
                   )[:count]
 
@@ -74,7 +79,8 @@ def run_round(job: dict, queue, stop) -> dict:
         ocr = video_lyrics.make_ocr(engine)
     except video_lyrics.OcrUnavailable as exc:
         return {"failed": str(exc), "release": True}
-    with fetched(queue.root, job["id"], [payload["video"]]) as (path,):
+    with fetched(queue.root, job["id"], [payload["video"]],
+                 mirror=payload.get("mirror")) as (path,):
         try:
             read = video_lyrics.read_video(
                 path, ocr, stop=stop, cache=folder / "read", cache_name=name,
@@ -123,6 +129,9 @@ def run(context, report, cancelled) -> str:
     videos = choose(video_learning.gather(context, queue, report))
     version = work_queue.run_version(queue, CODE, __version__,
                                      test_panel.REMEASURE)
+    from .media_mirror import Mirror
+
+    mirror = Mirror.for_context(context)
     jobs = []
     for item in videos:
         for engine in video_lyrics.OCR_ENGINES:
@@ -130,10 +139,12 @@ def run(context, report, cancelled) -> str:
                 "id": work_queue.job_id(f"e3|{version}|{item['name']}|"
                                         f"{engine}"),
                 "kind": JOB_KIND, "class": f"e3:{engine}",
-                "needs": ["ffmpeg", "ocr", "ocr3"],
+                "needs": ["ffmpeg", "ocr", "ocr3"] + (
+                    ["parseq"] if engine in ("parseq", "together") else []),
                 "label": f"{item['name'][:50]} ({engine})",
-                "payload": {"video": item["video"], "name": item["name"],
-                            "engine": engine}})
+                "payload": mirror.tag_relative(
+                    {"video": item["video"], "name": item["name"],
+                     "engine": engine}, "video", queue.root)})
     steps = test_panel.Steps(report, CODE, len(jobs),
                              plan=[job["class"] for job in jobs],
                              forecast=work_queue.forecaster(queue, version))

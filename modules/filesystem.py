@@ -287,6 +287,47 @@ def warn_about_stray_store(paths: "ProjectPaths") -> Path | None:
     return stray
 
 
+def is_link(path) -> bool:
+    """A symbolic link or (Windows) a junction. ``pathlib`` and
+    ``os.walk`` follow a junction as if it were a folder."""
+    try:
+        if os.path.islink(path):
+            return True
+        return bool(getattr(os.path, "isjunction", lambda p: False)(path))
+    except OSError:
+        return False
+
+
+def walk_files(root: Path, skip=()) -> list[Path]:
+    """Every file under ``root``, sorted (v1.0.72). Folders named in
+    ``skip`` are not entered at all, and a link or junction is never
+    followed. On 20 October ``Path.rglob`` went round in circles through
+    ``helper\\kt_code\\<copy>\\helper`` (a junction back to ``helper``) and
+    held 30 GB before it was stopped."""
+    skip = set(skip)
+    found: list[Path] = []
+    stack = [Path(root)]
+    while stack:
+        folder = stack.pop()
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            path = Path(entry.path)
+            if is_link(path):
+                continue
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name not in skip:
+                        stack.append(path)
+                elif entry.is_file(follow_symlinks=False):
+                    found.append(path)
+            except OSError:
+                continue
+    return sorted(found)
+
+
 def _safe_iterdir(directory: Path):
     """The contents of a folder, empty when it cannot be read."""
     try:

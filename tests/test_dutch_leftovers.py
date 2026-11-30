@@ -118,8 +118,11 @@ CONTENT = {
     # B587: "woord " prefixes a stored label, the way "zin " does.
     "modules/damping_editor.py": {"herstel", "rechts", "verplaats",
                                   "woord", "zin"},
-    # The markup the user types in his karaoke text: [einde crowd].
-    "modules/karaoke_text.py": {"einde"},
+    # The markup the user types in his karaoke text: [einde crowd], and
+    # the duet tags [alle]/[samen]/[beide] (v1.0.66).
+    "modules/karaoke_text.py": {"alle", "einde", "samen"},
+    # Names a karaoke CD's legend gives the lines sung together.
+    "modules/cdg.py": {"samen"},
     "modules/song_text.py": {"einde", "geschat", "tekst"},
     # Level ids of the model register (printed through model_level_*).
     "modules/model_register.py": {"blok", "koppeling", "venster",
@@ -137,9 +140,20 @@ CONTENT = {
                           "onbekend", "regels", "versie", "woorden",
                           "zinnen"},
     "modules/timing_editor.py": {"rechts", "verplaats"},
+    # v1.0.167: the folder of the golden set the pages were made with.
+    "modules/golden_measure.py": {"regels"},
+    # v1.0.173: what winget says on a Dutch Windows.
+    "modules/tool_updates.py": {"geen"},
+    # v1.0.169: the folder of doubles the owner asked for.
+    "modules/cd_collection.py": {"dubbel"},
     "modules/timing_rules.py": {"duur"},
     # Colour roles of the video settings ("voor", "zang", "na").
     "modules/video.py": {"voor"},
+    "modules/cdg_render.py": {"voor"},
+    # v1.0.75: the owner's folder of check pictures, named so
+    "modules/cdg_fonts.py": {"controle"},
+    # v1.0.77: the owner's list of what was moved, named so
+    "modules/cdg_done.py": {"verplaatst"},
     # Keys of the transcription history, a stored format left alone.
     "modules/whisper.py": {"duur", "rekentijd", "tijdstip", "woorden"},
     # The fingerprint text stored in the measurement history.

@@ -227,9 +227,8 @@ def fetch(artist: str, title: str, cache: Path | None = None,
     synced = None
     raw = ""
     try:
-        page = lyrics_fetch.lrclib_page(artist, title, get, duration)
-        if page is not None:
-            raw = get(page)
+        raw = lyrics_fetch.lrclib_raw(artist, title, get, duration) or ""
+        if raw:
             synced = from_lrclib(raw)
     except (lyrics_fetch.FetchError, OSError, ValueError):
         return None                     # not reached: asked again later

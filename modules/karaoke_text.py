@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from .translations import t
 
@@ -74,6 +74,45 @@ def is_pause(text: str) -> bool:
     return text.strip() == PAUSE_TOKEN
 
 
+#: v1.0.66: who sings a line in a duet. ``[A]``, ``[B]``, ``[AB]`` (or
+#: ``[A+B]``, ``[A&B]``) and ``[all]`` (``[alle]``, ``[samen]``,
+#: ``[both]``, ``[beide]``): alone on a line it holds for the lines that
+#: follow, at the start of a line for that line only; ``[-]`` ends it.
+#: ``[A=Bryn]`` alone on a line gives a singer its name for the legend.
+#: Capitals only, so a lower-case word in brackets stays text.
+_SINGER_RE = re.compile(r"^\[([A-F](?:\s*[+&]?\s*[A-F])*|-)\]\s*")
+_SINGER_ALL_RE = re.compile(r"(?i)^\[(all|alle|samen|both|beide)\]\s*")
+_SINGER_NAME_RE = re.compile(r"^\[([A-F](?:\s*[+&]?\s*[A-F])*)\s*=\s*"
+                             r"([^\]]+)\]$")
+#: Stands for "every singer" until the text is read to its end.
+_ALL = "*"
+
+
+def _singer_code(raw: str) -> str:
+    """``"B + A"`` -> ``"AB"``: the letters, sorted, each once."""
+    return "".join(sorted(set(re.findall(r"[A-F]", raw))))
+
+
+def _singer_tag(text: str) -> tuple[str | None, str]:
+    """The singer tag at the start of ``text``: ``(code, rest)``.
+
+    ``code`` is ``None`` without a tag, ``""`` for ``[-]`` and
+    :data:`_ALL` for ``[all]``."""
+    found = _SINGER_ALL_RE.match(text)
+    if found:
+        return _ALL, text[found.end():].strip()
+    found = _SINGER_RE.match(text)
+    if not found:
+        return None, text
+    code = "" if found.group(1) == "-" else _singer_code(found.group(1))
+    return code, text[found.end():].strip()
+
+
+def singer_label(code: str) -> str:
+    """How a singer code shows in the video: ``"AB"`` -> ``"A+B"``."""
+    return "+".join(code)
+
+
 @dataclass(frozen=True)
 class TextLine:
     """One logical text line for the karaoke video."""
@@ -100,6 +139,10 @@ class TextLine:
     #: as bg, which made the sentence disappear from the coupling and
     #: from the original lane of the editor.
     bg_words: frozenset[int] = frozenset()
+    #: v1.0.66: who sings this line in a duet - the letters of the
+    #: singers (``"A"``, ``"B"``, ``"AB"``), empty when the text names
+    #: nobody. See :data:`_SINGER_RE`.
+    singer: str = ""
 
 
 def _parse_inline(text: str, block_crowd: bool, block_bg: bool = False
@@ -165,8 +208,19 @@ def parse_lines(path: Path) -> tuple[TextLine, ...]:
     bg = False
     block = 0
     saw_line = False
+    singer = ""
     for raw in path.read_text(encoding="utf-8").splitlines():
         stripped = raw.strip()
+        # v1.0.66: duet tags - a name for the legend, or who sings.
+        if _SINGER_NAME_RE.match(stripped):
+            continue
+        code, rest = _singer_tag(stripped)
+        line_singer = singer
+        if code is not None:
+            if not rest:
+                singer = code
+                continue
+            line_singer, stripped = code, rest
         lowered = stripped.lower()
         if lowered in _CROWD_START:
             crowd = True
@@ -225,9 +279,16 @@ def parse_lines(path: Path) -> tuple[TextLine, ...]:
             lines.append(TextLine(index=len(lines), text=text_value,
                                   crowd=is_crowd, block=block,
                                   crowd_words=crowd_words, bg=is_bg_line,
-                                  bg_words=bg_words))
+                                  bg_words=bg_words, singer=line_singer))
         if close_crowd_after:
             crowd = False
+    if any(line.singer == _ALL for line in lines):
+        everyone = "".join(sorted({letter for line in lines
+                                   for letter in line.singer
+                                   if letter != _ALL}
+                                  | set(_names(path)))) or "AB"
+        lines = [replace(line, singer=everyone) if line.singer == _ALL
+                 else line for line in lines]
     if crowd:
         logger.warning(t("log_karaoke_text_open_crowd"))
     if bg:
@@ -236,3 +297,27 @@ def parse_lines(path: Path) -> tuple[TextLine, ...]:
                 len(lines), sum(1 for line in lines if line.crowd),
                 sum(1 for line in lines if line.bg))
     return tuple(lines)
+
+
+def _names(path: Path) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        found = _SINGER_NAME_RE.match(raw.strip())
+        if found:
+            names[_singer_code(found.group(1))] = found.group(2).strip()
+    return names
+
+
+def singers(path: Path) -> dict | None:
+    """v1.0.66: who sings what, for the render - ``None`` when the text
+    names no singers (an ordinary song).
+
+    ``{"names": {"A": "Bryn", ...}, "lines": [[index, "A"], ...]}`` -
+    plain values, so that a helper can render it too. ``names`` holds
+    what ``[A=Bryn]`` gave, ``lines`` every line that has a singer.
+    """
+    lines = parse_lines(path)
+    sung = [[line.index, line.singer] for line in lines if line.singer]
+    if not sung:
+        return None
+    return {"names": _names(path), "lines": sung}

@@ -73,6 +73,30 @@ def _load_mono_16k(audio_path):
         return None
 
 
+#: v1.0.98: the aligner taken for a language that has none.
+FALLBACK_LANGUAGE = "en"
+
+
+#: v1.0.100 (31 October, 1.5.22 in the program: "Cannot copy out of meta
+#: tensor" twice): two rounds loading the aligner at the same moment
+#: trip over each other in transformers; one load at a time, and once
+#: more when it still fails that way.
+_LOAD_LOCK = __import__("threading").Lock()
+
+
+def _load_align(whisperx, language: str, device: str):
+    with _LOAD_LOCK:
+        try:
+            return whisperx.load_align_model(language_code=language,
+                                             device=device)
+        except (NotImplementedError, RuntimeError) as exc:
+            if "meta" not in str(exc):
+                raise
+            logger.info(t("log_forced_alignment_again"), language)
+        return whisperx.load_align_model(language_code=language,
+                                         device=device)
+
+
 def refine(audio_path, segments: tuple[Segment, ...], language: str,
            device: str = "cpu") -> tuple[Segment, ...]:
     """Return segments with refined word times.
@@ -85,8 +109,18 @@ def refine(audio_path, segments: tuple[Segment, ...], language: str,
     try:
         import whisperx  # type: ignore
 
-        model_a, metadata = whisperx.load_align_model(
-            language_code=language, device=device)
+        try:
+            model_a, metadata = _load_align(whisperx, language, device)
+        except ValueError:
+            # v1.0.98 (29 October, C.8 on Pav: Whisper took Ray Charles
+            # for Somali, for which there is no aligner): a language
+            # without an aligner is aligned as English rather than not
+            if language == FALLBACK_LANGUAGE:
+                raise
+            logger.info(t("log_forced_alignment_fallback"), language,
+                        FALLBACK_LANGUAGE)
+            model_a, metadata = _load_align(whisperx, FALLBACK_LANGUAGE,
+                                            device)
         raw = [{"start": s.start, "end": s.end, "text": s.text}
                for s in segments]
         # Pass the audio in-process (mono 16k ndarray) instead of a path,

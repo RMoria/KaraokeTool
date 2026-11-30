@@ -66,5 +66,6 @@ def test_the_installer_checks_what_it_fetched() -> None:
         encoding="cp1252")
     assert 'set "COPIED=%ERRORLEVEL%"' in text
     assert "if %COPIED% GEQ 8" in text
-    assert '__version__ = \\"%HELPER_VERSION%\\"' in text
+    # v1.0.159: the helper version of what it fetched
+    assert 'HELPER_VERSION = \\"%HELPER_VERSION%\\"' in text
     assert b"\r\n" in (ROOT / "helper" / "install_helper.bat").read_bytes()

@@ -57,8 +57,7 @@ BUILTIN: tuple[Site, ...] = (
     Site("lrclib", "LRCLIB", "https://lrclib.net"),
 )
 #: The first order when the private parts are there too (as before).
-FIRST_ORDER = ("songteksten", "genius", "lrclib", "letras", "songtexte",
-               "azlyrics")
+FIRST_ORDER = ("songteksten", "genius", "lrclib", "songtexte")
 
 
 def builtin_sites() -> tuple[Site, ...]:
@@ -161,7 +160,8 @@ def try_site(name: str, artist: str, title: str, fetch=None) -> str:
         page = finder(artist, title, fetch)
         if page is None:
             return t("lyrics_sites_try_no_page")
-        raw = fetch(page)
+        raw = str(page) if isinstance(page, lyrics_fetch.Text) \
+            else fetch(page)
         lines = lyrics_fetch.parse_lyrics(name, raw)
     except (lyrics_fetch.FetchError, OSError, ValueError) as exc:
         return t("lyrics_sites_try_failed").format(error=str(exc)[:200])

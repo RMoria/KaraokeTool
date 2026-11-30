@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 #: Raised when the setup part of KaraokeToolGUI.bat does something new.
-SETUP_LEVEL = 2
+SETUP_LEVEL = 3   # v1.0.70: the text reader is installed by the start
 MARKER = "karaoketool_setup.txt"
 
 

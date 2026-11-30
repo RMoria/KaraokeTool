@@ -192,26 +192,6 @@ def test_whisper_goes_before_the_aligners() -> None:
 
 # ---- B790: E.7 with three texts -------------------------------------------------
 
-def test_combined_text_takes_the_videos_lines_where_they_differ() -> None:
-    from modules import video_on_original as vo
-
-    internet = ["first line here", "second line here", "third line here"]
-    video = ["first line here", "second line hero", "an extra line only seen",
-             "third line here"]
-    together = vo.combine_texts(internet, video)
-    assert together == ["first line here", "second line hero",
-                        "an extra line only seen", "third line here"]
-
-
-def test_combined_keeps_lines_only_the_internet_has() -> None:
-    from modules import video_on_original as vo
-
-    internet = ["one two three four", "five six seven eight",
-                "nine ten eleven twelve"]
-    video = ["one two three four", "nine ten eleven twelve"]
-    assert vo.combine_texts(internet, video) == internet
-
-
 def test_song_texts_leave_out_what_is_missing_or_the_same() -> None:
     from modules import video_on_original as vo
 
@@ -222,7 +202,7 @@ def test_song_texts_leave_out_what_is_missing_or_the_same() -> None:
     both = vo.song_texts(["one two three", "four five six",
                           "only online here"],
                          ["one two three", "four five sex", "seven"])
-    assert set(both) == {"internet", "video", "combined"}
+    assert set(both) == {"internet", "video"}           # v1.0.134
 
 
 def test_the_folder_has_a_text_per_kind(tmp_path, monkeypatch) -> None:
@@ -481,7 +461,7 @@ NEW_KEYS = ("jamendo_variant_all_but", "adopt_words_button",
             "adopt_words_tip", "adopt_words_ask", "adopt_words_done",
             "log_words_adopted", "vo_alone3_cols", "vo_alone3_total",
             "vo_alone3_legend", "vo_text_internet", "vo_text_video",
-            "vo_text_combined", "model_name_b791", "log_own_choice",
+            "model_name_b791", "log_own_choice",
             "log_own_choice_failed", "log_store_pending",
             "log_store_flushed", "log_store_tidied",
             "log_store_away_worker", "helper_store_away",

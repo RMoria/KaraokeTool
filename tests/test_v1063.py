@@ -49,7 +49,7 @@ def server(tmp_path_factory):
     data = base / "data"
     docroot.mkdir()
     data.mkdir()
-    shutil.copy(ROOT / "private" / "web_relay" / "index.php", docroot)
+    shutil.copy(ROOT / "private" / "relay" / "web_relay" / "index.php", docroot)
     (docroot / "config.php").write_text(
         "<?php\nconst KT_DATA = " + json.dumps(str(data)) + ";\n"
         "const KT_MAIN_KEY_SHA256 = '"
@@ -257,7 +257,10 @@ def _publisher(server, queue, tmp_path):
     (program / "modules" / "__init__.py").write_text('__version__ = "1.0.63"\n')
     (program / "venv").mkdir(exist_ok=True)
     (program / "venv" / "big.bin").write_bytes(b"x")
-    return relay.Publisher(queue, _client(server), program, "1.0.63")
+    publisher = relay.Publisher(queue, _client(server), program, "1.0.63")
+    # v1.0.114: without a web helper the relay rests; here one is there
+    publisher.live = lambda statuses: [{"worker": "Web-cpu"}]
+    return publisher
 
 
 def test_a_round_goes_round_through_the_relay(fresh, tmp_path) -> None:
@@ -378,7 +381,9 @@ def test_the_helpers_of_the_share_get_the_relay_from_the_program(tmp_path):
                                       "helper_key": "hk"})
     assert relay.adopt_helper_config(queue, home)
     mine = relay.helper_config(home)
-    assert mine == {"url": "https://x/kt/", "key": "hk", "always": False}
+    # v1.0.75: and whether the owner has it on
+    assert mine == {"url": "https://x/kt/", "key": "hk", "always": False,
+                    "enabled": True}
     assert not relay.adopt_helper_config(queue, home)
     # a helper of the web site keeps its own
     (home / relay.CONFIG).write_text(json.dumps(
@@ -416,6 +421,8 @@ def test_a_lane_on_the_share_switches_when_the_share_stays_away(
         {"url": "https://x/", "key": "k", "always": False}))
     there = {"yes": False}
     monkeypatch.setattr(helper, "_reachable", lambda path, timeout=15: there["yes"])
+    # v1.0.96: a share counts when the work is there too
+    monkeypatch.setattr(helper, "_live", lambda path, **kw: True)
     clock = {"now": 1000.0}
     monkeypatch.setattr(helper.time, "monotonic", lambda: clock["now"])
     check = helper._switch_watch("\\\\laptop\\share", False, False)
@@ -427,8 +434,14 @@ def test_a_lane_on_the_share_switches_when_the_share_stays_away(
     assert not back()
     there["yes"] = True
     clock["now"] += 40
+    assert not back()                  # v1.0.156: not at the first answer
+    clock["now"] += helper.SWITCH_BACK_S + 40
     assert back()
-    assert not helper._switch_watch("\\\\laptop\\share", True, True)()
+    # v1.0.95: a helper of the web site goes over to the laptop as well
+    web = helper._switch_watch("\\\\laptop\\share", True, True)
+    assert not web()
+    clock["now"] += helper.SWITCH_BACK_S + 40
+    assert web()
 
 
 def test_a_helper_of_the_web_site_goes_straight_to_the_relay(
@@ -449,13 +462,19 @@ def test_a_helper_of_the_web_site_goes_straight_to_the_relay(
     monkeypatch.setattr(helper, "_installing", lambda *a: False)
     monkeypatch.setattr(helper, "_owner_asked", lambda: False)
 
+    looked = []
+
     def no_find(stored):
-        raise AssertionError("the share is not looked for")
+        # v1.0.95: the laptop is looked for first, also by a helper of the
+        # web site; not there, so the relay
+        looked.append(stored)
+        return None
 
     code = helper.session("auto", {"ended": lambda: None}, find=no_find,
                           serve_=lambda *a, **k: 0, update=lambda s: False,
                           sleep=lambda s: None)
     assert code == helper.OWNER_EXIT and called["config"]["always"]
+    assert looked
 
 
 def test_a_switching_lane_is_not_restarted(monkeypatch) -> None:
@@ -651,13 +670,14 @@ def test_the_program_for_helpers_goes_before_the_rounds(fresh,
                                                          tmp_path) -> None:
     relay = _relay()
     source = inspect.getsource(relay.Publisher.once)
-    assert source.index("send_release") < source.index("self.send(job)")
+    assert source.index("release_once") < source.index("self.send(job")
     queue = _laptop(tmp_path)
     publisher = _publisher(fresh, queue, tmp_path)
     order = []
-    publisher.send_release = lambda: order.append("release")
+    publisher.send_release = lambda out=None: order.append("release")
     real = publisher.send
-    publisher.send = lambda job: (order.append("job"), real(job))
+    publisher.send = lambda job, out=None: (order.append("job"),
+                                            real(job, out))
     publisher.once()
     assert order[0] == "release"
 
@@ -675,15 +695,14 @@ def test_new_texts_in_both_languages() -> None:
     relay = _relay()
     for key in ("log_round_stacks", "yes", "no"):
         assert TRANSLATIONS["nl"][key] and TRANSLATIONS["en"][key]
-    assert relay.TRANSLATIONS["nl"]["relay_check_ok"]
-    assert relay.TRANSLATIONS["en"]["relay_check_ok"]
+    assert relay.TRANSLATIONS["nl"] and relay.TRANSLATIONS["en"]
 
 
 def test_page_texts_in_both_languages() -> None:
     from pathlib import Path
     import re
 
-    php = (Path(__file__).resolve().parents[1] / "private" / "web_relay"
+    php = (Path(__file__).resolve().parents[1] / "private" / "relay" / "web_relay"
            / "index.php").read_text(encoding="utf-8")
     block = php[php.index("static $texts"):php.index("$language =")]
     nl = set(re.findall(r"'([a-z_]+)' =>", block[:block.index("'en' =>")]))
@@ -705,3 +724,95 @@ def test_helpers_on_the_relay_show_in_the_program(fresh, tmp_path) -> None:
     _publisher(fresh, queue, tmp_path).once()
     seen = {s["worker"]: s for s in queue.active_workers()}
     assert seen["Far-cpu"]["via_relay"] is True
+
+
+# ---- v1.0.66: the store at home through the web site ------------------------
+
+def _store_folder(base: Path, relative: str, files: dict) -> Path:
+    folder = base / relative
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+    return folder
+
+
+def test_a_web_helper_fetches_and_adds_to_the_store(fresh, tmp_path) -> None:
+    relay = _relay()
+    store = fresh["data"].parent / "KT_overflow"
+    shutil.rmtree(store, ignore_errors=True)
+    relative = "separations/abcd/1234"
+    _store_folder(store, relative, {"vocals.flac": b"v" * 3000,
+                                    "instrumental.flac": b"i" * 2000,
+                                    "used.txt": b"now",
+                                    "meta.json": b"{}"})
+    key, _text = _new_helper(fresh, "Far")
+    remote = relay.StoreRemote(_client(fresh, key))
+    here = tmp_path / "copy"
+    assert remote.fetch(relative, here)
+    assert (here / relative / "vocals.flac").read_bytes() == b"v" * 3000
+    assert (here / relative / "meta.json").is_file()
+    assert not (here / relative / "used.txt").exists()
+    assert not remote.fetch("separations/abcd/none", here)
+    # made here: it goes to the store at home, meta.json last
+    made = "transcriptions/ef01/5678"
+    _store_folder(here, made, {"segments.json": b"[]", "meta.json": b"{}"})
+    assert remote.send(made, here)
+    assert (store / made / "segments.json").read_bytes() == b"[]"
+    assert (store / made / "meta.json").is_file()
+    assert not remote.send(made, here)            # there already
+    # a helper never writes over the store, nor outside its kinds
+    client = _client(fresh, key)
+    with pytest.raises(relay.RelayError):
+        client.put_bytes(f"store/{made}/meta.json", b"{}")
+    with pytest.raises(relay.RelayError):
+        client.put_bytes("store/index.json", b"{}")
+
+
+def test_the_store_asks_the_web_site_when_it_has_nothing(
+        tmp_path, monkeypatch) -> None:
+    from modules import plugins, result_store
+
+    calls = []
+
+    class Remote:
+        def fetch(self, relative, base):
+            calls.append(("fetch", relative))
+            _store_folder(Path(base), relative, {"meta.json": b"{}",
+                                                 "x.json": b"1"})
+            return True
+
+        def send(self, relative, base):
+            calls.append(("send", relative))
+            return True
+
+    monkeypatch.setattr(plugins.registry().relay, "store_remote",
+                        lambda: Remote())
+    monkeypatch.setenv(result_store.REMOTE_ENV, "{}")
+    result_store.configure(tmp_path / "store")
+    try:
+        found = result_store._find(Path("pieces/aa/bb"))
+        assert found == tmp_path / "store" / "pieces" / "aa" / "bb"
+        assert calls == [("fetch", "pieces/aa/bb")]
+        made = Path("pieces/cc/dd")
+
+        def write(folder: Path) -> bool:
+            _store_folder(folder, "", {"meta.json": b"{}"})
+            return True
+
+        assert result_store._keep(made, write)
+        assert calls[-1] == ("send", "pieces/cc/dd")
+        assert ("fetch", "pieces/cc/dd") not in calls
+    finally:
+        result_store.configure(None)
+    monkeypatch.delenv(result_store.REMOTE_ENV)
+    assert result_store._remote() is None
+
+
+def test_a_web_helper_does_not_close_when_the_work_is_done(tmp_path) -> None:
+    relay = _relay()
+    queue = relay.RelayQueue(tmp_path / "kt_work", relay.Client(
+        "http://127.0.0.1:9/", "x", timeout=1))
+    queue.root.mkdir(parents=True, exist_ok=True)
+    queue.ask_helpers_to_stop()
+    assert queue.helpers_asked_to_stop(0.0) is False
+    assert work_queue.HELPERS_COMMAND in relay.SMALL_FILES

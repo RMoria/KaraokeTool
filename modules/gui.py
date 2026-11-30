@@ -41,6 +41,8 @@ from .pipeline import AppContext, AnalyseResult, PipelineError
 logger = logging.getLogger(__name__)
 
 #: v1.0.51 (B749): how often the row of helpers is read again.
+#: v1.0.98: how often the board of the tests is drawn again.
+BOARD_LOOK_MS = 2000
 HELPER_LOOK_MS = 5000
 #: v1.0.55 (B764): a helper with less free disk than this says so.
 LOW_ROOM_GB = 5.0
@@ -63,14 +65,62 @@ _OUTLINE_OF = {"color_before": "outline_before",
 _CLUSTER_FRAGMENT_MIN_H = 140
 
 
+def manual_text(language: str) -> str:
+    """v1.0.84: the manual, all of it in the chosen language
+    (``docs/manual_<language>.md``), with the pieces of the private parts
+    that are installed (:func:`modules.plugins.manual_pieces`).
+
+    Raises:
+        OSError: When there is no manual at all.
+    """
+    from pathlib import Path as _Path
+
+    from . import plugins
+
+    docs = _Path(__file__).resolve().parents[1] / "docs"
+    language = language if language in ("nl", "en") else "en"
+    for name in (f"manual_{language}.md", "manual_en.md", "manual.md"):
+        if (docs / name).is_file():
+            text = (docs / name).read_text(encoding="utf-8")
+            break
+    else:
+        raise OSError(t("help_missing"))
+    pieces = plugins.manual_pieces(language)
+    if pieces:
+        text += "\n\n## " + t("help_private_title") + "\n\n" + \
+            t("help_private_intro") + "\n"
+        for title, piece in pieces:
+            body = "\n".join(("#" + line) if line.startswith("#") else line
+                             for line in piece.strip().splitlines())
+            text += f"\n### {title}\n\n{body}\n"
+    return text
+
+
 def _app_icon() -> QIcon:
-    """The app icon (window title + Windows taskbar); empty if missing."""
+    """The app icon (window title + Windows taskbar); empty if missing.
+
+    v1.0.67: the owner saw the plain icon on the taskbar. Every picture
+    there is goes in (the .ico and the PNGs, so a size the .ico reader
+    cannot give still has one), and what came of it is logged once - an
+    empty icon is the reason Windows falls back on its own."""
     icons = Path(__file__).resolve().parent.parent / "assets" / "icons"
-    for name in ("karaoketool.ico", "karaoketool.png"):
+    found = QIcon()
+    for name in ("karaoketool.ico", "karaoketool_256.png",
+                 "karaoketool.png"):
         candidate = icons / name
         if candidate.exists():
-            return QIcon(str(candidate))
-    return QIcon()
+            found.addFile(str(candidate))
+    sizes = [f"{size.width()}" for size in found.availableSizes()]
+    if not _ICON_SAID:
+        _ICON_SAID.append(True)
+        if found.isNull():
+            logger.warning(t("log_app_icon_missing"), icons)
+        else:
+            logger.debug(t("log_app_icon_sizes"), ",".join(sizes) or "-")
+    return found
+
+
+_ICON_SAID: list = []
 
 
 #: Task for the background thread: (progress, message) -> result.
@@ -205,6 +255,59 @@ class WaveformWidget(QWidget):
         painter.end()
 
 
+_NOTED_AT = [-1e9]
+
+
+def gather_helpers(context) -> dict:
+    """v1.0.106: everything the helper row shows, read from the share (no
+    Qt here - it runs beside the window): the statuses (a round without an
+    end time gets one from the speeds), this program while it prepares or
+    finishes a test, the helpers that went quiet, and the computers that
+    stopped for an update and did not come back."""
+    import time as _time
+
+    from . import work_queue
+
+    queue = work_queue.queue_for(context)
+    statuses = queue.active_workers()
+    # v1.0.132: the times of every answer, also of tests not running now
+    # (once a minute)
+    if _time.monotonic() - _NOTED_AT[0] >= 60.0:
+        _NOTED_AT[0] = _time.monotonic()
+        try:
+            queue.note_done_speeds()
+        except OSError:
+            pass
+    speeds = queue.read_speeds()
+    # v1.0.69: a round that began before its kind was timed gets its end
+    # time as soon as one computer has done one
+    for status in statuses:
+        if status.get("state") == "working" and \
+                not isinstance(status.get("until"), (int, float)):
+            found = work_queue.round_progress(status, speeds=speeds)
+            if found is not None and found.get("left_s") is not None:
+                status["until"] = _time.time() + found["left_s"]
+    # v1.0.90: this program shows itself while it prepares or finishes a
+    # test, also when no run of rounds writes its status meanwhile
+    try:
+        own = work_queue.own_worker()
+        if work_queue.doing_now() and not any(
+                str(st.get("worker", "")) == own for st in statuses):
+            statuses.append({"worker": own, "state": "waiting"})
+            if not work_queue.running():
+                queue.status(own, "waiting", "cpu")
+    except Exception:  # noqa: BLE001 - a view, never the run
+        pass
+    stopped = queue.stopped_after_update()
+    return {"statuses": statuses, "silent": queue.silent_workers(),
+            "holding": queue.silent_holders(),
+            "stopped": stopped, "neatly": queue.stopped_workers(),
+            "stuck": [item for item in stopped if item["minutes"] >= 30],
+            # v1.0.151: the computers big to small, as they take rounds
+            "order": work_queue.size_order(
+                speeds, [str(st.get("worker", "")) for st in statuses])}
+
+
 class MainWindow(QMainWindow):
     """Main window of Karaoke Tool."""
 
@@ -233,17 +336,7 @@ class MainWindow(QMainWindow):
                     context.config.video,
                     **{k: "" for k in pipeline.VIDEO_TITLE_KEYS})))
         self._worker: _Worker | None = None
-        self._phase_text = ""
         self._phase_start = 0.0
-        # B368: whether the seconds counter may refresh. That used to
-        # hang off ``self._progress.maximum() == 0``, but that widget IS
-        # the first test bar - the moment the test panel put a project
-        # counter on it (B357) the clock stood still, and that read as a
-        # hang.
-        self._show_elapsed = False
-        self._elapsed_timer = QTimer(self)
-        self._elapsed_timer.setInterval(1000)
-        self._elapsed_timer.timeout.connect(self._tick_elapsed)
         self._analyse_results: dict[str, AnalyseResult] = {}
         self._cluster_boxes: list[tuple[QCheckBox, str, int]] = []
         self._extra_labels: dict[str, QLabel] = {}
@@ -407,6 +500,11 @@ class MainWindow(QMainWindow):
         new_button = QPushButton(t("new_project"))
         new_button.clicked.connect(self._new_project)
         layout.addWidget(new_button)
+        # v1.0.104 (the owner): a parody on the timing of a song at 100 %
+        hundred_button = QPushButton(t("from_hundred_button"))
+        hundred_button.setToolTip(t("from_hundred_tip"))
+        hundred_button.clicked.connect(self._from_hundred)
+        layout.addWidget(hundred_button)
         self._delete_button = QPushButton(t("delete_project"))
         self._delete_button.clicked.connect(self._delete_project)
         self._delete_button.setEnabled(bool(self._context.config.song.title))
@@ -644,6 +742,41 @@ class MainWindow(QMainWindow):
         # video title; the folder name stays the safe _-variant (B70).
         self._switch_instance(title, is_new=True, display_name=name.strip())
 
+    def _from_hundred(self) -> None:
+        """v1.0.104: a new project from a song at 100 %."""
+        from . import from_hundred, from_hundred_dialog, video_trial
+
+        items = from_hundred.sources(
+            video_trial.videos_folder(self._context))
+        if not items:
+            QMessageBox.information(self, t("from_hundred_title"),
+                                    t("from_hundred_none"))
+            return
+        dialog = from_hundred_dialog.FromHundredDialog(self, items)
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+        source = dialog.chosen()
+        if source is None:
+            return
+        name, ok = QInputDialog.getText(
+            self, t("new_project_title"), t("new_project_prompt"))
+        title = filesystem.safe_name(name) if ok else ""
+        if not title:
+            return
+        self._switch_instance(title, is_new=True, display_name=name.strip())
+        if self._context.config.song.title != title:
+            return                       # the switch did not happen
+        try:
+            done = from_hundred.make_project(
+                self._context.paths, source, dialog.parody_lines())
+        except Exception:  # noqa: BLE001 - said, not a crash
+            logger.exception(t("log_from_hundred_failed"))
+            QMessageBox.warning(self, t("from_hundred_title"),
+                                t("from_hundred_failed"))
+            return
+        self._log(t("from_hundred_done").format(
+            made=len(done["made"]), kept=len(done["kept"]), title=title))
+
     def _switch_instance(self, title: str, is_new: bool,
                          display_name: str = "") -> None:
         """Switch to a project instance without moving files.
@@ -828,6 +961,12 @@ class MainWindow(QMainWindow):
         self._collect_button.setEnabled(False)
         self._collect_button.clicked.connect(self._do_collect_videos)
         actions_layout.addWidget(self._collect_button)
+        # v1.0.83: the karaoke CDs to videos; v1.0.89 (the owner): in the
+        # row with the other buttons, 2.7
+        cdg_button = QPushButton(t("cdg_videos_button"))
+        cdg_button.setToolTip(t("cdg_videos_button_tip"))
+        cdg_button.clicked.connect(self._make_cdg_videos)
+        actions_layout.addWidget(cdg_button)
         actions_layout.addStretch()
         layout.addWidget(actions)
 
@@ -853,6 +992,19 @@ class MainWindow(QMainWindow):
         timing_layout.addWidget(self._timing_list)
         layout.addWidget(timing_group, stretch=1)
         return tab
+
+    def _make_cdg_videos(self) -> None:
+        """v1.0.83: choose the discs and how, then the videos are made by
+        the helpers - beside the tests when they run."""
+        from . import cdg_videos
+
+        if not cdg_videos.choose(self, self._context):
+            return
+        if self.tests_busy():
+            self.add_tests_by_code([cdg_videos.CODE], first=True)
+            self._log(t("cdg_videos_queued"))
+        else:
+            self.start_tests_by_code([cdg_videos.CODE])
 
     def _show_timing_lines(self) -> None:
         """Show the karaoke text coloured by timing confidence."""
@@ -1091,6 +1243,9 @@ class MainWindow(QMainWindow):
                     "start": line.start, "end": line.end,
                     "rows": [karaoke_index], "crowd": True})
             originals.sort(key=lambda o: o["start"])
+            # v1.0.87: the original's own word timing, when kept
+            pipeline.attach_original_words(
+                originals, pipeline.original_word_timing(context))
             return {"timed": timed, "peaks": peaks, "duration": duration,
                     "original_peaks": original_peaks,
                     "vocal_peaks": vocal_peaks,
@@ -1137,6 +1292,13 @@ class MainWindow(QMainWindow):
                               + len(restore_words or ()))
                              if (restore_rows or restore_words) else ""))
                 self._show_timing_lines()
+
+            def save_original_words(lines: list) -> None:
+                path = pipeline.save_original_word_timing(
+                    context, lines, payload.get("regions") or ())
+                self._log(t("original_words_saved").format(
+                    count=sum(1 for line in lines if line.get("by_hand")),
+                    total=len(lines), path=path))
 
             def reset_original() -> dict:
                 pipeline.clear_original_overrides(context)
@@ -1218,6 +1380,9 @@ class MainWindow(QMainWindow):
                                                 context)),
                                         block_links=pipeline.block_links(
                                             context),           # B601
+                                        # v1.0.87: the original's words
+                                        on_save_original_words=lambda lines:
+                                        save_original_words(lines),
                                         # v1.0.61 (B794)
                                         on_relay_words=lambda lines, rows:
                                         pipeline.relay_words(context, lines,
@@ -1313,7 +1478,6 @@ class MainWindow(QMainWindow):
             self._refresh_video_button()
             self._progress.setRange(0, 100)
             self._progress.setValue(100)
-            self._status.setText(t("video_done_status"))
             self._video_progress.setRange(0, 100)  # B278
             self._video_progress.setValue(100)
             self._video_status.setText(t("video_done_status"))
@@ -1418,7 +1582,6 @@ class MainWindow(QMainWindow):
             projects, files = result
             message_text = t("collect_done").format(
                 projects=projects, files=files, folder=destination)
-            self._status.setText(message_text)
             self._video_status.setText(message_text)
 
         self._run(task, on_done, cancel_event=cancel)
@@ -1797,6 +1960,11 @@ class MainWindow(QMainWindow):
         pick = QPushButton(t("choose_file"))
         pick.clicked.connect(self._pick_background)
         bg_row.addWidget(pick)
+        # v1.0.66: into the store only, also without a song (preparing)
+        add = QPushButton(t("background_add"))
+        add.setToolTip(t("background_add_tip"))
+        add.clicked.connect(self._add_backgrounds)
+        bg_row.addWidget(add)
         # B480: was "Back to default", and after pressing it the picture
         # said 'default' - while there simply was no picture any more.
         self._bg_clear_button = QPushButton(t("background_remove"))
@@ -1839,10 +2007,14 @@ class MainWindow(QMainWindow):
         a glance which one is on - and only then can it be deleted from
         the store.
         """
-        current = pipeline.project_background(self._context)
+        has_song = bool(self._context.paths.song)
+        current = (pipeline.project_background(self._context)
+                   if has_song else None)
         in_use = pipeline.stored_match(self._context, current)
         self._bg_label.setText(in_use.stem if in_use is not None else (
-            current.name if current is not None else t("background_none")))
+            current.name if current is not None else (
+                t("background_none") if has_song
+                else t("background_no_song"))))
         self._bg_clear_button.setEnabled(current is not None)
         stored = pipeline.stored_backgrounds(self._context)
         self._bg_list.blockSignals(True)
@@ -1896,7 +2068,28 @@ class MainWindow(QMainWindow):
                                    background_image=str(stored))))
         self._refresh_background_view()
 
+    def _add_backgrounds(self) -> None:
+        """v1.0.66: one or more pictures into the central store, without
+        putting one on a song - also when no song is chosen."""
+        chosen, _ = QFileDialog.getOpenFileNames(
+            self, t("meta_background"),
+            pipeline.picture_start_dir(self._context),
+            t("filter_image"))
+        if not chosen:
+            return
+        try:
+            added, same = pipeline.add_backgrounds(self._context, chosen)
+        except OSError:
+            QMessageBox.warning(self, t("meta_background"), t("copy_failed"))
+            return
+        self._log(t("background_added").format(added=added, same=same))
+        self._refresh_background_view()
+
     def _pick_background(self) -> None:
+        if not self._context.paths.song:
+            # v1.0.66: no song chosen - the picture goes into the store
+            self._add_backgrounds()
+            return
         chosen, _ = QFileDialog.getOpenFileName(
             self, t("meta_background"),
             pipeline.picture_start_dir(self._context),
@@ -1916,7 +2109,9 @@ class MainWindow(QMainWindow):
         picture could not be deleted without first putting it on this
         project."""
         chosen = bool(self._bg_list.selectedItems())
-        self._bg_use_button.setEnabled(chosen)
+        # v1.0.66: without a song there is nothing to use it on
+        self._bg_use_button.setEnabled(chosen
+                                       and bool(self._context.paths.song))
         self._bg_delete_button.setEnabled(chosen)
 
     def _use_selected_background(self) -> None:
@@ -1962,16 +2157,15 @@ class MainWindow(QMainWindow):
         pipeline.set_project_title(self._context, key, field_value)
 
     def _build_help_tab(self) -> QWidget:
-        """Tab with the manual (renders docs/manual.md) (B165)."""
-        from pathlib import Path as _Path
+        """Tab with the manual (B165); v1.0.84: all of it in the chosen
+        language, with the installed private parts (:func:`manual_text`)."""
         tab = QWidget()
         outer = QVBoxLayout(tab)
         browser = QTextBrowser()
         browser.setOpenExternalLinks(True)
-        path = _Path(__file__).resolve().parents[1] / "docs" / "manual.md"
         try:
-            text_value = path.read_text(encoding="utf-8")
-            browser.setMarkdown(text_value)
+            browser.setMarkdown(manual_text(
+                self._context.config.interface.language))
         except Exception:  # noqa: BLE001 - manual must never break the GUI
             browser.setPlainText(t("help_missing"))
         outer.addWidget(browser)
@@ -2452,7 +2646,12 @@ class MainWindow(QMainWindow):
             self._log(text)
 
     def _start_watchers(self) -> None:
-        from . import plugins
+        from . import cdg_watch, plugins
+
+        try:
+            cdg_watch.start(self)              # v1.0.78: new karaoke CDs
+        except Exception:  # noqa: BLE001 - a look, not the window
+            logger.exception(t("log_cdg_watch_failed"))
 
         for start in plugins.registry().watchers:
             try:
@@ -2465,14 +2664,30 @@ class MainWindow(QMainWindow):
         """v1.0.56: a test (or other work) runs in the window."""
         return self._worker is not None and self._worker.isRunning()
 
+    def add_tests_by_code(self, codes, first: bool = False) -> list[str]:
+        """v1.0.82 (the owner: tests to the helpers while this program
+        finishes one, and switching during a test): tests with these
+        codes put in line of the run that goes on - first (they begin
+        beside what runs) or after those that wait; the codes taken."""
+        from . import cdg_watch, test_hold, test_panel
+
+        known = {a.code for a in test_panel.runnable_actions()}
+        taken = [code for code in test_hold.without_held(
+            self._context.paths.config_dir, codes) if code in known]
+        for code in taken:
+            cdg_watch.ask(code, first=first)
+        return taken
+
     def start_tests_by_code(self, codes, scope: str = "all",
                             remeasure: bool = False) -> list[str]:
         """v1.0.56 (B771): the tests with these codes, as if ticked in the
         panel and started; the codes it started. Only codes of the panel."""
-        from . import test_panel
+        from . import test_hold, test_panel
 
         known = {a.code: a for a in test_panel.runnable_actions()}
-        actions = [known[code] for code in codes if code in known]
+        # v1.0.174: a held test is never started by the program itself
+        actions = [known[code] for code in test_hold.without_held(
+            self._context.paths.config_dir, codes) if code in known]
         if not actions or self.tests_busy():
             return []
         scope = scope if scope in test_panel.SCOPES else "all"
@@ -2487,11 +2702,35 @@ class MainWindow(QMainWindow):
 
         if self._worker is not None and self._worker.isRunning():
             return
+        from . import work_queue
+
+        # v1.0.113: an update that should begin with no test
+        flag = work_queue.queue_for(self._context).root / "commands" / \
+            work_queue.NO_RESUME
+        if flag.exists():
+            test_panel.forget_running(self._context.paths.logs_dir)
+            try:
+                import time as _time
+
+                flag.replace(flag.with_name(f"no_resume.taken."
+                                            f"{int(_time.time())}.json"))
+            except OSError:
+                pass
+            logger.info(t("log_no_resume"))
+            return
         found = test_panel.interrupted(self._context.paths.logs_dir)
         if found is None:
             return
-        actions = [a for a in test_panel.runnable_actions()
-                   if a.code in found["codes"]]
+        # v1.0.68: in the order they ran (C.2 first stayed first), not in
+        # the order of the panel
+        from . import test_hold
+
+        known = {a.code: a for a in test_panel.runnable_actions()}
+        actions = [known[code] for code in test_hold.without_held(
+            self._context.paths.config_dir, found["codes"]) if code in known]
+        if not actions:
+            test_panel.forget_running(self._context.paths.logs_dir)
+            return
         self._log(t("tests_resumed").format(
             codes=", ".join(a.code for a in actions), at=found.get("at", "")))
         # v1.0.65: never measure again on a resume - that gave up the run
@@ -2500,24 +2739,34 @@ class MainWindow(QMainWindow):
         self._start_tests(actions, str(found.get("scope") or "all"),
                           False,
                           list(found.get("heavy") or ()),
-                          bool(found.get("stop_helpers")))
+                          bool(found.get("stop_helpers")),
+                          list(found.get("again") or ()))
 
     def _finish_tests(self) -> None:
-        """v1.0.28 (B665): stop after the rounds being worked on - here
-        and on the helpers - and end the tests with what they have."""
+        """v1.0.97 (the owner: for the program alone, so MainPC can be
+        rebooted while the helpers go on): this program finishes its own
+        round and takes no new one; the rounds stay in the queue for the
+        helpers and the tests go on at the next start (before v1.0.97 the
+        tests ended with what they had - C.8 ended with 0 of 60)."""
         from . import work_queue
 
-        work_queue.request_finish()
+        work_queue.request_pause()
         self._finish_button.setEnabled(False)
-        self._status.setText(t("finish_asked"))
-        self._log(t("finish_asked"))
+        self._log(t("pause_asked"))
 
     def _start_tests(self, actions, scope: str, remeasure: bool,
-                     heavy, stop_helpers: bool = False) -> None:
+                     heavy, stop_helpers: bool = False,
+                     again=()) -> None:
         context = self._context
         from . import plugins, test_panel, work_queue
 
         work_queue.clear_finish()
+        work_queue.clear_pause()
+        work_queue.clear_stop_all()
+        # v1.0.98: every test of this run on the board, waiting
+        from . import test_board
+
+        test_board.waiting([action.code for action in actions])
         # v1.0.63 (B798): a private part may ask first (this computer away
         # from home: does it compute along?)
         for hook in plugins.registry().before_tests:
@@ -2546,10 +2795,15 @@ class MainWindow(QMainWindow):
         test_panel.limit_heavy_to(list(heavy))
         # v1.0.28 (B673): written down, so a next start goes on with it.
         logs_dir = context.paths.logs_dir
+        # v1.0.122 (6 November: E.10 was paused with 14 rounds still to do,
+        # then C.3 and K.1 were started and E.10 was never carried on): the
+        # tests a pause left come after the ones started now
+        actions = list(actions) + test_panel.paused_actions(
+            logs_dir, [action.code for action in actions])
         test_panel.remember_running(logs_dir,
                                     [action.code for action in actions],
                                     scope, remeasure, list(heavy),
-                                    stop_helpers)
+                                    stop_helpers, list(again))
         # B524: every action also writes its lines to a file (the log
         # window keeps them, but that text cannot leave the machine).
         test_panel.start_trial_report(
@@ -2572,13 +2826,49 @@ class MainWindow(QMainWindow):
                 return sum(1 for item in active
                            if item[0].is_alive()) > 1
 
+            again_box: dict = {}        # v1.0.97: asked again meanwhile
+            # v1.0.100 (the owner: "1.5.27 draait" stood there while it
+            # was done and others ran): the line names what runs now
+            now_running: list[str] = []
+            now_lock = threading.Lock()
+
+            def say_running() -> None:
+                from . import test_board
+
+                with now_lock:
+                    codes = list(now_running)
+                if codes:
+                    # v1.0.114: with the number of the run each is on
+                    message(t("tests_running_now").format(
+                        codes=", ".join(
+                            f"{code} #{test_board.run_of(code)}"
+                            if test_board.run_of(code) else code
+                            for code in codes)))
+
+            def say_run(code: str, seq) -> None:
+                with now_lock:
+                    there = code in now_running
+                if there:
+                    message(t("test_run_number").format(code=code, run=seq))
+
+            from . import test_board as _board
+
+            _board.listen(say_run)
+
             def run_one(action) -> tuple[str, str]:
                 # v1.0.22: a job (filling the cache, the videos) is for
                 # every project; only the measurements take the test set.
-                test_panel.limit_to("all" if scope == "set"
-                                    and not action.on_the_set else scope)
-                message(t("test_running").format(code=action.code,
-                                                 name=t(action.name_key)))
+                its_scope = "all" if scope == "set" \
+                    and not action.on_the_set else scope
+                test_panel.limit_to(its_scope)
+                with now_lock:
+                    now_running.append(action.code)
+                # v1.0.114 (the owner): every test says what it does
+                # when it starts, not only the first
+                message(t("test_running").format(
+                    code=action.code, name=t(action.name_key)))
+                if len(now_running) > 1:
+                    say_running()
 
                 def report(slot: int, name: str, done: int = 0,
                            total: int = 0, code=action.code) -> None:
@@ -2594,7 +2884,17 @@ class MainWindow(QMainWindow):
                     # "1.5.11  1.5.11b  2/4".
                     label = (str(name) if str(name).startswith(code)
                              else f"{code}  {name}")
-                    self._test_progress.emit(slot, label, done, total)
+                    try:
+                        self._test_progress.emit(slot, label, done, total)
+                    except (RuntimeError, TypeError) as exc:
+                        # v1.0.112 (3 November: E.4 "stumbled" after 3 h
+                        # 20 min when the program closed for the update -
+                        # the signal was gone - and was never resumed): the
+                        # window is closing; the test stops as paused and
+                        # goes on at the next start
+                        from . import work_queue as _paused
+
+                        raise _paused.Paused() from exc
 
                 # B359: an action that reports nothing itself (1.5.9
                 # works on the current project and has no queue to walk)
@@ -2616,8 +2916,37 @@ class MainWindow(QMainWindow):
                 started_cpu = _time.process_time()
                 from . import work_queue as _queue
 
+                from . import test_child
+
+                from . import test_hold
+
                 try:
-                    text = action.function(context, report, cancel.is_set)
+                    # v1.0.174: or this test alone (stop.json "tests")
+                    stopped = (lambda: cancel.is_set() or
+                               work_queue.stopping_all() or
+                               test_hold.stopping(action.code))
+                    # v1.0.157 (the owner: the window first): a test of
+                    # the queue runs in a process of its own
+                    if test_child.wanted(action.code,
+                                         context.paths.config_dir):
+                        text = test_child.run(action, context, report,
+                                              stopped, scope=its_scope)
+                    else:
+                        text = action.function(context, report, stopped)
+                except _queue.Paused:
+                    # v1.0.97: this program paused; the test stays
+                    # running and goes on at the next start
+                    logger.info(t("log_test_paused"), action.code)
+                    from . import test_board
+
+                    test_board.waiting([action.code])
+                    with now_lock:
+                        if action.code in now_running:
+                            now_running.remove(action.code)
+                    text = t("test_paused").format(code=action.code)
+                    logger.info(t("log_gui"), text)
+                    self._test_result.emit(action.code, text)
+                    return action.code, text
                 except _queue.StoppedEarly as exc:
                     # B712: its rounds gave nothing usable - said, not
                     # waited for.
@@ -2635,6 +2964,32 @@ class MainWindow(QMainWindow):
                 # signal to the window is still in the GUI thread's queue
                 # afterwards and is the first thing lost in a fall.
                 logger.info(t("log_test_result"), action.code, seconds)
+                with now_lock:
+                    if action.code in now_running:
+                        now_running.remove(action.code)
+                say_running()
+                from . import test_board
+
+                alone = test_hold.stopping(action.code)
+                if cancel.is_set():
+                    test_board.waiting([action.code])
+                else:
+                    test_board.done(action.code)
+                # v1.0.86 (the owner saw finished tests begin again after
+                # a restart): a test that is done does not begin again; a
+                # stopped one does - v1.0.174: one stopped alone does not
+                if alone and not cancel.is_set():
+                    test_panel.done_running(logs_dir, action.code)
+                    test_hold.stopped(action.code)
+                elif not cancel.is_set():
+                    if test_panel.done_running(logs_dir, action.code):
+                        again_box[action.code] = True
+                    # v1.0.180: held tests that waited for this one
+                    from . import cdg_watch
+
+                    for code in test_hold.free_after(context.paths.config_dir,
+                                                     action.code):
+                        cdg_watch.ask(code, first=False)
                 if seconds > 5.0 and cpu < seconds * 0.35:
                     logger.warning(t("log_test_busy_machine"),
                                    action.code, seconds, cpu)
@@ -2661,26 +3016,122 @@ class MainWindow(QMainWindow):
             # it running: the free computers go on with the next test, and
             # each test still writes its own report when its last round is
             # in.
+            def _spare_helpers(context) -> bool:
+                # v1.0.76: only tests with rounds out count, and a pause
+                # after a test begun this way, so its rounds are out first
+                import time as _clock
+
+                if _clock.monotonic() - spare_said[0] < \
+                        work_queue.SPARE_PAUSE_S:
+                    return False
+                try:
+                    queue = work_queue.queue_for(context)
+                    busy = work_queue.tests_with_rounds(
+                        queue, [item[2].code for item in active])
+                    if len(busy) >= work_queue.MAX_TESTS_AT_ONCE:
+                        return False
+                    found = work_queue.spare_waiting(queue)
+                except OSError:
+                    return False
+                if found:
+                    spare_said[0] = _clock.monotonic()
+                    logger.info(t("log_tests_spare"), ", ".join(found))
+                return bool(found)
+
+            spare_said: list = [-1e18]
             pending = list(actions)
+            from . import test_board
             while pending or active:
                 for item in list(active):
                     if not item[0].is_alive():
                         active.remove(item)
                         if "result" in item[1]:
                             results.append(item[1]["result"])
-                if cancel.is_set() or work_queue.finishing():
+                        # v1.0.97: asked again while it ran - once more
+                        if item[1].get("again") and \
+                                not work_queue.pausing() and \
+                                not cancel.is_set():
+                            pending.append(item[2])
+                            test_board.waiting([item[2].code])
+                            logger.info(t("log_test_again_now"),
+                                        item[2].code)
+                if cancel.is_set() or work_queue.finishing() or \
+                        work_queue.pausing() or work_queue.stopping_all():
                     pending.clear()
+                # v1.0.174: tests stopped alone leave the line
+                from . import test_hold
+
+                for item in [p for p in pending
+                             if test_hold.stopping(p.code)]:
+                    pending.remove(item)
+                    test_hold.stopped(item.code)
+                    test_panel.done_running(logs_dir, item.code)
+                    test_board.forget(item.code)
+                # v1.0.78: new karaoke CDs: C.3 first in line
+                from . import cdg_watch
+
+                # v1.0.82: and the tests a start file adds while tests
+                # run - first (in their order) or after those that wait
+                known = {a.code: a for a in test_panel.runnable_actions()}
+                ahead = []
+                # v1.0.174: a held test is not put in line by the program
+                asked = test_hold.without_held(context.paths.config_dir,
+                                               cdg_watch.take_asked())
+                if asked and work_queue.stopping_all():
+                    # v1.0.149: never silently - everything stops
+                    logger.info(t("log_test_asked_skipped"),
+                                ", ".join(asked))
+                    asked = []
+                for code in asked:
+                    found = known.get(code)
+                    if found is None or found in pending:
+                        continue
+                    running = [item for item in active
+                                   if item[2].code == code]
+                    if running:
+                        # v1.0.183 (28 November: K.1 ran twice, 11 hours,
+                        # for 26 videos its run had taken already): only
+                        # when something came after this run began
+                        began = float(running[0][1].get("started") or 0)
+                        if began and cdg_watch.newest(code) and \
+                                cdg_watch.newest(code) < began:
+                            logger.info(t("log_test_again_not_needed"),
+                                        code)
+                            continue
+                        # v1.0.97: it runs now - once more after this run
+                        # (the request was thrown away before)
+                        test_panel.ask_again(logs_dir, code)
+                        logger.info(t("log_test_again_later"), code)
+                        continue
+                    if cdg_watch.is_first(code):
+                        ahead.append(found)
+                    else:
+                        pending.append(found)
+                    test_board.waiting([code])
+                    # v1.0.86: a test put in line goes on after a restart
+                    test_panel.add_running(logs_dir, code)
+                pending[0:0] = ahead
                 may_start = pending and (
                     not active or (work_queue.TAIL.is_set()
-                                   and work_queue.local_free()))
+                                   and work_queue.local_free())
+                    # v1.0.75 (the owner): computers too slow for the big
+                    # rounds there are get the small ones of the next test
+                    or _spare_helpers(context)
+                    # v1.0.78: new karaoke CDs go first, beside what runs
+                    or (cdg_watch.is_first(pending[0].code) and
+                        len(active) < work_queue.MAX_TESTS_AT_ONCE))
                 if may_start:
                     action = pending.pop(0)
+                    cdg_watch.done_first(action.code)
                     work_queue.TAIL.clear()
                     work_queue.NEWEST[0] = f"action:{action.code}"
                     box: dict = {}
 
+                    box["started"] = _time_now()
+
                     def go(action=action, box=box) -> None:
                         box["result"] = run_one(action)
+                        box["again"] = again_box.pop(action.code, False)
 
                     thread = threading.Thread(target=go, daemon=True)
                     active.append([thread, box, action])
@@ -2696,8 +3147,13 @@ class MainWindow(QMainWindow):
                     cancel.wait(2.0)
             # B673: the run ended - all done, stopped, or stopped after
             # the current rounds: nothing to go on with at the next start.
-            test_panel.forget_running(logs_dir)
-            if stop_helpers and not cancel.is_set():
+            # v1.0.97: paused - the tests go on at the next start
+            if work_queue.pausing():
+                logger.info(t("log_tests_paused"))
+            else:
+                test_panel.forget_running(logs_dir)
+            if stop_helpers and not cancel.is_set() and \
+                    not work_queue.pausing():
                 # B666: everything is in; the helpers may stop.
                 try:
                     work_queue.queue_for(context).ensure() \
@@ -2711,7 +3167,7 @@ class MainWindow(QMainWindow):
         def on_done(results: list[tuple[str, str]]) -> None:
             self._finish_button.setEnabled(False)
             # B369: the results are already there; only the closer here.
-            self._status.setText(t("test_done").format(
+            self._log_view_only(t("test_done").format(
                 code=", ".join(code for code, _ in results)))
 
         self._run(task, on_done, cancel_event=cancel)
@@ -2813,25 +3269,97 @@ class MainWindow(QMainWindow):
         return (f"background:{color}; border:1px solid #c9a400;"
                 " border-radius:8px; padding:1px 6px;")
 
+    def _log_silent_helpers(self, found: dict) -> None:
+        """Once per change, and at most every 10 minutes."""
+        import time as _time
+
+        silent = found.get("silent") or []
+        # v1.0.105: stopped for an update and not back after half an hour
+        stuck = [f"{item['worker']} ({item['minutes']} min)"
+                 for item in found.get("stuck") or []]
+        names = sorted(name for name, _minutes in silent) + sorted(
+            f"update:{item}" for item in stuck)
+        if names == getattr(self, "_silent_names", None) or \
+                _time.monotonic() - getattr(self, "_silent_at", -1e9) < 600:
+            return
+        self._silent_names, self._silent_at = names, _time.monotonic()
+        if stuck:
+            logger.info(t("log_helpers_update_stuck"), ", ".join(stuck))
+        if silent:
+            logger.info(t("log_helpers_silent"), ", ".join(
+                f"{name} ({minutes} min)" if minutes >= 0 else
+                f"{name}: {t('log_helpers_never')}"
+                for name, minutes in silent))
+
+    def _look_helpers(self) -> None:
+        """v1.0.106 (3 November: the window stood still 5-36 s in
+        ``active_workers`` and ``stopped_after_update``): what the helper
+        row shows is read from the share beside the window, one look at a
+        time; the window shows the newest answer (:func:`gather_helpers`)."""
+        import threading
+
+        running = getattr(self, "_helper_look", None)
+        if running is not None and running.is_alive():
+            return
+        context = self._context
+
+        def look() -> None:
+            try:
+                self._helper_found = gather_helpers(context)
+            except Exception:  # noqa: BLE001 - a view, never the run
+                logger.exception(t("log_helper_look_failed"))
+
+        self._helper_look = threading.Thread(target=look, daemon=True,
+                                             name="helper_look")
+        self._helper_look.start()
+
     def _show_helpers(self) -> None:
         """B749: who takes part in the running test, and who is busy."""
         if not self._progress_rows[0].isVisible():
             self._helper_row.setVisible(False)
+            self._own_round_label.setText("")
             return
-        try:
-            from . import work_queue
+        from . import work_queue
 
-            statuses = work_queue.queue_for(self._context).active_workers()
-        except Exception:  # noqa: BLE001 - a view, never the run
-            statuses = []
+        self._look_helpers()
+        found = getattr(self, "_helper_found", None)
+        if found is None:
+            return
+        statuses = [dict(status) for status in found["statuses"]]
+        self._show_own_round(statuses)
+        # v1.0.100 (the owner): an extra lane shows only while it works
+        from . import extra_lanes
+
+        # v1.0.104 (the owner: not every helper shows): a helper that
+        # updates shows too (its chip says so), and the log says which
+        # helpers went quiet and for how long
+        self._log_silent_helpers(found)
         statuses = [st for st in statuses
-                    if st.get("state") in ("working", "waiting")]
-        statuses.sort(key=lambda st: (st.get("state") != "working",
+                    if st.get("state") in ("working", "waiting", "updating")
+                    and (st.get("state") == "working" or not
+                         extra_lanes.is_extra(str(st.get("worker", ""))
+                                              .rsplit("-", 1)[-1]))]
+        # v1.0.151 (the owner: the big computers "bovenaan"): big to small
+        order = {name: place for place, name in
+                 enumerate(found.get("order") or [])}
+        statuses.sort(key=lambda st: (order.get(str(st.get("worker", "")),
+                                                len(order)),
                                       str(st.get("worker", ""))))
+        # v1.0.105: a computer that stopped for an update and did not come
+        # back shows too, with since when
+        for item in found.get("stopped") or []:
+            statuses.append({"worker": item["worker"],
+                             "state": "stopped_update",
+                             "minutes": item["minutes"]})
+        # v1.0.117 (the owner: make clear what runs where):
+        # a lane that fell silent on a round shows with it and since when
+        for item in found.get("holding") or []:
+            statuses.append({"worker": item["worker"], "state": "silent",
+                             "job": item["job"], "quiet": item["since"]})
+        from .chip_row import add_chip
+
         while len(self._helper_chips) < len(statuses):
-            chip = QLabel("")
-            self._helper_layout.addWidget(chip)
-            self._helper_chips.append(chip)
+            self._helper_chips.append(add_chip(self._helper_layout))
         for number, chip in enumerate(self._helper_chips):
             if number >= len(statuses):
                 chip.setVisible(False)
@@ -2841,6 +3369,21 @@ class MainWindow(QMainWindow):
             busy = status.get("state") == "working"
             job = str(status.get("job") or "")
             text = f"{name}  {job}" if busy and job else name
+            # v1.0.90: this program says what it does besides a round
+            doing = work_queue.doing_now() \
+                if name == work_queue.own_worker() else ""
+            if doing and not busy:
+                # v1.0.131: the whole line (what waits where)
+                text = f"{name}  {doing[:160]}"
+            if status.get("state") == "stopped_update":
+                text += "  " + t("helper_chip_update_stopped").format(
+                    minutes=status.get("minutes", "?"))
+            if status.get("state") == "silent":
+                import time as _time
+
+                text = f"{name}  {job}  " + t("helper_chip_silent").format(
+                    at=_time.strftime("%H:%M", _time.localtime(
+                        status["quiet"])))
             # v1.0.59 (B778): waiting for an update
             if status.get("state") == "updating":
                 text += "  " + t("helper_chip_update").format(
@@ -2869,18 +3412,85 @@ class MainWindow(QMainWindow):
             # v1.0.60 (B792): a computer that cannot reach the store
             if status.get("store") is False:
                 text += "  " + t("helper_chip_no_store")
-            chip.setText(text)
-            chip.setStyleSheet(self._helper_chip_busy() if busy
-                               else self._CHIP_IDLE)
+            # v1.0.98: how hard the computer works
+            load = load_chip_text(status.get("load") or {})
+            if load:
+                text += "  " + load
             left = status.get("left_s")
-            chip.setToolTip(t("helper_chip_tip").format(
+            # v1.0.110: the whole text and the rest in the tooltip
+            tip = t("helper_chip_tip").format(
                 worker=name, job=job or "-",
-                left=f"{float(left) / 60:.0f}" if left else "-"))
+                left=f"{float(left) / 60:.0f}" if left else "-")
+            chip.set_chip(text, tip + ("\n" + doing if doing else ""))
+            chip.setStyleSheet(self._helper_chip_busy() if busy or doing
+                               else self._CHIP_IDLE)
             chip.setVisible(True)
+        # v1.0.90 (the owner): helpers that stopped neatly say so - v1.0.95
+        # (the owner: a helper that stopped neatly goes from the window):
+        # once, in the log, not as a chip
+        try:
+            told = self.__dict__.setdefault("_stops_told", set())
+            for status in found.get("neatly") or []:
+                key = (status.get("worker"), status.get("stopped_at"))
+                if key not in told:
+                    told.add(key)
+                    logger.info(t("log_helper_stopped_neatly"),
+                                stopped_chip_text(status))
+        except Exception:  # noqa: BLE001 - a view, never the run
+            pass
         self._helper_row.setVisible(bool(statuses))
 
+    def _show_own_round(self, statuses) -> None:
+        """v1.0.66: this computer's own round at the end of the running
+        bar (:func:`own_round_text`)."""
+        from . import work_queue
+
+        text = own_round_text(statuses, work_queue.own_worker())
+        self._own_round_label.setText(text)
+        if text and not self._progress_rows[1].isVisible():
+            self._progress_rows[1].setVisible(True)
+
+    _CHIP_DONE = ("background:#cfe8c4; border:1px solid #8fbf7a;"
+                  " border-radius:8px; padding:1px 6px;")
+    _CHIP_WAITING = ("background:#d9d9d9; border:1px solid #b5b5b5;"
+                     " border-radius:8px; padding:1px 6px; color:#333;")
+
+    def _show_board(self) -> None:
+        """v1.0.98: the board of the tests and processes."""
+        from . import test_board
+
+        entries = test_board.snapshot()
+        texts = []
+        for entry in entries:
+            # v1.0.100 (the owner): done green, running yellow, waiting
+            # grey - nothing in between
+            style = {test_board.RUNNING: self._helper_chip_busy(),
+                     test_board.DONE: self._CHIP_DONE,
+                     test_board.WAITING: self._CHIP_WAITING}.get(
+                entry["state"])
+            if style is None:
+                continue
+            texts.append((test_board.chip_text(entry), style))
+        everything = test_board.overall_text(entries)
+        if everything:
+            texts.append((everything, self._CHIP_WAITING + " font-weight:"
+                          "bold;"))
+        from .chip_row import add_chip
+
+        while len(self._board_chips) < len(texts):
+            self._board_chips.append(add_chip(self._board_layout))
+        for number, chip in enumerate(self._board_chips):
+            if number < len(texts):
+                chip.set_chip(texts[number][0])
+                chip.setStyleSheet(texts[number][1])
+            chip.setVisible(number < len(texts))
+        self._board_row.setVisible(bool(texts))
+
     def _show_slot_chips(self, count: int) -> None:
-        """Make sure there are exactly ``count`` chips (B402)."""
+        """v1.0.98 (the owner: too many, unreadable grey chips): the chips
+        of the old work slots are not shown any more - the board of the
+        tests (:meth:`_show_board`) has their place; they are kept
+        (hidden) for what still reports to them."""
         while len(self._slot_chips) < count:
             chip = QLabel("")
             chip.setStyleSheet(self._CHIP_IDLE)
@@ -2888,7 +3498,7 @@ class MainWindow(QMainWindow):
             self._slot_chips.append(chip)
         for number, chip in enumerate(self._slot_chips):
             chip.setVisible(number < count)
-        self._slot_row.setVisible(count > 0)
+        self._slot_row.setVisible(False)
 
     def _build_progress_group(self) -> QWidget:
         # B398: which work slot is busy with what. A dict and not a list,
@@ -2921,6 +3531,11 @@ class MainWindow(QMainWindow):
             self._progress_rows.append(widget)
             self._progress_labels.append(label)
             self._progress_bars.append(bar)
+        # v1.0.66: at the end of the running bar, how far this
+        # computer's own round is - to know whether to wait with a
+        # restart or to stop
+        self._own_round_label = QLabel("")
+        self._progress_rows[1].layout().addWidget(self._own_round_label)
         self._progress = self._progress_bars[0]   # generic (single) bar
         self._progress2 = self._progress_bars[1]
         self._progress_rows[1].setVisible(False)
@@ -2940,15 +3555,27 @@ class MainWindow(QMainWindow):
         self._slot_row.setVisible(False)
         outer.addWidget(self._slot_row)
 
+        # v1.0.98: in their place the board - a block per running (yellow,
+        # with count, share and time left), done (green) and waiting
+        # (grey) test or process, and when all will be done
+        # v1.0.110 (the owner): one line, the blocks fit to its width
+        from .chip_row import make_row
+
+        self._board_row, self._board_layout = make_row()
+        self._board_chips: list = []
+        self._board_row.setVisible(False)
+        outer.addWidget(self._board_row)
+        self._board_timer = QTimer(self)
+        self._board_timer.setInterval(BOARD_LOOK_MS)
+        self._board_timer.timeout.connect(self._show_board)
+        self._board_timer.start()
+
         # v1.0.51 (B749): the computers that take part in a test through
         # the work queue - yellow while busy (with what), faint while they
         # wait. Read every few seconds from the status every worker keeps
         # in the queue; one that said nothing lately is not shown.
-        self._helper_row = QWidget()
-        self._helper_layout = QHBoxLayout(self._helper_row)
-        self._helper_layout.setContentsMargins(0, 0, 0, 0)
-        self._helper_layout.setSpacing(4)
-        self._helper_chips: list[QLabel] = []
+        self._helper_row, self._helper_layout = make_row()
+        self._helper_chips: list = []
         self._helper_row.setVisible(False)
         outer.addWidget(self._helper_row)
         self._helper_timer = QTimer(self)
@@ -2959,8 +3586,6 @@ class MainWindow(QMainWindow):
         #: Coupling track -> bar during (parallel) detection.
         self._track_bars: dict[str, QProgressBar] = {}
 
-        bottom = QHBoxLayout()
-        bottom.setContentsMargins(0, 0, 0, 0)
         self._stop_button = QPushButton(t("stop"))
         self._stop_button.setEnabled(False)
         self._stop_button.clicked.connect(self._stop_current)
@@ -2980,13 +3605,293 @@ class MainWindow(QMainWindow):
         self._before_timer.setInterval(15000)
         self._before_timer.timeout.connect(self._check_stop_before)
         self._before_timer.start()
-        self._status = QLabel(t("ready"))
-        bottom.addWidget(self._stop_button)
-        bottom.addWidget(self._finish_button)
-        bottom.addWidget(self._before_button)
-        bottom.addWidget(self._status, stretch=2)
-        outer.addLayout(bottom)
+        # v1.0.90: a moment set before an update or a restart counts again
+        QTimer.singleShot(0, self._restore_stop_before)
+        # v1.0.67: two rows, plainly named - this program, and this
+        # program with every helper (also those through the web site)
+        # v1.0.100 (the owner): both rows in one grid - the same buttons
+        # under each other, with the same names, never cut off
+        # v1.0.102 (the owner: the buttons were half visible): every
+        # button as wide as its text, the status on a line of its own
+        from PySide6.QtWidgets import QGridLayout, QSizePolicy
+
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(6)
+        grid.addWidget(QLabel(t("buttons_program")), 0, 0)
+        grid.addWidget(self._stop_button, 0, 1)
+        grid.addWidget(self._finish_button, 0, 2)
+        grid.addWidget(self._before_button, 0, 3)
+        # v1.0.69: an installation after the own round
+        self._update_button = QPushButton(t("update_after_button"))
+        self._update_button.setToolTip(t("update_after_tip"))
+        self._update_button.clicked.connect(self._ask_update_after)
+        grid.addWidget(self._update_button, 0, 4)
+        # v1.0.105: an installation planned - after tests, from a moment
+        self._update_plan_button = QPushButton(t("update_plan_button"))
+        self._update_plan_button.setToolTip(t("update_plan_tip"))
+        self._update_plan_button.clicked.connect(self._plan_update)
+        grid.addWidget(self._update_plan_button, 0, 5)
+        self._update_waiter = None
+        self._update_timer = QTimer(self)
+        self._update_timer.setInterval(15000)
+        self._update_timer.timeout.connect(self._look_update)
+        self._update_timer.start()
+        grid.setColumnStretch(6, 1)
+        grid.addWidget(QLabel(t("buttons_everyone")), 1, 0)
+        self._all_stop_button = QPushButton(t("all_stop"))
+        self._all_stop_button.setToolTip(t("all_stop_tip"))
+        self._all_stop_button.clicked.connect(self._all_stop)
+        self._all_finish_button = QPushButton(t("all_finish"))
+        self._all_finish_button.setToolTip(t("all_finish_tip"))
+        self._all_finish_button.clicked.connect(self._all_finish)
+        self._all_before_button = QPushButton(t("all_before"))
+        self._all_before_button.setToolTip(t("all_before_tip"))
+        self._all_before_button.clicked.connect(self._all_before)
+        self._all_finish_on = False
+        self._all_before_at: float | None = None
+        for column, button in enumerate((self._all_stop_button,
+                                         self._all_finish_button,
+                                         self._all_before_button), 1):
+            grid.addWidget(button, 1, column)
+        for button in (self._stop_button, self._finish_button,
+                       self._before_button, self._update_button,
+                       self._all_stop_button, self._all_finish_button,
+                       self._all_before_button):
+            button.setMinimumWidth(button.sizeHint().width() + 12)
+            button.setSizePolicy(QSizePolicy.Policy.Fixed,
+                                 QSizePolicy.Policy.Fixed)
+        outer.addLayout(grid)
+        # v1.0.110 (the owner: the stop buttons squeezed): this block keeps
+        # the height it needs; what lies below it gives way
+        container.setSizePolicy(QSizePolicy.Policy.Preferred,
+                                QSizePolicy.Policy.Fixed)
         return container
+
+    # -- v1.0.69: install after the own round ---------------------------
+
+    def _commands_folder(self):
+        from . import work_queue
+
+        return work_queue.queue_for(self._context).root / "commands"
+
+    def _ask_update_after(self) -> None:
+        from . import self_update
+
+        found = self_update.newest_zip(self_update.program_root().parent,
+                                       __version__)
+        if found is None:
+            QMessageBox.information(self, t("update_after_title"),
+                                    t("update_none").format(
+                                        current=__version__))
+            return
+        archive, version = found
+        answer = QMessageBox.question(
+            self, t("update_after_title"),
+            t("update_ask").format(version=version, current=__version__))
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            # v1.0.84: a zip per private part - only the parts that are
+            # installed here are brought up to date
+            parts = self_update.installed_part_zips(archive.parent, version)
+            self_update.request(self._commands_folder(), archive, version,
+                                None if parts else self_update.private_zip(
+                                    archive.parent, version), parts)
+        except OSError as exc:
+            QMessageBox.warning(self, t("update_after_title"), str(exc))
+            return
+        self._look_update()
+
+    def _plan_update(self) -> None:
+        """v1.0.105: choose when the installation that lies ready is made."""
+        from . import self_update, test_panel
+        from .update_plan_dialog import UpdatePlanDialog
+
+        found = self_update.newest_zip(self_update.program_root().parent,
+                                       __version__)
+        commands = self._commands_folder()
+        planned = (commands / self_update.COMMAND).exists()
+        if found is None and not planned:
+            QMessageBox.information(self, t("update_plan_title"),
+                                    t("update_none").format(
+                                        current=__version__))
+            return
+        version = found[1] if found else "?"
+        dialog = UpdatePlanDialog(
+            self, version, __version__,
+            test_panel.running_codes(self._context.paths.logs_dir), planned)
+        dialog.exec()
+        if dialog.result_kind == "cancel":
+            self_update.cancel(commands)
+        elif dialog.result_kind == "plan" and found is not None:
+            archive = found[0]
+            try:
+                parts = self_update.installed_part_zips(archive.parent,
+                                                        version)
+                self_update.request(
+                    commands, archive, version,
+                    None if parts else self_update.private_zip(
+                        archive.parent, version), parts,
+                    when=dialog.when())
+            except OSError as exc:
+                QMessageBox.warning(self, t("update_plan_title"), str(exc))
+                return
+        self._look_update()
+
+    def _look_update(self) -> None:
+        """v1.0.69: an installation that waits, and memory too high."""
+        import os as _os
+
+        from . import self_update, work_queue
+
+        self._look_hot()
+        if self._update_waiter is None:
+            try:
+                self._update_waiter = self_update.Waiter(
+                    self._commands_folder(), __version__)
+            except OSError:
+                return
+        worker_busy = self._worker is not None and self._worker.isRunning()
+        busy = work_queue.own_round_busy() or (worker_busy
+                                               and not self.tests_busy())
+        from . import test_panel
+
+        state = self._update_waiter.look(
+            busy, test_panel.running_codes(self._context.paths.logs_dir),
+            self.tests_busy())
+        if state == "planned":
+            self._update_button.setText(t("update_planned_button").format(
+                version=self._update_waiter.order["version"]))
+            self._update_button.setToolTip(t("update_planned_tip").format(
+                what=", ".join(self._update_waiter.planned_for)))
+        elif state == "waiting":
+            self._update_button.setToolTip(t("update_after_tip"))
+            self._update_button.setText(t("update_waiting_button").format(
+                version=self._update_waiter.order["version"]))
+        elif state == "go":
+            language = self._context.config.interface.language
+            if self._update_waiter.go(_os.getpid(), language):
+                self.close()
+        else:
+            self._update_button.setText(t("update_after_button"))
+            self._update_button.setToolTip(t("update_after_tip"))
+
+    def _look_hot(self) -> None:
+        """v1.0.172 (the owner: no new start of the program for every
+        new test): an installation marked ``"hot"`` is made ready next to
+        the program at once (:mod:`modules.hot_code`); the tests that
+        start from then on run on it, the window keeps its code until the
+        installation proper (when nothing runs)."""
+        import json as _json
+        import threading as _threading
+
+        from . import hot_code, self_update
+
+        if getattr(self, "_hot_thread", None) is not None and \
+                self._hot_thread.is_alive():
+            return
+        try:
+            order = _json.loads((self._commands_folder() /
+                                 self_update.COMMAND).read_text(
+                encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(order, dict) or not order.get("hot") or \
+                order.get("version") in getattr(self, "_hot_done", set()):
+            return
+        if self_update.version_key(str(order.get("version"))) <= \
+                self_update.version_key(__version__):
+            return
+        self._hot_done = getattr(self, "_hot_done", set()) | {
+            order.get("version")}
+
+        def work() -> None:
+            try:
+                hot_code.prepare(hot_code.order_zips(order),
+                                 str(order["version"]))
+            except Exception:  # noqa: BLE001 - the window goes on
+                logger.exception(t("log_hot_failed"), order.get("version"))
+
+        self._hot_thread = _threading.Thread(target=work, daemon=True,
+                                             name="hot-code")
+        self._hot_thread.start()
+
+    # -- v1.0.67: the program and every helper -------------------------
+
+    def _tell_helpers(self, command: str, moment: float | None = None
+                      ) -> None:
+        from . import work_queue
+
+        try:
+            work_queue.queue_for(self._context).ensure().tell_helpers(
+                command, moment)
+        except OSError:
+            QMessageBox.warning(self, t("buttons_everyone"),
+                                t("all_not_told"))
+
+    def _all_stop(self) -> None:
+        """Stop now: here and on every helper; the rounds go back into
+        the queue."""
+        answer = QMessageBox.question(self, t("buttons_everyone"),
+                                      t("all_stop_ask"))
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._tell_helpers("stop")
+        self._log(t("all_stop_done"))
+        self._stop_current()
+
+    def _all_finish(self) -> None:
+        """Stop after the current round, here and on every helper; a
+        second click takes it back."""
+        from . import work_queue
+
+        if self._all_finish_on:
+            self._all_finish_on = False
+            self._tell_helpers("")
+            work_queue.clear_finish()
+            work_queue.clear_pause()
+            self._finish_button.setEnabled(self.tests_busy())
+            self._all_finish_button.setText(t("all_finish"))
+            self._log(t("all_taken_back"))
+            return
+        self._all_finish_on = True
+        self._tell_helpers("finish")
+        if self.tests_busy():
+            self._finish_tests()
+        self._all_finish_button.setText(t("all_finish_undo"))
+        self._log(t("all_finish_done"))
+
+    def _all_before(self) -> None:
+        """Stop before a moment, here and on every helper; a second click
+        takes it back."""
+        from . import stop_before, work_queue
+
+        if self._all_before_at is not None:
+            self._all_before_at = None
+            self._tell_helpers("")
+            self._stop_before_at = None
+            work_queue.STOP_BEFORE = None
+            self._keep_stop_before()
+            self._before_button.setText(t("stop_before_button"))
+            self._all_before_button.setText(t("all_before"))
+            self._log(t("all_taken_back"))
+            return
+        chosen, moment = stop_before.ask(self, None)
+        if not chosen or moment is None:
+            return
+        self._all_before_at = moment
+        self._tell_helpers("before", moment)
+        self._stop_before_at = moment
+        self._stop_before_busy = self.tests_busy()
+        work_queue.STOP_BEFORE = moment
+        self._keep_stop_before()
+        label = stop_before.label(moment)
+        self._before_button.setText(
+            t("stop_before_undo_at").format(at=label))
+        self._all_before_button.setText(
+            t("all_before_undo").format(at=label))
+        self._log(t("all_before_done").format(at=label))
 
     def _start_track_progress(self, tracks: list[str]) -> None:
         """One bar per track (with track name) before (parallel) detection."""
@@ -3052,6 +3957,7 @@ class MainWindow(QMainWindow):
         self._stop_before_at = moment
         self._stop_before_busy = self.tests_busy()
         work_queue.STOP_BEFORE = moment
+        self._keep_stop_before()
         if moment is None:
             self._before_button.setText(t("stop_before_button"))
             self._log(t("stop_before_taken_back"))
@@ -3084,12 +3990,53 @@ class MainWindow(QMainWindow):
         elif self._stop_before_busy:
             self._close_for_stop_before()
 
+    def _keep_stop_before(self) -> None:
+        """v1.0.90: the moment on disk, so that it survives an update."""
+        from . import stop_before
+
+        stop_before.remember(self._context.paths.logs_dir,
+                             self._stop_before_at,
+                             everyone=self._all_before_at is not None,
+                             busy=bool(self._stop_before_busy))
+
+    def _restore_stop_before(self) -> None:
+        """v1.0.90 (the owner: the stop-before signal has to survive a
+        program update): the moment kept before the restart, back on the
+        buttons while it is still to come."""
+        from . import stop_before, work_queue
+
+        try:
+            kept = stop_before.remembered(self._context.paths.logs_dir)
+        except Exception:  # noqa: BLE001 - a convenience, not the start
+            kept = None
+        if kept is None or self._stop_before_at is not None:
+            return
+        moment = kept["at"]
+        self._stop_before_at = moment
+        self._stop_before_busy = kept["busy"]
+        work_queue.STOP_BEFORE = moment
+        label = stop_before.label(moment)
+        self._before_button.setText(
+            t("stop_before_undo_at").format(at=label))
+        if kept["everyone"]:
+            self._all_before_at = moment
+            self._all_before_button.setText(
+                t("all_before_undo").format(at=label))
+        self._log(t("stop_before_restored").format(at=label))
+
     def _close_for_stop_before(self) -> None:
         from . import work_queue
 
         logger.info(t("log_stop_before_close"))
+        try:            # v1.0.90: the program says it stopped neatly too
+            work_queue.queue_for(self._context).status(
+                work_queue.own_worker(), "stopped", "cpu", why="before")
+        except Exception:  # noqa: BLE001 - a report, never the close
+            pass
         work_queue.STOP_BEFORE = None
         self._stop_before_at = None
+        self._all_before_at = None
+        self._keep_stop_before()
         self.close()
 
     def _stop_current(self) -> None:
@@ -3097,7 +4044,6 @@ class MainWindow(QMainWindow):
         cancel = getattr(self, "_active_cancel", None)
         if cancel is not None:
             cancel.set()
-            self._status.setText(t("cancelling"))
             self._stop_button.setEnabled(False)
             self._log(t("cancelling"))
             QTimer.singleShot(self.HARD_STOP_MS, self._stop_hard)
@@ -3112,7 +4058,6 @@ class MainWindow(QMainWindow):
             return
         from . import proc
         if proc.terminate_all():
-            self._status.setText(t("cancel_hard"))
             self._log(t("cancel_hard"))
 
     def _build_waveform_group(self) -> QGroupBox:
@@ -3958,7 +4903,7 @@ class MainWindow(QMainWindow):
         if unknown:
             parts.append(t("missing_unknown_summary").format(
                 count=len(unknown)))
-        self._status.setText(" ".join(parts))
+        self._log_view_only(" ".join(parts))
 
     def _do_analyse(self) -> None:
         self._commit_pending_field()
@@ -4107,9 +5052,7 @@ class MainWindow(QMainWindow):
         self._set_busy(True)
         self._stop_button.setEnabled(cancel_event is not None)
         import time as _time
-        self._phase_text = t("busy_phase")
         self._phase_start = _time.monotonic()
-        self._elapsed_timer.start()
         worker = _Worker(task)
         worker.progress.connect(self._on_progress)
         worker.message.connect(self._on_message)
@@ -4141,15 +5084,11 @@ class MainWindow(QMainWindow):
         if busy:
             self._progress.setRange(0, 0)  # 'busy' animation
             self._video_progress.setRange(0, 0)  # B278
-            self._show_elapsed = True
         else:
-            self._elapsed_timer.stop()
-            self._show_elapsed = False
             for bar in self._progress_bars:
                 bar.setRange(0, 100)
                 bar.setValue(0)
             self._reset_track_progress()
-            self._status.setText(t("ready"))
             self._video_progress.setRange(0, 100)  # B278
             self._video_progress.setValue(0)
             self._video_status.setText(t("ready"))
@@ -4236,8 +5175,6 @@ class MainWindow(QMainWindow):
 
     def _on_progress(self, done_s: float, total_s: float) -> None:
         if total_s > 0:
-            # There is a real percentage; then the seconds counter can go.
-            self._show_elapsed = False
             import time as _time
 
             from . import step_times
@@ -4253,7 +5190,6 @@ class MainWindow(QMainWindow):
             if left is not None:
                 text_value = t("progress_left").format(
                     progress=text_value, left=duration_text(left))
-            self._status.setText(text_value)
             # B278: Video tab mirrors the same progress.
             self._video_progress.setRange(0, 100)
             self._video_progress.setValue(percent)
@@ -4282,31 +5218,9 @@ class MainWindow(QMainWindow):
 
     def _on_message(self, text: str) -> None:
         import time as _time
-        self._phase_text = text
         self._phase_start = _time.monotonic()
-        self._status.setText(text)
         self._video_status.setText(text)  # B278
         self._log(text)
-
-    def _tick_elapsed(self) -> None:
-        """Show rising seconds for the current phase (e.g. model
-        download), so that it is visible that the program still works."""
-        import time as _time
-        # B368: own state, not the maximum of a bar that the test panel
-        # now writes to as well.
-        if self._show_elapsed:
-            from . import step_times
-            from .test_panel import duration_text
-            elapsed = int(_time.monotonic() - self._phase_start)
-            text_value = t("phase_elapsed").format(
-                phase=self._phase_text, elapsed=elapsed)
-            # v1.0.20: a step without a bar (a separation): how long it
-            # took the times before.
-            left = step_times.current_left()
-            if left is not None:
-                text_value = t("progress_left").format(
-                    progress=text_value, left=duration_text(left))
-            self._status.setText(text_value)
 
     def _on_failed(self, text: str) -> None:
         self._set_busy(False)
@@ -4369,6 +5283,180 @@ def run_gui(context: AppContext) -> int:
             logger.debug(t("log_appusermodelid_failed"))
     app = QApplication.instance() or QApplication([])
     app.setWindowIcon(_app_icon())          # also on the Windows taskbar
+    # v1.0.102 (the owner): the program above the work it starts - its
+    # rounds run in processes of their own at normal priority
+    raise_priority()
+    from . import work_queue as _queue
+
+    _queue.ISOLATE_OWN_ROUNDS = True
+    # v1.0.103: and C.3's learning
+    from . import cdg_survey as _survey
+
+    _survey.LEARN_APART = True
+    # v1.0.104: and the look at all the projects (1.5.2) and K.1's lyrics
+    from . import apart as _apart
+
+    _apart.ENABLED = True
+    # v1.0.157: and the tests of the queue, sharing the lock of the own
+    # round with the program
+    from . import test_child as _child
+
+    _child.ENABLED = True
+    _queue.use_own_round_lock(_queue.queue_for(context).root)
+    # v1.0.163: tests that waited for this version
+    try:
+        from . import self_update as _update
+
+        _update.start_after_update(
+            _queue.queue_for(context).root / "commands", __version__)
+    except Exception:  # noqa: BLE001 - a start command, never the program
+        logger.exception(t("log_update_tests_after"), "-")
+    # v1.0.173: the tools up to date (once a day), their versions in the
+    # log and for the helpers - beside the window
+    def tools() -> None:
+        from . import test_board, tool_updates
+
+        # v1.0.182 (the owner: such actions get a number and show in the
+        # window): M.2, the tools brought up to date
+        test_board.running("M.2", phase=t("m2_phase"))
+        try:
+            tool_updates.log_versions(context.paths.config_dir,
+                                      _queue.queue_for(context).root)
+        except Exception:  # noqa: BLE001 - a look, never the program
+            logger.exception(t("log_tool_update_failed"), "-", "-")
+        finally:
+            test_board.done("M.2")
+
+    import threading as _threading
+
+    _threading.Thread(target=tools, daemon=True, name="tools").start()
+    # v1.0.157: the karaoke media copied to the storage, in a process of
+    # its own
+    try:
+        from . import media_mirror
+
+        media_mirror.start(context.paths.root)
+        # v1.0.177: the storage's login for the helpers of the share
+        media_mirror.publish_login(context.paths.config_dir,
+                                   _queue.queue_for(context).root)
+    except Exception:  # noqa: BLE001 - a copy, never the program
+        logger.exception(t("log_mirror_start_failed"), "-")
+    # v1.0.69: how much memory the program itself holds, in the log
+    from . import memory_watch
+    memory_watch.start()
+    # v1.0.98: how hard the whole computer works (the owner)
+    from . import load_watch, work_queue
+    load_watch.start(work_queue.own_worker(), context.paths.logs_dir)
     window = MainWindow(context)
     window.show()
+    # v1.0.102: where the window hangs, in the log
+    try:
+        from . import gui_watchdog
+
+        gui_watchdog.start(window)
+    except Exception:  # noqa: BLE001 - a watch, never the program
+        pass
     return app.exec()
+
+
+#: Windows: ABOVE_NORMAL_PRIORITY_CLASS.
+ABOVE_NORMAL = 0x8000
+
+
+def raise_priority() -> bool:
+    """The program's own process above normal priority (Windows); the
+    processes it starts get normal priority."""
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import ctypes
+
+        kernel = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        return bool(kernel.SetPriorityClass(kernel.GetCurrentProcess(),
+                                            ABOVE_NORMAL))
+    except Exception:  # noqa: BLE001 - a wish, never a failure
+        return False
+
+
+def load_chip_text(load: dict, fresh_s: float = 180.0) -> str:
+    """v1.0.98: "cpu 85% · 12/16 GB · kaart 90%" of a fresh measurement."""
+    import time as _time
+
+    if not load or _time.time() - float(load.get("at") or 0) > fresh_s:
+        return ""
+    parts = []
+    if load.get("cpu") is not None:
+        parts.append(t("load_chip_cpu").format(cpu=round(load["cpu"])))
+    if load.get("ram_mb") and load.get("ram_total_mb"):
+        parts.append(t("load_chip_ram").format(
+            used=round(load["ram_mb"] / 1024), total=round(
+                load["ram_total_mb"] / 1024)))
+    if load.get("gpu") is not None:
+        parts.append(t("load_chip_gpu").format(gpu=round(load["gpu"])))
+    return " · ".join(parts)
+
+
+def _time_now() -> float:
+    import time
+
+    return time.time()
+
+
+def stopped_chip_text(status: dict) -> str:
+    """v1.0.90: "Probook-cpu gestopt 07:12 (stoppen voor)"."""
+    import time as _time
+
+    moment = status.get("stopped_at")
+    at = _time.strftime("%H:%M", _time.localtime(float(moment))) \
+        if isinstance(moment, (int, float)) else "?"
+    why = str(status.get("why") or "")
+    reason = t(f"helper_stopped_{why}") if why in (
+        "stop", "finish", "before", "update", "switch", "ended") else ""
+    return t("helper_chip_stopped").format(
+        worker=status.get("worker", "?"), at=at,
+        why=f" ({reason})" if reason else "")
+
+
+def own_round_text(statuses, own: str, now: float | None = None,
+                   doing: str | None = None) -> str:
+    """v1.0.66: what the end of the running bar says: how far this
+    computer's own round is (percent and minutes left, or how far past
+    what such a round takes here, or how long it runs when that was never
+    timed); without an own round, when the first helper is done."""
+    import time as _time
+
+    from . import work_queue
+
+    now = _time.time() if now is None else now
+    mine = next((st for st in statuses
+                 if str(st.get("worker", "")) == own), None)
+    found = work_queue.round_progress(mine, now)
+    if found is not None:
+        job = found["job"][:40]
+        if found["share"] is not None:
+            return t("own_round_share").format(
+                job=job, share=found["share"],
+                left=max(1, round(found["left_s"] / 60)))
+        if found["over_s"] is not None:
+            return t("own_round_over").format(
+                job=job, over=max(1, round(found["over_s"] / 60)))
+        return t("own_round_running").format(
+            job=job, minutes=round(found["elapsed_s"] / 60))
+    ends = [float(st["until"]) for st in statuses
+            if st.get("state") == "working"
+            and isinstance(st.get("until"), (int, float))
+            and float(st["until"]) > now]
+    # v1.0.90 (the owner): without an own round, what it does instead
+    doing = work_queue.doing_now() if doing is None else doing
+    if doing:
+        if ends:
+            return t("own_round_doing_helper").format(
+                doing=doing[:200],
+                end=_time.strftime("%H:%M", _time.localtime(min(ends))))
+        return t("own_round_doing").format(doing=doing[:200])
+    if ends:
+        return t("own_round_none_helper").format(
+            end=_time.strftime("%H:%M", _time.localtime(min(ends))))
+    if any(st.get("state") == "working" for st in statuses):
+        return t("own_round_none")
+    return ""

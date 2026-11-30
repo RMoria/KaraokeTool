@@ -52,6 +52,13 @@ class AudioProperties:
 def find_executable(name: str) -> str | None:
     """Look for a program in the PATH or in the project folder ``bin``.
 
+    v1.0.75: and where winget puts it, and in the PATH as Windows has it
+    now - an ffmpeg installed while the program (or the helper, or the
+    window that started it) was already running was only seen after a
+    restart: a running program keeps the PATH it was started with. Found
+    so, its folder is added to this program's PATH, so the tools it starts
+    (Demucs, Whisper) find it too.
+
     Args:
         name: Program name without extension, e.g. ``"ffmpeg"``.
 
@@ -64,7 +71,66 @@ def find_executable(name: str) -> str | None:
     for candidate in (_BIN_DIR / f"{name}.exe", _BIN_DIR / name):
         if candidate.is_file():
             return str(candidate)
+    for candidate in _later_places(name):
+        try:
+            if candidate.is_file():
+                _add_to_path(candidate.parent)
+                return str(candidate)
+        except OSError:
+            continue
     return None
+
+
+def _later_places(name: str):
+    """Where a freshly installed program may be: winget's links and
+    packages for this user, and the folders of the PATH in the registry."""
+    import os
+
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        winget = Path(local) / "Microsoft" / "WinGet"
+        yield winget / "Links" / f"{name}.exe"
+        packages = winget / "Packages"
+        if packages.is_dir():
+            for package in sorted(packages.glob("Gyan.FFmpeg*")):
+                yield from sorted(package.glob(f"*/bin/{name}.exe"))
+    for folder in registry_path():
+        yield Path(folder) / f"{name}.exe"
+
+
+def registry_path() -> list[str]:
+    """The PATH of this user and of the machine as they are in the
+    registry now (Windows); empty elsewhere."""
+    import os
+    import sys
+
+    if not sys.platform.startswith("win"):
+        return []
+    try:
+        import winreg  # type: ignore[import-not-found]
+    except ImportError:
+        return []
+    out = []
+    for root, key in ((winreg.HKEY_CURRENT_USER, "Environment"),
+                      (winreg.HKEY_LOCAL_MACHINE,
+                       r"SYSTEM\CurrentControlSet\Control\Session Manager"
+                       r"\Environment")):
+        try:
+            with winreg.OpenKey(root, key) as handle:
+                value, _kind = winreg.QueryValueEx(handle, "Path")
+        except OSError:
+            continue
+        out += [os.path.expandvars(part) for part in str(value).split(";")
+                if part.strip()]
+    return out
+
+
+def _add_to_path(folder: Path) -> None:
+    import os
+
+    parts = os.environ.get("PATH", "").split(os.pathsep)
+    if str(folder) not in parts:
+        os.environ["PATH"] = os.pathsep.join(parts + [str(folder)])
 
 
 def is_available() -> bool:

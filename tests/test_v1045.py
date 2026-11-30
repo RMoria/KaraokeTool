@@ -13,10 +13,8 @@ import pytest
 
 from modules import filesystem
 from modules import ocr_experiment as oe
-from modules import song_catalog as sc
 from modules import video_learning as vlearn
 from modules import video_lyrics as vl
-from modules import video_trial as vt
 
 
 # -- B729: the harmony -----------------------------------------------------------------------
@@ -97,7 +95,7 @@ def test_the_videos_are_chosen_per_kind_and_the_same_every_time() -> None:
     assert [c["name"] for c in chosen] == [c["name"]
                                            for c in oe.choose(found)]
     kinds = [c["kind"] for c in chosen]
-    assert kinds.count("words") == oe.PER_KIND["words"]
+    assert kinds.count("words") == 20          # v1.0.154: every video
     assert kinds.count("text") == 3 and "lines" not in kinds
 
 
@@ -118,40 +116,6 @@ def test_the_report_has_a_row_per_reader() -> None:
     text = oe.report_text(results)
     assert all(f"| {engine} |" in text for engine in vl.OCR_ENGINES)
     assert "80%" in text
-
-
-# -- a maker's song list ------------------------------------------------------------------------
-
-def _catalog(tmp_path, rows, delimiter=";"):
-    path = tmp_path / "maker_catalog.csv"
-    lines = [delimiter.join(["Id", "Title", "Artist", "Year"])]
-    lines += [delimiter.join([str(n), title, artist, "2000"])
-              for n, (artist, title) in enumerate(rows)]
-    path.write_text("\n".join(lines), encoding="utf-8")
-    return path
-
-
-def test_a_video_without_project_gets_its_names_from_the_list(
-        tmp_path) -> None:
-    _catalog(tmp_path, [("Band One", "Long Track"),
-                        ("Other Band", "Short Song")])
-    catalog = sc.for_folder(tmp_path)
-    assert catalog is not None and len(catalog) == 2
-    video = tmp_path / "Long Track - Band One (Karaoke Version).mp4"
-    match = vt.match_videos([video], [], {}, catalog)[0]
-    assert (match.artist, match.title) == ("Band One", "Long Track")
-
-
-def test_the_list_says_nothing_about_a_song_it_does_not_have(
-        tmp_path) -> None:
-    _catalog(tmp_path, [("Band One", "Long Track")], delimiter=",")
-    catalog = sc.for_folder(tmp_path)
-    assert catalog.lookup("Somebody Else Another Song") is None
-
-
-def test_a_list_without_titles_is_no_list(tmp_path) -> None:
-    (tmp_path / "x_catalog.csv").write_text("a;b\n1;2\n", encoding="utf-8")
-    assert sc.for_folder(tmp_path) is None
 
 
 # -- a folder on a network disk --------------------------------------------------------------------

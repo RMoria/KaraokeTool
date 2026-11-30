@@ -35,13 +35,15 @@ NAMES = ("high", "normal", "quick")
 #: time; the owner chose it for High and Normal, Quick stays plain. And
 #: then: where the Roformer environment is installed, the two Roformer
 #: models for clean music - the cleanest music, the same timing - with
-#: the Demucs blend as the fallback (``separation.FALLBACK``).
+#: the Demucs blend as the fallback (``separation.FALLBACK``). v1.0.112
+#: (the owner, after 1.5.14 and E.8): "best" - several ways per song, the
+#: best voice and music kept (:mod:`modules.best_separation`).
 PROFILES: dict[str, dict] = {
-    "high": {"whisper_model": "large-v3", "separation": "music_clean",
+    "high": {"whisper_model": "large-v3", "separation": "best",
              "chunked_transcription": True, "gap_text": True,
              "forced_alignment": True, "vocal_analysis": True},
     "normal": {"whisper_model": "distil-large-v3",
-               "separation": "music_clean",
+               "separation": "best",
                "chunked_transcription": False, "gap_text": False,
                "forced_alignment": True, "vocal_analysis": True},
     "quick": {"whisper_model": "small", "separation": "standard",

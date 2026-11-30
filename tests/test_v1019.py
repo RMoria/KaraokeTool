@@ -67,7 +67,8 @@ def test_a_worker_is_known_by_its_own_rounds_or_by_the_others() -> None:
     assert wq.estimate(speeds, "slow", "c") == 100.0
     # slow is ten times as slow on what both did: e takes it ten times 6 s
     assert wq.estimate(speeds, "slow", "e") == pytest.approx(60.0)
-    assert wq.estimate(speeds, "new", "c") is None, "nothing known of it"
+    # v1.0.132: nothing known of it - what the others took (the middle)
+    assert wq.estimate(speeds, "new", "c") == 100.0
     assert wq.estimate(speeds, "slow", "unknown") is None
 
 

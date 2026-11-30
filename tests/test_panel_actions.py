@@ -26,7 +26,9 @@ def test_the_panel_shows_what_is_still_worth_clicking() -> None:
     deleted."""
     assert [a.code for a in test_panel.visible_actions()] == [
         "1.5.1", "1.5.2", "1.5.12", "1.5.14", "1.5.16", "1.5.17",
-        "1.5.18", "1.5.21", "1.5.22", "1.5.23", "1.5.24"]
+        "1.5.18", "1.5.21", "1.5.22", "1.5.23", "1.5.24",
+        # v1.0.75: 1.5.16 quick and with every variant
+        "1.5.25", "1.5.26", "1.5.27"]
 
 
 def test_a_retired_action_keeps_its_code_and_its_function() -> None:

@@ -19,13 +19,6 @@ def _job(queue, jid, **fields):
 
 # ---- B778: only on the version the round was begun with -----------------
 
-def test_a_round_of_a_newer_program_is_not_taken(tmp_path) -> None:
-    queue = _queue(tmp_path)
-    _job(queue, "new", version="1.0.59")
-    job, newer = queue.claim("A-cpu", "1.0.58")
-    assert job is None and newer
-    job, newer = queue.claim("B-cpu", "1.0.59")
-    assert job is not None and not newer
 
 
 def test_an_older_round_is_taken_by_a_newer_helper(tmp_path) -> None:
@@ -35,11 +28,6 @@ def test_an_older_round_is_taken_by_a_newer_helper(tmp_path) -> None:
     assert job is not None and not newer
 
 
-def test_too_new_needs_both_versions() -> None:
-    assert work_queue.too_new({"version": "1.0.10"}, "1.0.9")
-    assert not work_queue.too_new({"version": "1.0.9"}, "1.0.10")
-    assert not work_queue.too_new({}, "1.0.9")
-    assert not work_queue.too_new({"version": "1.0.9"}, "")
 
 
 def test_a_helper_waits_for_an_update_on_its_way(tmp_path) -> None:

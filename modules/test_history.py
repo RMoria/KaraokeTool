@@ -110,12 +110,28 @@ def project_fingerprint(context, song: str) -> str:
 _WRITE_LOCK = threading.Lock()
 
 
-def _load() -> dict:
+#: v1.0.106 (3 November: the window stood still in ``_load`` - the board
+#: read the whole history once per test, every few seconds): what was read,
+#: kept while the file stays the same. Only for reading; a write reads anew.
+_READ: dict = {}
+
+
+def _load(fresh: bool = False) -> dict:
+    try:
+        info = HISTORY_FILE.stat()
+        stamp = (str(HISTORY_FILE), info.st_mtime_ns, info.st_size)
+    except OSError:
+        return {}
+    if not fresh and _READ.get("stamp") == stamp:
+        return _READ["data"]
     try:
         data = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
-    return data if isinstance(data, dict) else {}
+    data = data if isinstance(data, dict) else {}
+    if not fresh:
+        _READ.update(stamp=stamp, data=data)
+    return data
 
 
 def _save(data: dict) -> None:
@@ -152,7 +168,7 @@ def remember(code: str, song: str, version: str, fingerprint: str,
     time and the whole file is rewritten every time.
     """
     with _WRITE_LOCK:
-        data = _load()
+        data = _load(fresh=True)
         entries = [e for e in data.get(_key(code, song), [])
                    if e.get("version") != version]
         new_entry = {"version": version, "fingerprint": fingerprint,

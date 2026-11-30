@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import lyrics_fetch, proc, song_catalog, video_lyrics
+from . import lyrics_fetch, proc, video_lyrics
 from .translations import t
 
 logger = logging.getLogger(__name__)
@@ -119,6 +119,9 @@ class VideoResult:
     scores: dict = field(default_factory=dict)
     #: (B719) who made the video, as its intro or watermark says
     maker: str = ""
+    #: v1.0.107: the share of the lyrics' lines found once the words were
+    #: put right as K.1 does (I2-I4) - beside ``comparison.coverage``
+    corrected: dict | None = None
 
     def as_dict(self) -> dict:
         return {"video": self.video, "project": self.project,
@@ -131,7 +134,7 @@ class VideoResult:
                 "source": self.source,
                 "hires": self.hires.as_dict() if self.hires else None,
                 "chosen_by": self.chosen_by, "scores": self.scores,
-                "maker": self.maker}
+                "maker": self.maker, "corrected": self.corrected}
 
 
 # ---------------------------------------------------------------------------
@@ -181,14 +184,12 @@ def _video_name(path: Path) -> str:
 
 
 def match_videos(videos: list[Path], known: list[Project],
-                 overrides: dict | None = None,
-                 catalog=None) -> list[Match]:
+                 overrides: dict | None = None) -> list[Match]:
     """Which project each video belongs to. A video whose project cannot be
     told (nothing resembles it, or two projects do equally well) is left
     without one and says why in its note; ``overrides`` maps a video file
-    name to {"project", "artist", "title"} for those. ``catalog``
-    (v1.0.45, :mod:`modules.song_catalog`): a maker's song list that tells
-    artist and title of a video without a project."""
+    name to {"project", "artist", "title"} for those (v1.0.120: no maker's
+    song list any more; the name comes from the file)."""
     overrides = overrides or {}
     out = []
     for video in videos:
@@ -220,12 +221,6 @@ def match_videos(videos: list[Path], known: list[Project],
                 match.note = t("video_trial_note_ambiguous")
         else:
             match.note = t("video_trial_note_none")
-        if not match.title and catalog is not None:
-            hit = catalog.lookup(name)
-            if hit is not None:
-                match.artist, match.title = hit[0], hit[1]
-                match.note = (match.note + " " if match.note else "") + \
-                    t("video_trial_note_catalog").format(list=catalog.name)
         if not match.title:
             artist, title = lyrics_fetch.clean_title(_video_name(video))
             match.artist = match.artist or artist
@@ -362,8 +357,7 @@ def run_trial(videos_folder: Path, input_folder: Path, *,
     videos = [p for p in list_videos(folder)
               if only is None or only.lower() in p.name.lower()]
     known = projects(Path(input_folder), tag_title)
-    matches = match_videos(videos, known, load_overrides(folder),
-                           song_catalog.for_folder(folder))
+    matches = match_videos(videos, known, load_overrides(folder))
     kept: dict[tuple[str, str], lyrics_fetch.Reference | None] = {}
     results: list[VideoResult] = []
     for number, match in enumerate(matches, 1):
@@ -449,7 +443,19 @@ def data_dir(queue) -> Path:
 
 
 def videos_folder(context) -> Path:
-    """Where the karaoke videos lie: ``tools\\karaokevideo`` in the
+    """Where the karaoke videos lie: v1.0.177: on the storage once they
+    moved there (:func:`modules.media_mirror.switched`), else here
+    (:func:`local_videos_folder`)."""
+    from . import media_mirror
+
+    local = local_videos_folder(context)
+    there = media_mirror.switched(local.name or "karaokevideo",
+                                  context.paths.config_dir)
+    return Path(there) if there else local
+
+
+def local_videos_folder(context) -> Path:
+    """Where the karaoke videos lie here: ``tools\\karaokevideo`` in the
     program folder, else ``karaokevideo`` next to it."""
     root = Path(context.paths.root)
     for folder in (root / "tools" / "karaokevideo",
@@ -511,7 +517,11 @@ def prepare(video: Path, queue, width: int = COPY_WIDTH) -> str:
     """A small copy of the video in ``kt_data/video/clips``, made once;
     returns its path relative to the work folder, for the job. Wider than
     :data:`COPY_WIDTH` (B718) it is made no wider than the video itself."""
-    clips = data_dir(queue) / "clips"
+    from . import media_mirror
+
+    # v1.0.177: on the storage once the copies moved there
+    there = media_mirror.switched(media_mirror.CLIPS)
+    clips = Path(there) if there else data_dir(queue) / "clips"
     clips.mkdir(parents=True, exist_ok=True)
     name = _copy_name(video) + ("" if width == COPY_WIDTH else f"_{width}")
     target = clips / f"{name}.mp4"
@@ -524,8 +534,19 @@ def prepare(video: Path, queue, width: int = COPY_WIDTH) -> str:
                   "-c:v", "libx264", "-crf", "18", "-preset", "veryfast",
                   str(part)], check=True, timeout=3600)
         part.replace(target)
+    if there:
+        return str(target)
     return Path("..").joinpath(target.relative_to(
         queue.root.parent)).as_posix()
+
+
+def _content(video: Path) -> str:
+    from . import video_learning
+
+    try:
+        return video_learning.content_of(video)
+    except OSError:
+        return ""
 
 
 def source_info(video: Path) -> dict:
@@ -563,12 +584,27 @@ def run_round(job: dict, queue, stop) -> dict:
         else video_learning.tracks_file(queue, payload["name"])
     width = int(payload.get("width") or video_lyrics.FRAME_WIDTH)
     measured: list = []
-    if video_lyrics.load_tracks(tracks) is None:
-        with fetched(queue.root, job["id"], [payload["video"]]) as (path,):
+    # v1.0.92: "again" - a newer text reader looks at the unsure stretches
+    # of a video read before (only there, not the whole video)
+    again = None
+    if payload.get("again"):
+        try:
+            again = video_lyrics.make_ocr(str(payload["again"]))
+        except video_lyrics.OcrUnavailable:
+            again = None
+    content = str(payload.get("content") or "")
+    if content and width != video_lyrics.FRAME_WIDTH:
+        content += f"@{width}"
+    if not payload.get("tracks"):
+        video_learning.adopt_tracks(queue, payload["name"], content)
+    if again is not None or video_lyrics.load_tracks(tracks) is None:
+        with fetched(queue.root, job["id"], [payload["video"]],
+                     mirror=payload.get("mirror")) as (path,):
             try:
                 video_lyrics.read_video(
                     path, stop=stop, cache=cache, cache_name=payload["name"],
-                    tracks=tracks, measured_into=measured, width=width)
+                    tracks=tracks, measured_into=measured, width=width,
+                    again=again)
             except video_lyrics.VideoLyricsError as exc:
                 if stop is not None and stop():
                     return {"cancelled": True}
@@ -576,6 +612,8 @@ def run_round(job: dict, queue, stop) -> dict:
         if stop is not None and stop():
             return {"cancelled": True}
     kept = video_lyrics.load_tracks(tracks)
+    if kept is not None and not payload.get("tracks"):
+        video_learning.remember_content(queue, payload["name"], content)
     lost = False
     if kept is None and measured:
         # B710: measured, but not kept where the laptop keeps it (it was
@@ -619,10 +657,22 @@ def run(context, report, cancelled) -> str:
     folder = videos_folder(context)
     if not folder.is_dir():
         return t("video_trial_no_folder").format(folder=folder)
-    videos = list_videos(folder)
+    queue = work_queue.queue_for(context).ensure()
+    # v1.0.107 (the owner, 3 November: K.1 learns on the KaraFun videos;
+    # 1.5.21 leaves them to it): 1.5.21 reads the other karaoke videos
+    from . import karafun_check
+
+    try:
+        makers = video_makers.load(queue)
+    except Exception:  # noqa: BLE001 - the makers are a help
+        makers = {}
+    videos = [video for video in list_videos(folder)
+              if not karafun_check.is_karafun(video_key(folder, video),
+                                              makers)
+              and karafun_check.FOLDER not in Path(
+                  video_key(folder, video)).parts]
     if not videos:
         return t("video_trial_no_folder").format(folder=folder)
-    queue = work_queue.queue_for(context).ensure()
     version = work_queue.run_version(
         queue, "1.5.21", __version__, test_panel.REMEASURE)
     local = local_capabilities() & {"ffmpeg", "ocr"}
@@ -632,8 +682,7 @@ def run(context, report, cancelled) -> str:
     if "ocr" not in local and not stem_trial._somebody_can(queue, "ocr"):
         return t("video_trial_no_reader")
     known = projects(Path(context.paths.input_root))
-    matches = match_videos(videos, known, load_overrides(folder),
-                           song_catalog.for_folder(folder))
+    matches = match_videos(videos, known, load_overrides(folder))
     sources = lyrics_sites.active_sources()
     kept: dict[tuple, lyrics_fetch.Reference | None] = {}
 
@@ -661,6 +710,10 @@ def run(context, report, cancelled) -> str:
     made: "queues.Queue" = queues.Queue()
     planned = [0]
 
+    from .media_mirror import Mirror
+
+    mirror = Mirror.for_context(context)
+
     def copy_one(match: Match, width: int) -> None:
         if cancelled():
             return
@@ -681,10 +734,11 @@ def run(context, report, cancelled) -> str:
                else "vid:wide", "needs": ["ffmpeg", "ocr"],
                "label": (match.video.name if width == COPY_WIDTH else
                          f"{match.video.name} @{width}")[:60],
-               "payload": {"video": relative, "name": name}}
+               "payload": mirror.tag_relative(
+                   {"video": relative, "name": name,
+                    "content": _content(match.video)}, "video", queue.root)}
         if width != COPY_WIDTH:
             job["payload"]["width"] = width
-            job["priority"] = -1
         made.put(job)
 
     def copy_all() -> None:
@@ -773,6 +827,7 @@ def run(context, report, cancelled) -> str:
             result.chosen_by, result.scores = reference.chosen_by, \
                 reference.scores
             result.comparison = compare(read, reference)
+            result.corrected = corrected_coverage(read, reference)
             wide = answers.get(f"{key}@{HIRES_WIDTH}") or {}
             if "read" in wide:
                 result.hires = compare(video_lyrics.VideoLyrics.from_dict(
@@ -820,6 +875,42 @@ def missing_rows(known: list[Project], matches: list[Match]) -> list[str]:
         out.append(t("video_trial_missing_more").format(
             count=len(missing) - MISSING_ROWS))
     return out
+
+
+#: v1.0.112 (the owner: "1.5.21 uitzoeken" - putting right as K.1 does
+#: took lines found from 74 % to 72 %): every step left out once, the
+#: vote too, and all of them ("none": only what K.1 leaves out besides -
+#: echo lines and screens).
+VARIANTS = ("all", "none", "no_vote") + tuple(
+    f"no_{step}" for step in ("repeat", "split", "letter", "sound", "line"))
+
+
+def corrected_coverage(read, reference) -> dict | None:
+    """v1.0.107: what 1.5.21 finds of the lyrics once the words read are
+    put right the way K.1 does (:func:`modules.karafun_check.check`: the
+    sites' vote, split words, the steps against the lyrics); v1.0.112:
+    per :data:`VARIANTS`, so the report shows what each step does."""
+    from . import karafun_check, language_packs, text_check
+
+    try:
+        language = language_packs.detect(" ".join(reference.lines))
+        lexicon = language_packs.words(language) if language else \
+            frozenset()
+        out = {}
+        for variant in VARIANTS:
+            off = set(text_check.STEPS) if variant == "none" else \
+                {variant[3:]} if variant[3:] in text_check.STEPS else set()
+            found = karafun_check.check(
+                read, reference, lexicon, off=off,
+                vote=variant not in ("none", "no_vote"))["numbers"]
+            if not found.get("reference_lines"):
+                return None
+            out[variant] = round(found.get("covered", 0)
+                                 / found["reference_lines"], 3)
+        return out
+    except Exception:  # noqa: BLE001 - a figure beside, never the test
+        logger.exception(t("log_video_trial_corrected_failed"))
+        return None
 
 
 def report_text(results: list[VideoResult]) -> str:
@@ -878,4 +969,25 @@ def extra_sections(results: list[VideoResult]) -> list[str]:
     out += ["", t("video_trial_versions").format(
         compared=len(chosen), songs=len(done), other=len(other))]
     out += video_makers.report_rows(done)
+    # v1.0.107: what putting the words right adds (I2-I4); v1.0.112: per
+    # step, each left out once
+    both = [r for r in done if isinstance(r.corrected, dict)]
+    if both:
+        out += ["", t("video_trial_corrected").format(
+            videos=len(both),
+            read=_mean_share(r.comparison.coverage for r in both),
+            corrected=_mean_share(r.corrected.get("all") for r in both)),
+            "", t("video_trial_steps_cols"), "| --- | ---: | ---: | ---: |"]
+        for variant in VARIANTS:
+            better = sum(1 for r in both if r.corrected.get(variant, 0)
+                         > r.corrected.get("all", 0) + 1e-9)
+            worse = sum(1 for r in both if r.corrected.get(variant, 0)
+                        < r.corrected.get("all", 0) - 1e-9)
+            values = [r.corrected[variant] for r in both
+                      if r.corrected.get(variant) is not None]
+            share = f"{100 * sum(values) / len(values):.1f}%" \
+                if values else "-"
+            out.append(f"| {t('video_trial_variant_' + variant)} | "
+                       f"{share} | {better} | {worse} |")
+        out += ["", t("video_trial_steps_legend")]
     return out

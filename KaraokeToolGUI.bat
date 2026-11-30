@@ -145,7 +145,8 @@ if errorlevel 2 (
     goto :ffmpeg_done
 )
 %TEE% winget install -e --id Gyan.FFmpeg --scope user
-call :say Note: ffmpeg is only visible in NEW windows.
+rem v1.0.75: seen at once in this window and the program it starts
+set "PATH=%PATH%;%LOCALAPPDATA%\Microsoft\WinGet\Links"
 goto :ffmpeg_done
 
 :ffmpeg_ok
@@ -191,6 +192,22 @@ if errorlevel 1 goto :error
 %TEE% "%VENV%\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto :error
 
+rem v1.0.67: the text reader (karaoke videos, karaoke CDs), so this computer
+rem takes the rounds that read too. Optional: no version pinned (1.2.3 is
+rem the one for Python 3.13) and a failure does not stop the start.
+"%VENV%\Scripts\python.exe" -c "from rapidocr_onnxruntime import RapidOCR" >nul 2>nul
+if errorlevel 1 (
+    %TEE% "%VENV%\Scripts\python.exe" -m pip install rapidocr-onnxruntime || call :say Note: installing the text reader failed; this computer then takes no rounds that read text.
+) else (
+    call :say [OK] The text reader is there.
+)
+rem v1.0.150 (E.13): PARSeq, built otherwise than rapid; v1.0.152 the standard reader
+rem v1.0.152: Windows' own reader (v1.0.150) went again: it read 16 of 173 words
+"%VENV%\Scripts\python.exe" -m pip show winocr >nul 2>nul && "%VENV%\Scripts\python.exe" -m pip uninstall -y winocr >nul 2>nul
+"%VENV%\Scripts\python.exe" -c "import onnxtr" >nul 2>nul || %TEE% "%VENV%\Scripts\python.exe" -m pip install "onnxtr[cpu]" || call :say Note: PARSeq could not be installed; this computer takes no E.13 rounds.
+rem a failed install is a note, not an error of the start
+cmd /c exit 0
+
 rem ---- The large models (always) -----------------------------------
 rem The app leans heavily on Demucs (separating the vocals) and WhisperX
 rem (forced alignment plus the energy analysis of the vocal stem), so
@@ -217,7 +234,8 @@ if defined FIRST (
 echo.
 rem WhisperX first: it pins its PyTorch, and Demucs is content with it.
 echo [1/3] WhisperX (large download through PyTorch)...
-%TEE% "%VENV%\Scripts\python.exe" -m pip install whisperx %TORCHIDX% || call :say Note: installing WhisperX failed; the forced alignment falls back to the Whisper timing.
+rem v1.0.99: PyTorch below 2.9 - torchaudio 2.9 removed the MMS forced aligner the program uses, and WhisperX pins torch 2.8
+%TEE% "%VENV%\Scripts\python.exe" -m pip install whisperx "torch<2.9" "torchaudio<2.9" %TORCHIDX% || call :say Note: installing WhisperX failed; the forced alignment falls back to the Whisper timing.
 
 echo.
 echo [2/3] Demucs...

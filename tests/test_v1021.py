@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from modules import __version__
+from modules import HELPER_VERSION, __version__
 from modules import work_queue as wq
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -140,7 +140,8 @@ def test_the_batch_files_put_their_logs_on_the_laptop() -> None:
                 f"a message that is not in the log: {row.strip()}"
     install = _read(ROOT / "helper" / "install_helper.bat")
     assert target in install
-    assert install.count("call :mirror") == 2, "at the end and on an error"
+    assert install.count("call :mirror") == 3, \
+        "at the end, on an error and when an update is skipped"
 
 
 def test_the_helper_mirrors_while_it_runs() -> None:
@@ -288,7 +289,7 @@ def test_the_bridge_for_the_old_helpers_is_gone() -> None:
     for language in TRANSLATIONS.values():
         assert "helper_handed_over" not in language
     for name in ("install_helper.bat", "helper_start.bat"):
-        assert f'set "HELPER_VERSION={__version__}"' in \
+        assert f'set "HELPER_VERSION={HELPER_VERSION}"' in \
             _read(ROOT / "helper" / name)
 
 
@@ -361,7 +362,9 @@ def test_a_render_goes_to_a_processor_lane() -> None:
     assert "processor" in local_capabilities()
     source = _read(ROOT / "tools" / "helper.py")
     # v1.0.24 (B646): and the lane that does card or processor rounds.
-    assert 'if lane in ("cpu", MIXED) and have:' in source
+    # v1.0.99: an extra lane is a processor lane too
+    assert 'if (lane in ("cpu", MIXED) or extra_lanes.is_extra(lane)) ' \
+        'and have:' in source
 
 
 def test_1_5_12_says_which_videos_it_did_not_make(tmp_path,
@@ -418,20 +421,6 @@ def test_a_check_goes_to_its_own_computer_before_the_rest(tmp_path) -> None:
     assert not wq.addressed_to({"for": "Pav"}, "BarWin10-cpu") or \
         wq.host_name().lower() == "pav"
     assert wq.addressed_to({}, "anyone")
-
-
-def test_mutation_without_priority_the_check_waits_behind_the_test(
-        tmp_path) -> None:
-    from modules import diagnose
-
-    queue = wq.Queue(tmp_path / wq.QUEUE_NAME).ensure()
-    queue.publish({"id": "round", "kind": "k", "version": "1.0",
-                   "label": "r", "payload": {}})
-    time.sleep(0.01)
-    check = dict(diagnose.check_job("Pav", "1.0"), priority=0)
-    queue.publish(check)
-    job, _ = queue.claim("Pav-cpu", "1.0", lambda job: True)
-    assert job["id"] == "round"
 
 
 def test_the_check_reports_what_it_found(tmp_path, monkeypatch) -> None:

@@ -84,47 +84,6 @@ def test_a_dip_where_the_voice_sings_alone_is_left_out() -> None:
     assert kept == [(6.0, 7.0)]
 
 
-# -- E.5 ----------------------------------------------------------------------
-
-def _e5():
-    import pytest
-
-    from modules import plugins
-
-    if not plugins.installed():
-        pytest.skip("private parts not installed")
-    return pytest.importorskip("private.karaoke_subtitles")
-
-
-def test_e5_reads_subtitles_and_joins_a_lit_line() -> None:
-    e5 = _e5()
-    vtt = ("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<c>la</c> la\n\n"
-           "00:00:02.000 --> 00:00:03.500\nla <c>la</c>\n\n"
-           "00:00:04.000 --> 00:00:06.000\nother line\n")
-    cues = e5.parse_vtt(vtt)
-    assert [(a, b) for a, b, _ in cues] == [(1.0, 3.5), (4.0, 6.0)]
-    assert e5.as_lrc(cues).startswith("[00:01.00]")
-
-
-def test_e5_keeps_only_karaoke_videos_with_subtitles() -> None:
-    import json
-
-    e5 = _e5()
-    asked = []
-
-    def get(url):
-        asked.append(url)
-        return json.dumps({"items": [
-            {"id": {"videoId": "a"}, "snippet": {"title": "Song (Karaoke)",
-                                                 "channelTitle": "K"}},
-            {"id": {"videoId": "b"}, "snippet": {"title": "Song live",
-                                                 "channelTitle": "L"}}]})
-
-    found = e5.search("Band", "Song", {"api_key": "x"}, get)
-    assert [v["id"] for v in found] == ["a"]
-    assert "videoCaption=closedCaption" in asked[0]
-
-
 # -- B756 ---------------------------------------------------------------------
 
 def test_a_note_begins_where_the_voice_starts_or_steps() -> None:

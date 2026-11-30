@@ -51,14 +51,6 @@ def _genius_page(lines=SONG) -> str:
             + "</div></body></html>")
 
 
-def _az_page(lines=SONG) -> str:
-    return ("<html><body><div class='ringtone'>x</div><b>\"Long Track\"</b>"
-            "<br><br><!-- Usage of azlyrics.com content by any third-party "
-            "lyrics provider is prohibited by our licensing agreement. "
-            "Sorry about that. -->\n<div>\n" + "<br>\n".join(lines)
-            + "\n</div><div class='x'>Submit Corrections</div></body></html>")
-
-
 def _private():
     """v1.0.46 (B735): the site readers are private parts - skipped in
     the published program, where they are not."""
@@ -82,12 +74,6 @@ def test_genius_marks_its_lyrics_and_the_headers_go() -> None:
     got = lf.parse_lyrics("genius", _genius_page())
     assert [line for line in got if line] == [line for line in SONG if line]
     assert not any("Contributor" in line or "[" in line for line in got)
-
-
-def test_azlyrics_hides_the_lyrics_behind_a_comment() -> None:
-    _private()
-    got = lf.parse_lyrics("azlyrics", _az_page())
-    assert [line for line in got if line] == [line for line in SONG if line]
 
 
 def test_a_page_without_lyrics_gives_nothing() -> None:
@@ -155,16 +141,6 @@ def test_genius_search_reads_the_json() -> None:
     assert _private().genius_page("A", "B", lambda url: "not json") is None
 
 
-def test_azlyrics_address_follows_from_the_names() -> None:
-    page = _private().azlyrics_page("Band One & Friends", "Long Track (Clatter)",
-                            lambda url: "")
-    assert page == "https://www.azlyrics.com/lyrics/bandone/longtrack.html"
-    assert _private().azlyrics_page("The Police", "Don't Stand So Close To Me",
-                            lambda url: "").endswith(
-        "/lyrics/police/dontstandsoclosetome.html")
-    assert _private().azlyrics_page("", "x", lambda url: "") is None
-
-
 def test_the_sites_are_compared_and_a_strange_one_is_left_out() -> None:
     other = ["This is quite another song", "About something else",
              "One more line", "And one more", "So it goes on",
@@ -209,26 +185,30 @@ def test_the_reference_is_fetched_kept_and_not_fetched_twice(
             "title": "Long Track", "url": "https://genius.com/g-long-track",
             "primary_artist": {"name": "Band One"}}]}),
         "genius.com/g-long-track": _genius_page(),
-        "azlyrics.com": lf.FetchError("captcha"),
+        "songtexte.com": lf.FetchError("captcha"),
     }
     fetch = _fetcher(pages)
     said: list[str] = []
+    # v1.0.75: AZLyrics is gone; Songtexte.com stands in as the site that
+    # refuses
+    sites = ("songteksten", "genius", "songtexte")
     ref = lf.fetch_reference("Band One", "Long Track", fetch=fetch,
                              cache=tmp_path, pause=lambda s: None,
-                             say=said.append)
+                             say=said.append, sources=sites)
     assert ref is not None and set(ref.sources) == {"songteksten", "genius"}
     assert [x for x in ref.lines if x] == [x for x in SONG if x]
     folder = tmp_path / "band-one-long-track"
     assert (folder / "reference.json").exists()
     assert (folder / "genius.txt").exists()
-    assert any("azlyrics" in line for line in said)
+    assert any("songtexte" in line for line in said)
     before = len(fetch.asked)
     again = lf.fetch_reference("Band One", "Long Track", fetch=fetch,
-                               cache=tmp_path, pause=lambda s: None)
+                               cache=tmp_path, pause=lambda s: None,
+                               sources=sites)
     assert again is not None and again.lines == ref.lines
     assert len(fetch.asked) == before
     lf.fetch_reference("Band One", "Long Track", fetch=fetch, refresh=True,
-                       cache=tmp_path, pause=lambda s: None)
+                       cache=tmp_path, pause=lambda s: None, sources=sites)
     assert len(fetch.asked) > before
 
 
@@ -250,11 +230,13 @@ def test_nothing_found_is_none_and_nothing_is_kept(tmp_path: Path) -> None:
 def test_the_pause_is_taken_between_requests(tmp_path: Path) -> None:
     _private()
     waits: list[float] = []
-    fetch = _fetcher({"azlyrics.com": _az_page()})
+    fetch = _fetcher({"songteksten.net/search": "<a href='/lyric/1/2/band-"
+                      "one/long-track.html'>Long Track</a>",
+                      "songteksten.net/lyric": _plain_page()})
     ref = lf.fetch_reference("Band One", "Long Track", fetch=fetch,
                              cache=tmp_path, pause=waits.append,
-                             sources=("azlyrics",))
-    assert ref is not None and ref.sources == ["azlyrics"]
+                             sources=("songteksten",))
+    assert ref is not None and ref.sources == ["songteksten"]
     assert waits and all(w == lf.PAUSE_S for w in waits)
 
 

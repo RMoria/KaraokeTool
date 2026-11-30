@@ -18,7 +18,8 @@ def _queue_with(tmp_path, statuses, speeds):
 
 
 def test_a_worker_past_its_estimate_is_not_nearly_free(tmp_path) -> None:
-    speeds = {"Slow": {"c": [3600.0, 1]}, "Fast": {"c": [1200.0, 1]}}
+    # v1.0.75: not so much faster that the round is too big for Slow
+    speeds = {"Slow": {"c": [3600.0, 1]}, "Fast": {"c": [1600.0, 1]}}
     queue = _queue_with(tmp_path, [
         {"worker": "Slow", "state": "waiting"},
         {"worker": "Fast", "state": "working", "left_s": 0.0}], speeds)

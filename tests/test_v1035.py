@@ -4,6 +4,7 @@ word when the laptop's disk is nearly full."""
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -161,6 +162,10 @@ def test_the_list_says_what_is_kept_with_what(store, tmp_path,
     entry = next(e for e in found if e["kind"] == rs.SEPARATIONS)
     assert entry["program_version"] and entry["computer"] and \
         entry["bytes"] > 0 and entry["describe"]["file"] == "song.wav"
+    # v1.0.75: the index is written beside the work, not at once
+    while rs._INDEX["busy"]:
+        time.sleep(0.01)
+    rs.index_if_due(force=True, wait=True)
     index = (store / rs.INDEX_MD).read_text(encoding="utf-8")
     assert "model_a.ckpt" in index and "song.wav" in index
     assert json.loads((store / rs.INDEX_JSON).read_text(encoding="utf-8"))

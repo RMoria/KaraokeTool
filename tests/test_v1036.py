@@ -81,8 +81,7 @@ def _old_arrival(found, jump=vl.JUMP_PRICE, late=vl.LATE_REWARD):
 
 def test_the_settings_go_to_plain_data_and_back() -> None:
     settings = vl.ReaderSettings(event_share=0.2, median_columns=11,
-                                 ignore=("karafun",),
-                                 corrections=(("l", "i"),))
+                                 ignore=("karafun",))
     again = vl.ReaderSettings.from_dict(dict(settings.as_dict(),
                                              unknown=1))
     assert again == settings
@@ -132,12 +131,12 @@ def test_a_measured_video_is_not_read_again(tmp_path: Path) -> None:
     assert [line.text for line in found.lines] == ["one two"]
 
 
-def test_learned_texts_and_words_are_used() -> None:
-    settings = vl.ReaderSettings(ignore=("wwwkarafuncom",),
-                                 corrections=(("0ne", "one"),))
+def test_learned_texts_are_used() -> None:
+    # v1.0.130: only the texts that are no lyrics (no corrections of words)
+    settings = vl.ReaderSettings(ignore=("wwwkarafuncom",))
     video = vl.judge_tracks([_front("www.karafun.com", 1.0),
                              _front("0ne two", 9.0)], 30.0, "", settings)
-    assert [line.text for line in video.lines] == ["one two"]
+    assert [line.text for line in video.lines] == ["0ne two"]
 
 
 # -- held against the truth ----------------------------------------------------------------
@@ -266,16 +265,16 @@ def test_a_kind_of_video_gets_its_own_settings() -> None:
     assert state["styles"] == {"a": {"x": 1}}
 
 
-def test_words_misread_twice_and_texts_seen_twice_are_remembered() -> None:
+def test_texts_seen_twice_are_remembered() -> None:
     state = {"corrections": [], "ignore": []}
     learned = vlearn.learn_words([
         {"pairs": [("0ne", "one")], "noise": ["www.karafun.com"],
          "words": ["one"]},
         {"pairs": [("0ne", "one"), ("two", "too")], "noise":
             ["www.karafun.com", "once"], "words": ["two"]}], state)
-    assert state["corrections"] == [["0ne", "one"]]
+    assert "corrections" not in state                  # v1.0.130
     assert state["ignore"] == ["wwwkarafuncom"]
-    assert learned == {"corrections": 1, "ignore": 1}
+    assert learned == {"ignore": 1}
 
 
 def _setup_learning(tmp_path: Path):
@@ -416,6 +415,39 @@ def test_the_experiments_and_their_rounds_are_known() -> None:
     codes = [a.code for a in experiments.actions()]
     assert codes[:5] == ["E.1", "E.2", "E.3", "E.6", "E.7"]
     # v1.0.50: E.4 when the private parts are there
-    # v1.0.64: and W.1 (the check of the helpers through the web site)
-    assert sorted(codes[5:]) in ([], ["E.4", "E.5", "W.1"])
+    # v1.0.66: C.1 (karaoke CDs as the truth) beside them
+    # v1.0.75: and C.5 (one disc per font)
+    # v1.0.77: and C.6 (five discs per font)
+    # v1.0.79: K.1 (the KaraFun videos), and K.2 among the private ones
+    # v1.0.83: C.4 is a button on the video tab, no longer a test here
+    # v1.0.84: C.7 (the song tags) after K.1
+    # v1.0.91: C.8 (listening against the discs with vocals) after C.7
+    # v1.0.92: E.8 (the voice as original minus karaoke) after E.7
+    # v1.0.96: E.9 (other singing aligners) after E.8
+    # v1.0.99: E.10 after E.9
+    # v1.0.107: E.11 and E.12 after E.10
+    # v1.0.130: E.12 and C.2 went; K.5 (the finished videos checked
+    # again) after C.9
+    # v1.0.134: E.11 went (its way is in the video reader)
+    assert codes[5:8] == ["E.8", "E.9", "E.10"]
+    codes = codes[:7] + codes[8:]
+    # v1.0.125: C.9 (the finished discs checked again) after C.8
+    # v1.0.148: E.13 (the text readers together) after K.5
+    # v1.0.149: E.14 and E.15 after E.13; v1.0.152: C.10 after C.9;
+    # v1.0.153: K.6 after K.5; v1.0.167: K.8 (the golden yardstick)
+    # after K.6; v1.0.168: K.10 (the colour reader) after K.8;
+    # v1.0.169: C.11 (the CD collection) after C.6; v1.0.182: C.12 (the
+    # CDs at 100 % read again) after C.11
+    assert codes[7:25] == ["C.1", "C.3", "C.5", "C.6", "C.11", "C.12",
+                           "K.1", "C.7", "C.8", "C.9", "C.10", "K.5", "K.6",
+                           "K.8", "K.10", "E.13", "E.14", "E.15"]
+    # v1.0.143: W.1 went
+    # v1.0.165: and K.7 (the originals) among the private ones;
+    # v1.0.167: K.9 (the subtitles); v1.0.171: K.11 (film subtitles) and
+    # K.12 (Dutch karaoke from YouTube)
+    assert sorted(codes[25:]) in ([], ["E.4", "K.11", "K.12", "K.3", "K.4",
+                                       "K.7", "K.9"])
+    from modules import experiments as ex
+
+    assert [a.code for a in ex.background_actions()] == ["C.4"]
     assert queue_jobs.handlers()[vlearn.JOB_KIND] is vlearn.run_round

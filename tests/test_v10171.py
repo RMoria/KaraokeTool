@@ -1,0 +1,238 @@
+"""v1.0.171: K.11, a trial of film subtitles for their songs (the owner:
+Bare Necessities and Cruella De Vil) - OpenSubtitles, held against our
+CD; nothing changes."""
+import importlib
+import io
+import json
+
+import pytest
+
+
+def _fs():
+    import os
+
+    if os.environ.get("KT_NO_PRIVATE"):
+        pytest.skip("no private parts")
+    try:
+        return importlib.import_module("private.karafun_download.film_subs")
+    except ImportError:
+        pytest.skip("no private parts")
+
+
+SRT = """1
+00:01:00,000 --> 00:01:02,000
+Something else is said here
+
+2
+00:30:00,000 --> 00:30:02,500
+<i>Look for the simple things</i>
+
+3
+00:30:03,000 --> 00:30:05,000
+forget about your worry
+
+4
+00:30:06,000 --> 00:30:08,000
+we go along together
+"""
+
+
+def test_cues_and_the_stretch_of_the_song() -> None:
+    fs = _fs()
+    found = fs.cues(SRT)
+    assert len(found) == 4 and found[1][2] == "Look for the simple things"
+    assert found[1][0] == 1800.0 and found[1][1] == 1802.5
+    part = fs.song_stretch(found, ["Look for the simple things",
+                                   "forget about your worry and your strife",
+                                   "a line not in the film"])
+    assert part["cues"] == 2 and part["covered"] == 2 and part["lines"] == 3
+    assert part["from"] == 1800.0 and part["to"] == 1805.0
+
+
+def test_the_client_never_logs_a_secret_and_says_why(monkeypatch) -> None:
+    fs = _fs()
+    asked = []
+
+    class Answer(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def opener(request, timeout=0):
+        asked.append(request)
+        if request.full_url.endswith("login"):
+            return Answer(json.dumps({"token": "abc"}).encode())
+        if "/subtitles?" in request.full_url:
+            return Answer(json.dumps({"data": [{"attributes": {
+                "language": "nl", "files": [{"file_id": 7}]}}]}).encode())
+        if request.full_url.endswith("download"):
+            return Answer(json.dumps({"link": "https://x/y.srt"}).encode())
+        return Answer(SRT.encode("utf-8"))
+
+    client = fs.Client({"api_key": "k", "username": "u",
+                        "password": 'a"b'}, opener=opener)
+    client.login()
+    assert json.loads(asked[0].data)["password"] == 'a"b'
+    assert client.search_film("The Jungle Book", 1967, "nl")[0]["files"][
+        0]["file_id"] == 7
+    assert "year=1967" in asked[1].full_url and "languages=nl" in \
+        asked[1].full_url
+    assert asked[1].headers["Authorization"] == "Bearer abc"
+    assert "simple things" in client.download(7)
+
+
+def test_k11_needs_a_key(tmp_path) -> None:
+    import types
+
+    fs = _fs()
+    (tmp_path / fs.CONFIG).write_text(json.dumps({"api_key": "HIER_X"}),
+                                      encoding="utf-8")
+    context = types.SimpleNamespace(paths=types.SimpleNamespace(
+        config_dir=tmp_path, logs_dir=tmp_path))
+    assert "K.11" in fs.run(context, lambda *a: None, lambda: False)
+
+
+def test_the_dutch_copy_takes_the_dutch_title_when_known(tmp_path) -> None:
+    fs = _fs()
+    (tmp_path / fs.TITLES).write_text(
+        "# English = Dutch\nCruella De Vil = Cruella de Vil\n",
+        encoding="utf-8")
+    titles = fs.dutch_titles(tmp_path)
+    assert fs.dutch_name("Jungle Book - The Bare Necessities", titles) == \
+        "Jungle Book - Als je van beren leren kan"
+    assert fs.dutch_name("101 Dalmatians - Cruella De Vil [Disney Karaoke]",
+                         titles) == "101 Dalmatians - Cruella de Vil"
+    assert fs.dutch_name("Film - Unknown Song", titles) == \
+        "Film - Unknown Song (Nederlands)"
+
+
+def test_the_copy_has_the_sound_the_lines_and_never_overwrites(
+        tmp_path) -> None:
+    fs = _fs()
+    discs = tmp_path / "karaokecd"
+    discs.mkdir()
+    (discs / "Jungle Book - The Bare Necessities.mp3").write_bytes(b"mp3")
+    made = fs.make_copy(tmp_path, "Jungle Book - The Bare Necessities",
+                        "Jungle Book - Als je van beren leren kan",
+                        ["regel een", "regel twee"], {"film": "x"})
+    assert made.read_text(encoding="utf-8") == "regel een\nregel twee\n"
+    assert (made.with_suffix(".mp3")).read_bytes() == b"mp3"
+    assert json.loads(made.with_suffix(".json").read_text(
+        encoding="utf-8"))["disc"] == "Jungle Book - The Bare Necessities"
+    assert fs.make_copy(tmp_path, "Jungle Book - The Bare Necessities",
+                        "Jungle Book - Als je van beren leren kan",
+                        ["anders"], {}) is None
+
+
+def test_the_settings_keep_a_password_with_a_quote(tmp_path) -> None:
+    import types
+
+    from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
+
+    fs = _fs()
+    QApplication.instance() or QApplication([])
+    context = types.SimpleNamespace(paths=types.SimpleNamespace(
+        config_dir=tmp_path))
+    group = fs.build_group(None, context)
+    edits = group.findChildren(QLineEdit)
+    edits[0].setText("key")
+    edits[2].setText('pa"ss')
+    group.findChildren(QPushButton)[0].click()
+    saved = json.loads((tmp_path / fs.CONFIG).read_text(encoding="utf-8"))
+    assert saved["api_key"] == "key" and saved["password"] == 'pa"ss'
+    assert edits[0].echoMode() == QLineEdit.EchoMode.Password
+
+
+def test_our_disney_songs_are_found_by_their_film() -> None:
+    fs = _fs()
+    assert fs.film_of("Jungle Book - The Bare Necessities") == (
+        "The Jungle Book", 1967)
+    assert fs.film_of("Little Mermaid, The - Part of Your World") == (
+        "The Little Mermaid", 1989)
+    assert fs.film_of("Lion King (1994 film) (Carmen Twillie & Lebo M.), "
+                      "The - Circle of Life") == ("The Lion King", 1994)
+    assert fs.film_of("Lion King 2 (Lebo M.), The - He Lives in You") == (
+        "The Lion King II: Simba's Pride", 1998)
+    assert fs.film_of("Frozen 2 - Show Yourself") == ("Frozen II", 2019)
+    assert fs.film_of("Frozen - Let it Go") == ("Frozen", 2013)
+    assert fs.film_of("Madonna - Frozen") is None
+    assert fs.film_of("Aladdin (2019 film) (Will Smith) - Prince Ali") is None
+    assert fs.film_of("Aladdin (musical) - Prince Ali") is None
+    assert fs.film_of("101 Dalmatians (1996 film) (Dr. John) - Cruella De "
+                      "Vil") is None
+    assert fs.film_of("Cars, The - Drive") is None           # the band
+    assert fs.film_of("Cars (John Mayer) - Route 66") == ("Cars", 2006)
+
+
+def test_a_dutch_spoken_subtitle_comes_first() -> None:
+    fs = _fs()
+    items = [{"release": "Jungle.Book.1967.DVDRip", "download_count": 900},
+             {"release": "Jungle Boek NL audio", "download_count": 3},
+             {"release": "x", "hearing_impaired": True, "download_count": 5}]
+    assert [i["release"] for i in sorted(items, key=fs._dubbed_first)] == [
+        "Jungle Boek NL audio", "x", "Jungle.Book.1967.DVDRip"]
+
+
+def test_k11_plans_its_next_run_and_learns_the_day(tmp_path) -> None:
+    fs = _fs()
+    plan = fs.keep_plan(tmp_path, 12, True, 30, 0, now=1000.0)
+    assert plan["next"] == 1000.0 + 86400 + 60 and plan["per_day"] == 12
+    plan = fs.keep_plan(tmp_path, 3, False, 0, 17, now=2000.0)
+    assert plan["next"] is None and plan["per_day"] == 12
+    fs.keep_plan(tmp_path, 20, True, 5, 0, now=3000.0)
+    commands = tmp_path / "commands"
+    assert not fs.due(tmp_path, commands, now=3000.0 + 86000)
+    assert fs.due(tmp_path, commands, now=3000.0 + 86460)
+    assert json.loads((commands / "start.json").read_text())["tests"] == [
+        "K.11"]
+    assert fs.load_plan(tmp_path)["per_day"] == 20
+    assert not fs.due(tmp_path, commands, now=3000.0 + 90000)
+
+
+def _nl():
+    import os
+
+    if os.environ.get("KT_NO_PRIVATE"):
+        pytest.skip("no private parts")
+    return importlib.import_module("private.karafun_download.nl_karaoke")
+
+
+def test_k12_names_and_chooses_dutch_karaoke_we_lack() -> None:
+    nl = _nl()
+    from private import karafun_download as kd
+
+    assert nl.name_of("Bloed, Zweet en Tranen - André Hazes | Karaoke "
+                      "Version | KaraFun", "KaraFun Nederland")[1] is True
+    assert nl.name_of("André Hazes - Zij gelooft in mij (Karaoke versie)",
+                      "Zing Mee")[0] == "André Hazes - Zij gelooft in mij"
+    assert nl.name_of("André Hazes - Zij gelooft in mij (official)",
+                      "x")[0] is None
+    assert nl.playlist_id("https://music.youtube.com/playlist?list=PLx1") \
+        == "PLx1"
+    items = [
+        {"id": "a", "title": "Frans Bauer - Heb je even voor mij (Karaoke)",
+         "channel": "Zing Mee", "from": "playlist"},
+        {"id": "b", "title": "Guus Meeuwis - Brabant (Karaoke)",
+         "channel": "Zing Mee", "from": "search: x"},          # channel
+        {"id": "c", "title": "Some Band - Some Song (Karaoke)",
+         "channel": "Other", "from": "search: x"},             # not Dutch
+        {"id": "d", "title": "Snollebollekes - Links rechts (Karaoke) "
+         "nederlands", "channel": "Other", "from": "search: x"},
+        {"id": "e", "title": "Frans Bauer - Heb je even voor mij (Karaoke)",
+         "channel": "Elders", "from": "search: y"}]              # twice
+    present = {kd.song_key("Guus Meeuwis - Brabant"): ("other", None)}
+    chosen = nl.choose(items, present, {"d"})
+    assert [item["id"] for item in chosen] == ["a"]
+    chosen = nl.choose(items, {}, set())
+    assert [item["id"] for item in chosen] == ["a", "b", "d"]
+
+
+def test_k12_never_puts_a_video_over_another(tmp_path) -> None:
+    nl = _nl()
+    (tmp_path / "A - B.mp4").write_bytes(b"old")
+    made = tmp_path / "x.mp4"
+    made.write_bytes(b"new")
+    assert nl.place_other(tmp_path, made, "A - B").name == "A - B (2).mp4"
+    assert (tmp_path / "A - B.mp4").read_bytes() == b"old"

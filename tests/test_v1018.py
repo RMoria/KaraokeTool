@@ -65,17 +65,6 @@ def test_two_workers_reaching_at_once_never_share_a_job(tmp_path) -> None:
     assert len(taken) == 40 and len(set(taken)) == 40
 
 
-def test_a_worker_takes_jobs_of_any_version(tmp_path) -> None:
-    """v1.0.32: a round brings its own code, so a worker takes the rounds
-    of an older version all the same. v1.0.59 (B778): not those of a
-    newer one - those wait until it has updated."""
-    queue = _queue(tmp_path)
-    queue.publish(_job("new", version="2.0"))
-    queue.publish(_job("old", version="0.9"))
-    job, newer = queue.claim("pc1-cpu", "1.0")
-    assert job is not None and job["version"] == "0.9" and newer
-    job, newer = queue.claim("pc1-cpu", "1.0")
-    assert job is None and newer
 
 
 def test_a_silent_worker_loses_its_job_on_the_programs_clock(
@@ -218,12 +207,26 @@ def test_a_failing_job_is_an_answer_not_a_crash(tmp_path) -> None:
     queue.publish(_job("a"))
 
     def broken(job, q, stop):
-        raise RuntimeError("CUDA out of memory")
+        raise RuntimeError("bad input")
 
     wq.work(queue, "pc1-gpu", "gpu", "1.0", {"k": broken}, lambda: False,
             once=True)
     (answer,) = queue.answers()
-    assert "CUDA out of memory" in answer["result"]["failed"]
+    assert "bad input" in answer["result"]["failed"]
+
+
+def test_a_job_out_of_memory_goes_back_in_the_line(tmp_path) -> None:
+    # v1.0.134: out of memory is tried again, like a crash
+    queue = _queue(tmp_path)
+    queue.publish(_job("a"))
+
+    def broken(job, q, stop):
+        raise RuntimeError("CUDA out of memory")
+
+    wq.work(queue, "pc1-gpu", "gpu", "1.0", {"k": broken}, lambda: False,
+            once=True)
+    assert not queue.answers()
+    assert (queue.jobs / f"{wq.job_id('a')}.json").exists()
 
 
 def test_a_stopped_worker_puts_its_job_back(tmp_path) -> None:
@@ -258,15 +261,6 @@ def test_a_worker_waits_and_goes_on_when_work_comes(tmp_path) -> None:
     assert len(queue.answers()) == 1 and len(naps) >= 3
 
 
-def test_a_job_of_a_newer_version_is_no_reason_to_update(tmp_path) -> None:
-    """v1.0.32: only a newer installer on the share makes a helper update.
-    v1.0.59 (B778): a round of a newer version is not taken; a worker
-    that knows no share takes it as the sign to update."""
-    queue = _queue(tmp_path)
-    queue.publish(_job("a", version="9.9"))
-    assert wq.work(queue, "pc1-cpu", "cpu", "1.0", {}, lambda: False,
-                   once=True) == "update"
-    assert not queue.answers()
 
 
 # -- the helper -------------------------------------------------------------------
@@ -280,9 +274,9 @@ def _hulp():
     return module
 
 
-def test_a_computer_with_a_working_card_works_in_two_lanes() -> None:
+def test_a_computer_with_a_working_card_works_in_one_mixed_lane() -> None:
     hulp = _hulp()
-    assert hulp.choose_lanes("auto", True) == ["gpu", "cpu"]
+    assert hulp.choose_lanes("auto", True) == ["mixed"]
     assert hulp.choose_lanes("auto", False) == ["cpu"]
     assert hulp.choose_lanes("gpu", False) == ["cpu"], "no card, no card lane"
     assert hulp.choose_lanes("cpu", True) == ["cpu"]

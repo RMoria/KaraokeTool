@@ -374,6 +374,13 @@ def _build() -> tuple[Model, ...]:
         Model("B791", "zin", default_on=True,
               targets=((pipeline, "_choose_by_own_score",
                         lambda ctx, timed, redo: timed),)),
+        # v1.0.75 (B800): a line's start onto where the voice comes in -
+        # in 1.5.16 on v1.0.74 lines 0.5-1 s off were mostly early (158
+        # early, 43 late), most right after the line before; measured as
+        # the variant "voice_start".
+        Model("B800", "zin", default_on=False,
+              targets=((pipeline, "_starts_on_voice",
+                        lambda ctx, timed: timed),)),
     )
 
 
@@ -452,7 +459,9 @@ def apply_disabled() -> tuple[str, ...]:
 #: on one coupling cannot switch them), and the ones the 1.5.16 rounds
 #: before v1.0.48 never ran.
 BEFORE_COUPLING = ("B757", "B773")
-NEVER_ALL = ("B740", "B741", "B750", "B752", "B756", "B759")
+#: v1.0.75: B800 stays out until it is measured on its own (otherwise it
+#: would change "the program as it is" through B791's own choice).
+NEVER_ALL = ("B740", "B741", "B750", "B752", "B756", "B759", "B800")
 
 
 def all_models() -> dict:

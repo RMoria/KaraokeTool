@@ -17,6 +17,7 @@ is copied.
 """
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import tempfile
@@ -24,6 +25,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Sequence
+
+from .translations import t
 
 #: The helper's own folder in %TEMP%.
 FOLDER_NAME = "KaraokeToolHelper"
@@ -45,13 +48,68 @@ def _safe(text: str) -> str:
     return "".join(ch if ch.isalnum() else "_" for ch in str(text))[:40]
 
 
+#: v1.0.157: the storage did not answer: not asked again for this long.
+MIRROR_DOWN_S = 600.0
+#: How long a look at the storage may take.
+MIRROR_LOOK_S = 10.0
+_MIRROR = {"down_until": 0.0, "used": 0, "missed": 0}
+logger = logging.getLogger(__name__)
+
+
+def _look(path: str):
+    """``os.stat`` of ``path``, or ``None``; never longer than
+    :data:`MIRROR_LOOK_S` (a storage that is not there can hang a look)."""
+    import threading
+
+    box: dict = {}
+
+    def look() -> None:
+        try:
+            box["stat"] = os.stat(path)
+        except FileNotFoundError:
+            box["missing"] = True
+        except OSError:
+            box["down"] = True
+
+    thread = threading.Thread(target=look, daemon=True)
+    thread.start()
+    thread.join(MIRROR_LOOK_S)
+    if thread.is_alive() or box.get("down"):
+        _MIRROR["down_until"] = time.monotonic() + MIRROR_DOWN_S
+        logger.info(t("log_storage_unreached"), path)
+        return None
+    return box.get("stat")
+
+
+def from_mirror(entry) -> Path | None:
+    """v1.0.157: the copy on the storage (:mod:`modules.media_mirror`) of
+    a file of a round, when it is there with the same size and time."""
+    if not isinstance(entry, dict) or not entry.get("path"):
+        return None
+    if time.monotonic() < _MIRROR["down_until"]:
+        return None
+    stat = _look(str(entry["path"]))
+    if stat is None or stat.st_size != entry.get("size") or \
+            abs(stat.st_mtime - float(entry.get("mtime") or 0)) > 2.0:
+        _MIRROR["missed"] += 1
+        return None
+    _MIRROR["used"] += 1
+    if _MIRROR["used"] in (1, 10, 100) or _MIRROR["used"] % 1000 == 0:
+        logger.info(t("log_storage_used"), _MIRROR["used"],
+                    _MIRROR["missed"])
+    return Path(str(entry["path"]))
+
+
 @contextmanager
 def fetched(root: Path, job_id: str, relative: Sequence[str],
-            copy: bool | None = None) -> Iterator[list[Path]]:
+            copy: bool | None = None,
+            mirror: dict | None = None) -> Iterator[list[Path]]:
     """The files or folders ``relative`` (to ``root``, the work folder) as
     local paths for as long as the ``with`` lasts. Copied into
     ``%TEMP%\\KaraokeToolHelper\\<round>`` when the work folder is on a
-    share (or ``copy`` says so), else the paths themselves."""
+    share (or ``copy`` says so), else the paths themselves. v1.0.157:
+    ``mirror`` (a round's ``payload["mirror"]``): a file is copied from
+    its copy on the storage when that is there."""
     root = Path(root)
     wanted = [root / item for item in relative]
     if copy is None:
@@ -59,6 +117,9 @@ def fetched(root: Path, job_id: str, relative: Sequence[str],
     if not copy:
         yield wanted
         return
+    if mirror:
+        wanted = [from_mirror(mirror.get(str(item))) or path
+                  for item, path in zip(relative, wanted)]
     folder = base() / f"{_safe(job_id)}_{os.getpid()}_{time.time_ns()}"
     try:
         folder.mkdir(parents=True, exist_ok=True)

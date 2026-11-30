@@ -365,6 +365,9 @@ def test_a_run_that_stopped_halfway_is_carried_on_by_a_newer_program(
         return {"ok": "from the copy"}
 
     monkeypatch.setattr(rc, "run_round", fake_round)
+    # v1.0.105: an answer the run already had is taken over, not done
+    # again; without one this computer does the round with the copy
+    shutil.rmtree(wq.data_root(queue) / "analysis", ignore_errors=True)
     counts, answers = _run(queue, [_wjob("a")], "1.0.32", test="1.5.14")
     assert counts["answered"] == 1
     job = answers[0]["job"]
@@ -409,6 +412,11 @@ def test_every_test_asks_for_its_own_run() -> None:
     for name, code in expected.items():
         source = (ROOT / "modules" / f"{name}.py").read_text(
             encoding="utf-8")
+        if name == "jamendo_trial":
+            # v1.0.75: 1.5.16, 1.5.25 and 1.5.26 share the rounds
+            assert f'else "{code}"' in source and \
+                "test=code" in source, name
+            continue
         assert f'test="{code}"' in source, name
         assert f'"{code}", __version__, test_panel.REMEASURE' in source or \
             f'"{code}", __version__,\n' in source or \

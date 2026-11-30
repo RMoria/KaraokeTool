@@ -1,10 +1,12 @@
 # KaraokeTool - Python 3.13
 # Core (already in use)
-numpy>=1.26
+numpy>=2.5.4
 soundfile>=0.12
 
 # Speech recognition (from version 0.2)
 faster-whisper>=1.0
+# v1.0.99: 4.8.4 has overflow guards and Wav2Vec2 fixes
+ctranslate2>=4.8.4,<5
 # PyAV 19 dropped what faster-whisper asks of it (metadata_errors)
 av>=11,<19
 
@@ -13,17 +15,22 @@ langdetect>=1.0
 
 # Phonetic clustering (fast string distances)
 rapidfuzz>=3.0
+openpyxl>=3.1
 
 # Alignment: MFCC, chroma, onsets, cross-correlation (from version 0.4)
-# librosa 1.0 reads audio differently; the measurements were made on 0.x
-librosa>=0.10,<1
-scipy>=1.11
+# v1.0.99: librosa 1.0 - pyin about 4x faster (note onsets), the same
+# onsets, chroma, beats, MFCC and resampling as 0.11 on a trial; it no
+# longer reads through audioread, which the program never needed (it
+# converts to wav with ffmpeg; mp3 goes through soundfile)
+librosa>=1.0,<2
+scipy>=1.15
 
 # Syllable model (Dutch hyphenation for the timing; B150)
 pyphen>=0.14
 
 # Karaoke video render
-pillow>=10.0
+# v1.0.99: 13.0 - security fixes and faster conversions
+pillow>=13.0
 
 # Graphical interface
 PySide6>=6.6

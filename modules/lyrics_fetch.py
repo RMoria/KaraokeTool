@@ -2,8 +2,8 @@
 
 The karaoke videos of the trial are of songs the owner also has as
 projects, and what a video shows is measured against the real text of the
-song. That text is looked up on three sites - songteksten.net, genius.com
-and azlyrics.com - and the sites are compared with one another: a page
+song. That text is looked up on the sites the owner chose in the settings
+(:mod:`modules.lyrics_sites`) and the sites are compared with one another: a page
 that turns out to be another song, or a text another site does not
 recognise, is left out, and the text the rest agrees on is the reference.
 
@@ -36,7 +36,10 @@ from .translations import t
 
 logger = logging.getLogger(__name__)
 
-SOURCES = ("songteksten", "genius", "azlyrics")
+#: The sites asked when no choice is given (v1.0.75: the owner's choice in
+#: the settings is asked, :func:`fetch_reference`; this is what is left
+#: when the settings cannot be read).
+SOURCES = ("songteksten", "genius", "lrclib")
 _ROOT = Path(__file__).resolve().parents[1]
 CACHE_DIR = _ROOT / "cache" / "reference_lyrics"
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -55,7 +58,12 @@ Fetch = Callable[[str], str]
 
 
 class FetchError(Exception):
-    """A page could not be fetched."""
+    """A page could not be fetched; ``status`` the web answer's code
+    (v1.0.111: 503/429 = the site is busy, asked once more later)."""
+
+    def __init__(self, message: str = "", status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass
@@ -303,6 +311,11 @@ def densest_run(lines: list[str]) -> list[str]:
     return _tidy(best)
 
 
+class Text(str):
+    """v1.0.136: what a finder gives when it has the lyrics themselves (a
+    service answering with data), not the address of a page."""
+
+
 def parse_generic(html: str) -> list[str]:
     parser = _Text()
     parser.feed(html)
@@ -383,17 +396,40 @@ def lrclib_hits(artist: str, title: str, fetch: Fetch) -> list[dict]:
         queries.append({"track_name": title, "artist_name": artist})
     queries.append({"q": f"{artist} {title}".strip()})
     found: dict = {}
+    failed: Exception | None = None
     for query in queries:
         try:
-            hits = json.loads(fetch("https://lrclib.net/api/search?"
-                                    + urllib.parse.urlencode(query)))
-        except Exception:  # noqa: BLE001 - the other question may answer
+            hits = json.loads(lrclib_fetch(
+                fetch, "https://lrclib.net/api/search?"
+                + urllib.parse.urlencode(query)))
+        except Exception as exc:  # noqa: BLE001 - the other may answer
+            failed = exc
             continue
         for hit in hits if isinstance(hits, list) else ():
             if isinstance(hit, dict) and "id" in hit and \
                     not hit.get("instrumental"):
                 found.setdefault(hit["id"], hit)
+    if not found and isinstance(failed, FetchError):
+        # v1.0.111: LRCLIB did not answer - not the same as nothing found
+        raise failed
     return list(found.values())
+
+
+#: v1.0.111: LRCLIB busy (503) or asking for calm (429): once more after.
+BUSY = (429, 503)
+BUSY_WAIT_S = 30.0
+
+
+def lrclib_fetch(fetch: Fetch, url: str) -> str:
+    """One question to LRCLIB; when it is busy, asked once more after
+    :data:`BUSY_WAIT_S` (v1.0.111)."""
+    try:
+        return fetch(url)
+    except FetchError as exc:
+        if exc.status not in BUSY:
+            raise
+    time.sleep(BUSY_WAIT_S)
+    return fetch(url)
 
 
 def lrclib_page(artist: str, title: str, fetch: Fetch,
@@ -402,8 +438,12 @@ def lrclib_page(artist: str, title: str, fetch: Fetch,
     with a time per line (B715). The address of the best hit's data:
     v1.0.51, with ``duration`` (the original's length) the timed version
     of that length first."""
-    hits = lrclib_hits(artist, title, fetch)
+    return _lrclib_choose(lrclib_hits(artist, title, fetch), artist, title,
+                          duration)
 
+
+def _lrclib_choose(hits: list[dict], artist: str, title: str,
+                   duration: float | None) -> str | None:
     def pairs(chosen):
         return [(f"https://lrclib.net/api/get/{hit['id']}",
                  f"{hit.get('artistName', '')} {hit.get('trackName', '')}")
@@ -428,6 +468,23 @@ def lrclib_page(artist: str, title: str, fetch: Fetch,
         if found is not None:
             return found
     return None
+
+
+def lrclib_raw(artist: str, title: str, fetch: Fetch,
+               duration: float | None = None) -> str | None:
+    """What LRCLIB knows of the best hit (its json), or ``None``. v1.0.111:
+    the search answer already holds the texts and times, so the hit's own
+    address is only asked when its word times are missing from it (halves
+    the questions; LRCLIB answered 503 to many of the second ones)."""
+    hits = lrclib_hits(artist, title, fetch)
+    page = _lrclib_choose(hits, artist, title, duration)
+    if page is None:
+        return None
+    hit = next(h for h in hits if page.endswith(f"/{h['id']}"))
+    whole = (hit.get("syncedLyrics") or hit.get("plainLyrics")) and \
+        (not hit.get("hasWordSync") or hit.get("lyricsfile"))
+    return json.dumps(hit, ensure_ascii=False) if whole else \
+        lrclib_fetch(fetch, page)
 
 
 def search_page(search: str, link: str):
@@ -529,12 +586,58 @@ def http_fetch(url: str) -> str:
             charset = answer.headers.get_content_charset() or "utf-8"
     except Exception as exc:                       # noqa: BLE001
         raise FetchError(t("err_fetch_failed").format(
-            url=url, error=exc)) from exc
+            url=url, error=exc), getattr(exc, "code", None)) from exc
     return data.decode(charset, errors="replace")
 
 
+#: v1.0.75: where a song is looked for by a piece of its text.
+TEXT_SEARCH = "https://genius.com/api/search/multi?per_page=5&q="
+
+
+def search_by_text(text: str, fetch: Fetch | None = None,
+                   limit: int = 3) -> list[tuple[str, str]]:
+    """v1.0.75: songs that hold ``text`` (a line or two read exactly from
+    a disc): ``[(artist, title), ...]``, best first. For a disc whose
+    lyrics turned out to be another song's. Empty when the search does
+    not answer."""
+    fetch = fetch or http_fetch
+    query = " ".join(str(text).split())[:120]
+    if not query:
+        return []
+    try:
+        data = json.loads(fetch(TEXT_SEARCH + urllib.parse.quote(query)))
+    except Exception:  # noqa: BLE001 - no answer is no candidates
+        return []
+    found: list[tuple[str, str]] = []
+    sections = ((data or {}).get("response") or {}).get("sections") or []
+    for section in sections:
+        for hit in section.get("hits") or []:
+            if hit.get("type") not in ("song", None):
+                continue
+            result = hit.get("result") or {}
+            artist = ((result.get("primary_artist") or {}).get("name")
+                      or result.get("artist_names") or "")
+            title = result.get("title") or ""
+            if artist and title and (artist, title) not in found:
+                found.append((artist, title))
+    return found[:limit]
+
+
+#: v1.0.121 (8 November: lyrics not kept, the file name too long - a
+#: title found by text was a whole verse):
+#: a cache folder name is never longer than this; a longer one is cut and
+#: gets a short hash, so it stays its own.
+SLUG_MAX = 80
+
+
 def _folder(artist: str, title: str, cache: Path) -> Path:
-    return cache / (slug(f"{artist} {title}") or "song")
+    name = slug(f"{artist} {title}") or "song"
+    if len(name) > SLUG_MAX:
+        import hashlib
+
+        name = name[:SLUG_MAX - 9].rstrip("-") + "-" + \
+            hashlib.sha1(name.encode("utf-8")).hexdigest()[:8]
+    return cache / name
 
 
 #: The sites every reference fetched before v1.0.42 was asked.
@@ -577,6 +680,19 @@ def _site_texts(folder: Path, names, artist: str = "",
     return out
 
 
+def site_versions(reference: Reference,
+                  cache: Path | None = None) -> dict[str, list[str]]:
+    """v1.0.73: the text of every site that gave one for the song, also
+    of the sites the comparison dropped - for a disc that turns out to
+    hold another version than the one the sites agreed on."""
+    folder = _folder(reference.artist, reference.title, cache or CACHE_DIR)
+    names = sorted(path.stem for path in folder.glob("*.txt"))
+    found = _site_texts(folder, names, reference.artist, reference.title)
+    for name, lines in (reference.versions or {}).items():
+        found.setdefault(name, lines)
+    return {name: lines for name, lines in found.items() if lines}
+
+
 def _nothing_asked(folder: Path) -> list[str] | None:
     """The sites asked lately for a song none of them had."""
     try:
@@ -589,11 +705,102 @@ def _nothing_asked(folder: Path) -> list[str] | None:
     return list(data.get("asked") or [])
 
 
-def fetch_reference(artist: str, title: str, *, fetch: Fetch | None = None,
+def search_variants(artist: str, title: str) -> list[tuple[str, str]]:
+    """v1.0.95 (the owner: songs without lyrics found with other queries;
+    a live version has much in common with the standard one): the other
+    ways to ask for a song, the given one not among them - without what
+    stands between brackets ("(Live)", "(Radio Version)", "(Medley)",
+    "(Voz Sin Letra)"...), with the first artist only ("Ft", "&", "and",
+    "vs", ","), "X, The" as "The X" and without "The"."""
+    def bare(text: str) -> str:
+        return re.sub(r"\s+", " ", re.sub(r"\s*[\(\[][^\)\]]*[\)\]]",
+                                         "", str(text))).strip(" -")
+
+    out: list[tuple[str, str]] = []
+
+    def add(a: str, t_: str) -> None:
+        pair = (a.strip(), t_.strip())
+        if pair[0] and pair[1] and pair != (artist.strip(), title.strip()) \
+                and pair not in out:
+            out.append(pair)
+
+    a0, t0 = bare(artist), bare(title)
+    titles = [t0]
+    the = re.match(r"^(.*),\s*the$", t0, re.IGNORECASE)
+    if the:
+        titles.append("The " + the.group(1))
+    if " / " in t0:
+        titles.append(t0.split(" / ")[0])
+    first = re.split(r"\s+(?:ft\.?|feat\.?|featuring|&|and|vs\.?|x|with)\s+"
+                     r"|\s*,\s*(?!the\b)", a0, flags=re.IGNORECASE)[0]
+    artists = [a0, first]
+    turned = re.match(r"^(.*),\s*the$", a0, re.IGNORECASE)
+    if turned:
+        artists.append("The " + turned.group(1))
+    artists.append(re.sub(r"^the\s+|,\s*the$", "", a0,
+                          flags=re.IGNORECASE))
+    # v1.0.99 (K.1, 30 October: "Across The Universe (film) - Let It Be"
+    # got the lyrics of the Beatles' "Across the Universe"): the singer in
+    # brackets is the artist ("8 Mile (Eminem)"), and the bare name of a
+    # film, musical or collection is no artist to ask by
+    singer = performer(artist)
+    if singer:
+        artists.insert(0, singer)
+    if is_work_name(artist):
+        artists = [a_ for a_ in artists if a_ != a0 and a_ != first] or \
+            ([singer] if singer else [])
+    for a_ in artists:
+        for t_ in titles:
+            add(a_, t_)
+    return out[:6]
+
+
+#: v1.0.99: an "artist" that is a film, musical, show or collection.
+_WORK = re.compile(r"(?i)\((?:\d{4}\s+)?(?:film|movie|musical|tv series|"
+                   r"tv|soundtrack|series|show)\)|\bstandards\b|"
+                   r"\bchristmas\b|\bdisney\b")
+_NOT_A_SINGER = re.compile(r"(?i)^(?:\d{4}(?:\s+\w+)?|film|movie|musical|"
+                           r"tv series|tv|live|remix|cover|soundtrack|"
+                           r"series|show|version|edit|radio edit|"
+                           r"acoustic|duet|karaoke)$")
+
+
+def is_work_name(artist: str) -> bool:
+    return bool(_WORK.search(str(artist)))
+
+
+def performer(artist: str) -> str:
+    """v1.0.99: the singer a name holds in brackets, "" when none:
+    "8 Mile (Eminem)" -> "Eminem", "A Star is Born (2018 film) (Lady Gaga &
+    Bradley Cooper)" -> "Lady Gaga & Bradley Cooper"."""
+    for inner in reversed(re.findall(r"\(([^()]+)\)", str(artist))):
+        inner = inner.strip()
+        if inner and not _NOT_A_SINGER.match(inner) and \
+                not re.search(r"(?i)\b(film|movie|musical)\b", inner):
+            return inner
+    return ""
+
+
+def fetch_reference(artist: str, title: str, **kwargs) -> Reference | None:
+    """:func:`fetch_one`; v1.0.95: when no site had the song, the other
+    ways to ask for it (:func:`search_variants`), the first that gives
+    lyrics."""
+    found = fetch_one(artist, title, **kwargs)
+    if found is not None and getattr(found, "lines", None):
+        return found
+    for other_artist, other_title in search_variants(artist, title):
+        other = fetch_one(other_artist, other_title, **kwargs)
+        if other is not None and getattr(other, "lines", None):
+            return other
+    return found
+
+
+def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
                     cache: Path | None = None, refresh: bool = False,
                     pause: Callable[[float], None] = time.sleep,
                     say: Callable[[str], None] | None = None,
-                    sources: tuple[str, ...] = SOURCES) -> Reference | None:
+                    sources: tuple[str, ...] | None = None
+                    ) -> Reference | None:
     """The reference lyrics of a song, from the cache or from the sites.
 
     A site that does not answer, has no page for the song or gives a page
@@ -607,6 +814,15 @@ def fetch_reference(artist: str, title: str, *, fetch: Fetch | None = None,
     is not asked again for a week."""
     cache = cache or CACHE_DIR
     say = say or (lambda message: None)
+    if sources is None:
+        # v1.0.75: the owner's choice of sites (C.3 asked the program's
+        # first three, also one he had switched off)
+        try:
+            from . import lyrics_sites
+
+            sources = lyrics_sites.active_sources() or SOURCES
+        except Exception:  # noqa: BLE001 - the settings cannot be read
+            sources = SOURCES
     folder = _folder(artist, title, cache)
     swapped = _folder(title, artist, cache)
     if not (folder / "reference.json").exists() and \
@@ -638,12 +854,19 @@ def fetch_reference(artist: str, title: str, *, fetch: Fetch | None = None,
             continue
         asked.append(name)
         try:
-            page = finder(artist, title, fetch)
+            if name == "lrclib":
+                raw = lrclib_raw(artist, title, fetch)
+                page = raw
+            else:
+                page = finder(artist, title, fetch)
+                if isinstance(page, Text):
+                    raw = str(page)
+                elif page is not None:
+                    pause(PAUSE_S)
+                    raw = fetch(page)
             if page is None:
                 say(t("log_lyrics_no_page").format(site=name))
                 continue
-            pause(PAUSE_S)
-            raw = fetch(page)
             lines = clean_text(parse_lyrics(name, raw), artist, title)
             if sum(1 for line in lines if line) < MIN_LINES:
                 lines = []
@@ -736,3 +959,77 @@ def choose_version(reference: Reference | None, evidence: list[str],
                        reference.versions, reference.asked, by, scores,
                        (reference.sources or [""])[0])
     return chosen
+
+
+# ---------------------------------------------------------------------------
+# v1.0.107 (I4, after python-lyrics-transcriber): the sites vote per word
+# ---------------------------------------------------------------------------
+
+#: A line of another site counts for a line of the text when they agree
+#: this much (0-1).
+VOTE_LINE = 0.6
+
+
+def voted(reference: "Reference | None") -> "Reference | None":
+    """The text with every word the other sites agree on otherwise put
+    right: per line of the text, the most alike line of every other site
+    (at least :data:`VOTE_LINE`); where they put another word in the same
+    place, the word most sites have wins - the text's own site counts as
+    one, so it takes two sites against one. Lines and their number stay;
+    only a word that more sites have replaces one. ``voted_words`` in
+    ``scores`` says how many."""
+    from difflib import SequenceMatcher
+
+    if reference is None:
+        return None
+    first = (getattr(reference, "sources", None) or [""])[0]
+    others = [lines for name, lines in
+              (getattr(reference, "versions", None) or {}).items()
+              if name != first and lines]
+    if len(others) < 2:
+        return reference
+    out_lines, changed = [], 0
+    for line in reference.lines:
+        words = str(line).split()
+        plains = [w.lower().strip(".,!?;:\"'()") for w in words]
+        votes: list[dict[str, int]] = [{p: 1} for p in plains]
+        spelled: list[dict[str, str]] = [{p: w} for p, w in zip(plains, words)]
+        for lines in others:
+            best, score = None, VOTE_LINE
+            for candidate in lines:
+                other = str(candidate).split()
+                found = SequenceMatcher(None, plains, [
+                    w.lower().strip(".,!?;:\"'()") for w in other],
+                    autojunk=False).ratio()
+                if found >= score:
+                    best, score = other, found
+            if best is None:
+                continue
+            other_plain = [w.lower().strip(".,!?;:\"'()") for w in best]
+            matcher = SequenceMatcher(None, plains, other_plain,
+                                      autojunk=False)
+            for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+                if tag == "equal":
+                    for k in range(i2 - i1):
+                        votes[i1 + k][plains[i1 + k]] += 1
+                elif tag == "replace" and i2 - i1 == j2 - j1:
+                    for k in range(i2 - i1):
+                        word = other_plain[j1 + k]
+                        votes[i1 + k][word] = votes[i1 + k].get(word, 0) + 1
+                        spelled[i1 + k].setdefault(word, best[j1 + k])
+        new = []
+        for k, word in enumerate(words):
+            tally = votes[k]
+            top = max(tally, key=lambda w: (tally[w], w == plains[k]))
+            if top != plains[k] and tally[top] > tally[plains[k]]:
+                new.append(spelled[k][top])
+                changed += 1
+            else:
+                new.append(word)
+        out_lines.append(" ".join(new) if words else line)
+    if not changed:
+        return reference
+    from dataclasses import replace
+
+    return replace(reference, lines=out_lines,
+                   scores=dict(reference.scores or {}, voted_words=changed))

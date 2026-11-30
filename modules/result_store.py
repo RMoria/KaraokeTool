@@ -50,6 +50,11 @@ TRANSCRIPTIONS = "transcriptions"
 #: WhisperX or MMS), kept as JSON.
 PIECES = "pieces"
 KINDS = (SEPARATIONS, TRANSCRIPTIONS, PIECES)
+#: v1.0.66: set (by a helper that works through the web site) when the
+#: store at home is reached through the relay: the local store is then a
+#: copy of what was fetched from there, and what is made here goes there
+#: too. Its value is for the private part that carries it.
+REMOTE_ENV = "KT_STORE_REMOTE"
 #: B792: where a result goes when the store cannot be written (next to
 #: the work queue); the program moves it on later.
 PENDING_ENV = "KT_STORE_PENDING"
@@ -62,6 +67,9 @@ KEEP_RECENT_S = 3600.0
 USED = "used.txt"
 #: How long a look at whether the store is there counts.
 REACH_S = 300.0
+#: v1.0.102: tries, a moment apart, before the store counts as away.
+REACH_TRIES = 3
+REACH_WAIT_S = 5.0
 INDEX_MD = "index.md"
 INDEX_JSON = "index.json"
 META = "meta.json"
@@ -102,16 +110,24 @@ def reachable(base: Path | None = None) -> bool:
     known = _REACH.get(str(base))
     if known is not None and now - known[0] < REACH_S:
         return known[1]
-    try:
-        there = Path(base).is_dir()
-        if not there:
-            # a store not made yet (the first time): made now, when the
-            # disk it goes on is there
-            Path(base).mkdir(parents=True, exist_ok=True)
+    # v1.0.102 (the owner: the storage is there, only the network is
+    # busy now and then - wait a moment and try again)
+    there = False
+    for attempt in range(REACH_TRIES):
+        try:
             there = Path(base).is_dir()
-    except OSError:
-        there = False
-    _REACH[str(base)] = (now, there)
+            if not there:
+                # a store not made yet (the first time): made now, when
+                # the disk it goes on is there
+                Path(base).mkdir(parents=True, exist_ok=True)
+                there = Path(base).is_dir()
+        except OSError:
+            there = False
+        if there:
+            break
+        if attempt + 1 < REACH_TRIES:
+            time.sleep(REACH_WAIT_S)
+    _REACH[str(base)] = (time.monotonic(), there)
     return there
 
 
@@ -123,9 +139,42 @@ def _bases() -> list[Path]:
     return out
 
 
+def _remote():
+    """v1.0.66: the store at home through the web site, or ``None``."""
+    if not os.environ.get(REMOTE_ENV, "").strip():
+        return None
+    try:
+        from . import plugins
+
+        relay = plugins.registry().relay
+        return relay.store_remote() if relay is not None else None
+    except Exception:  # noqa: BLE001 - without it the store is local only
+        logger.exception(t("log_store_remote_failed"), "-")
+        return None
+
+
 def _find(relative: Path) -> Path | None:
     """B792: the complete folder ``relative`` in the store, or where it
-    waits to go there."""
+    waits to go there. v1.0.66: for a helper through the web site also
+    fetched from the store at home when it is there."""
+    found = _find_here(relative)
+    if found is not None:
+        return found
+    remote = _remote()
+    base = root()
+    if remote is None or base is None or not reachable(base):
+        return None
+    try:
+        if remote.fetch(Path(relative).as_posix(), base):
+            logger.info(t("log_store_remote_fetched"),
+                        Path(relative).as_posix())
+            return _find_here(relative)
+    except OSError as exc:
+        logger.warning(t("log_store_remote_failed"), exc)
+    return None
+
+
+def _find_here(relative: Path) -> Path | None:
     for base in _bases():
         folder = base / relative
         try:
@@ -135,6 +184,20 @@ def _find(relative: Path) -> Path | None:
         except OSError:
             continue
     return None
+
+
+def _send(relative: Path, base: Path) -> None:
+    """v1.0.66: what a helper through the web site made, to the store at
+    home as well."""
+    remote = _remote()
+    if remote is None:
+        return
+    try:
+        if remote.send(Path(relative).as_posix(), base):
+            logger.info(t("log_store_remote_sent"),
+                        Path(relative).as_posix())
+    except OSError as exc:
+        logger.warning(t("log_store_remote_failed"), exc)
 
 
 def _note_used(folder: Path) -> None:
@@ -149,7 +212,8 @@ def _keep(relative: Path, write) -> bool:
     """B792: ``write(folder)`` makes the complete folder ``relative`` in
     the store; when that fails, in the pending folder beside the work
     queue (the program moves it on, :func:`flush_pending`)."""
-    if _find(relative) is not None:
+    # v1.0.66: here only - what was just made is not fetched again
+    if _find_here(relative) is not None:
         return True
     base = root()
     error: Exception | None = None
@@ -157,6 +221,7 @@ def _keep(relative: Path, write) -> bool:
         try:
             if write(base / relative):
                 _after_adding()
+                _send(relative, base)
                 return True
         except OSError as exc:
             error = exc
@@ -647,13 +712,54 @@ def say_if_low(force: bool = False) -> str | None:
     return text
 
 
+#: v1.0.75: the store is tidied and its index written at most this often,
+#: beside the work, never in the step that keeps something. On 21 October
+#: every kept piece read all the store's ``meta.json`` over the network:
+#: a 12 s slice took Whisper 20 s, and then 13 minutes went by.
+INDEX_EVERY_S = 1800.0
+_INDEX = {"dirty": False, "at": -1e18, "busy": False}
+_INDEX_LOCK = threading.Lock()
+
+
 def _after_adding() -> None:
-    try:
-        tidy()
-    except Exception:  # noqa: BLE001 - tidying never breaks keeping
-        logger.debug(t("log_store_not_kept"), "tidy", exc_info=True)
-    write_index()
+    """Something was kept: tidy and write the index later (see
+    :data:`INDEX_EVERY_S`)."""
+    _INDEX["dirty"] = True
+    index_if_due()
     say_if_low()
+
+
+def index_if_due(now: float | None = None, wait: bool = False,
+                 force: bool = False) -> bool:
+    """Tidy the store and write its index in a thread of its own when
+    something was kept and the last time was :data:`INDEX_EVERY_S` ago
+    (``force``: now). Returns whether it began."""
+    now = time.monotonic() if now is None else now
+    with _INDEX_LOCK:
+        if _INDEX["busy"] or not (_INDEX["dirty"] or force):
+            return False
+        if not force and now - _INDEX["at"] < INDEX_EVERY_S:
+            return False
+        _INDEX.update(busy=True, dirty=False, at=now)
+
+    def work() -> None:
+        try:
+            try:
+                tidy()
+            except Exception:  # noqa: BLE001 - tidying never breaks keeping
+                logger.debug(t("log_store_not_kept"), "tidy", exc_info=True)
+            write_index()
+        except Exception:  # noqa: BLE001
+            logger.debug(t("log_store_not_kept"), "index", exc_info=True)
+        finally:
+            _INDEX["busy"] = False
+
+    if wait:
+        work()
+    else:
+        threading.Thread(target=work, name="store-index",
+                         daemon=True).start()
+    return True
 
 
 # -- room: the least worth keeping goes (v1.0.60, B792) -------------------------------
@@ -784,6 +890,7 @@ def start_keeper(queue, legacy: Path | None = None,
         while True:
             try:
                 flush_pending([legacy] if legacy else None)
+                index_if_due()                  # v1.0.75
                 for status in queue.active_workers():
                     name = str(status.get("worker", ""))
                     if status.get("store") is False and name not in away:

@@ -23,8 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # -- the separation of the stands ---------------------------------------------------
 
 def test_high_and_normal_make_clean_music_quick_stays_plain() -> None:
-    assert profiles.PROFILES["high"]["separation"] == "music_clean"
-    assert profiles.PROFILES["normal"]["separation"] == "music_clean"
+    # v1.0.112: "best" - clean music among the ways measured
+    assert profiles.PROFILES["high"]["separation"] == "best"
+    assert profiles.PROFILES["normal"]["separation"] == "best"
     assert profiles.PROFILES["quick"]["separation"] == "standard"
     way = separation.way_for("music_clean")
     assert way.backend == "blend" and way.algorithm == "max_spec"
@@ -127,6 +128,9 @@ def test_a_bar_is_told_at_every_look(monkeypatch) -> None:
 
 
 def test_steps_refresh_between_rounds_and_say_about(monkeypatch) -> None:
+    from modules import test_board
+
+    test_board.clear()          # v1.0.98: the clock time when one runs
     sent = []
     steps = test_panel.Steps(lambda *a: sent.append(a), "x", 3,
                              forecast=lambda: {"seconds": 600.0,
@@ -337,7 +341,9 @@ def test_the_window_goes_on_with_them_and_can_stop_after_current() -> None:
     text = (ROOT / "modules" / "gui.py").read_text(encoding="utf-8")
     assert "QTimer.singleShot(self.RESUME_AFTER_MS, self._resume_tests)" \
         in text
-    assert "work_queue.request_finish()" in text
+    # v1.0.97: the program's "stop after current" pauses it (the tests go
+    # on at the next start) instead of ending the tests
+    assert "work_queue.request_pause()" in text
     assert "test_panel.forget_running(logs_dir)" in text
 
 
@@ -372,7 +378,9 @@ def test_a_video_without_a_logo_starts_with_the_song(monkeypatch,
     real = video.render_video
 
     def no_logo(lines, audio, logo, *args, **kwargs):
-        return real(lines, audio, None, *args, **kwargs)
+        # v1.0.93: without a logo there is an intro now; "intro=False"
+        # is the old way (the measuring renders)
+        return real(lines, audio, None, *args, intro=False, **kwargs)
 
     monkeypatch.setattr(video, "render_video", no_logo)
     seen = old._capture(monkeypatch, tmp_path, old._lines(3.785),

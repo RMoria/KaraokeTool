@@ -12,7 +12,7 @@ rem v1.0.24: the shortcut starts the helper without a console, in its
 rem window from the first moment (pythonw, helper.py --start); what the
 rem helper installed itself is written down, for "Helper verwijderen",
 rem which install_helper.bat /remove does as well).
-set "HELPER_VERSION=1.0.65"
+set "HELPER_VERSION=1.0.183"
 rem
 rem By hand: run this from the share, e.g.
 rem   \\10.0.0.18\Tools\KaraokeTool\helper\install_helper.bat
@@ -45,15 +45,36 @@ rem helper from before kept no count: "unknown" (the owner: then it goes).
 set "REC=%HOME_DIR%\installed_by_helper.txt"
 if not exist "%REC%" if exist "%HOME_DIR%\installed_version.txt" > "%REC%" echo unknown
 if not exist "%HOME_DIR%\logs" mkdir "%HOME_DIR%\logs"
+rem v1.0.121 (the owner: "Hij moet beide proberen. Eerst lokale adres,
+rem daarna webadres. Onafhankelijk waar de installatie vandaan komt"): the
+rem program of this version is taken from the first place that has it -
+rem the laptop's address (share.txt), the folder this file is in, the
+rem folder the update named ("/update <folder>"), and then the copy of the
+rem web site (web_src; fetched now when it is not there yet).
 set "SHARE="
-if defined UPDATE if exist "%HOME_DIR%\share.txt" set /p SHARE=<"%HOME_DIR%\share.txt"
+set "FROM_WEB="
+set "STORED="
+if exist "%HOME_DIR%\share.txt" set /p STORED=<"%HOME_DIR%\share.txt"
+set "WEB_SRC=%HOME_DIR%\web_src\KaraokeTool"
+if defined STORED call :try_source "%STORED%"
+for %%I in ("%~dp0..") do call :try_source "%%~fI"
+if not "%~2"=="" call :try_source "%~2"
+call :try_web
+if not defined SHARE if exist "%APP%\venv\Scripts\python.exe" if exist "%APP%\tools\helper.py" (
+    echo Not on the laptop's address; fetching the program from the web site...
+    "%APP%\venv\Scripts\python.exe" "%APP%\tools\helper.py" --fetch-web >nul 2>nul
+    call :try_web
+)
+rem nothing has it: the old way, so the messages below say where it looked
+if not defined SHARE if defined UPDATE if defined STORED set "SHARE=%STORED%"
 if not defined SHARE for %%I in ("%~dp0..") do set "SHARE=%%~fI"
 rem v1.0.42 (B720): never two installations at once. One that started less
 rem than three hours ago and is still going: an update stops here (the
 rem running one starts the helper when it is done); by hand it is asked.
 set "OTHER="
+rem v1.0.105: running = the lock or the log written in the last 20 minutes
 if exist "%HOME_DIR%\installing.lock" (
-    powershell -NoProfile -Command "if((Get-Item '%HOME_DIR%\installing.lock').LastWriteTime -gt (Get-Date).AddHours(-3)){exit 1}" >nul 2>nul
+    powershell -NoProfile -Command "$l=Get-Item '%HOME_DIR%\installing.lock'; $g=Get-Item '%HOME_DIR%\logs\install_helper.log' -ErrorAction SilentlyContinue; $r=(Get-Date).AddMinutes(-20); if($l.LastWriteTime -gt (Get-Date).AddHours(-3) -and ($l.LastWriteTime -gt $r -or ($g -and $g.LastWriteTime -gt $r))){exit 1}" >nul 2>nul
     if errorlevel 1 set "OTHER=1"
 )
 if defined OTHER if defined UPDATE (
@@ -75,6 +96,13 @@ ver >> "%LOG%"
 title KaraokeTool helper - installation %HELPER_VERSION%
 rem While this runs, helper_start.bat does not start a second one.
 > "%HOME_DIR%\installing.lock" echo %DATE% %TIME%
+rem v1.0.167 (the owner: computers with "no sleep" fell asleep during an
+rem update): this installation keeps the computer awake itself while its
+rem lock is there, whoever started it.
+if exist "%HOME_DIR%\keep_awake.flag" if exist "%SHARE%\helper\keep_awake.ps1" (
+    copy /y "%SHARE%\helper\keep_awake.ps1" "%HOME_DIR%\keep_awake_update.ps1" >nul 2>nul
+    start "" /b powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%HOME_DIR%\keep_awake_update.ps1" -Lock "%HOME_DIR%\installing.lock" -Minutes 240
+)
 rem v1.0.42 (B720): a helper still running here stops first - its rounds go
 rem back to the queue - so its files are not changed under it.
 call :stop_running_helper
@@ -110,7 +138,9 @@ if %COPIED% GEQ 8 (
 )
 rem v1.0.40 (B714): the program fetched must be the version this installer
 rem is - when the share was still being updated, it is tried again later.
-findstr /c:"__version__ = \"%HELPER_VERSION%\"" "%APP%\modules\__init__.py" >nul 2>nul
+rem v1.0.159: the helper version of the program (HELPER_VERSION), not its
+rem own version - since 1.0.157 they differ when only the program changed.
+findstr /c:"HELPER_VERSION = \"%HELPER_VERSION%\"" "%APP%\modules\__init__.py" >nul 2>nul
 if errorlevel 1 (
     echo The program on the share is not complete yet.
     >> "%LOG%" echo The fetched program is not version %HELPER_VERSION% yet.
@@ -125,6 +155,7 @@ call "%APP%\tools\find_python.bat" none
 if "%PYVER%"=="3.13" set "HADPY=1"
 call "%APP%\tools\find_python.bat" %ASK%
 if not defined HADPY if "%PYVER%"=="3.13" call :record python
+if defined HADPY call :record_present python
 if not defined PYCMD (
     echo Python 3.13 was not found and could not be installed.
     echo Install Python 3.13 from https://www.python.org/downloads/ and
@@ -147,9 +178,13 @@ winget list -e --id Gyan.FFmpeg >nul 2>nul && %TEE% winget upgrade -e --id Gyan.
 if defined FFOK goto :ffmpeg_ok
 call :say ffmpeg not found; installing it with winget...
 %TEE% winget install -e --id Gyan.FFmpeg --scope user --accept-source-agreements --accept-package-agreements && call :record ffmpeg || call :say Note: installing ffmpeg failed; without ffmpeg the helper can do nothing.
+rem v1.0.75: this window, and the helper it starts, see the new ffmpeg
+rem at once (winget only changes the PATH of new windows).
+set "PATH=%PATH%;%LOCALAPPDATA%\Microsoft\WinGet\Links"
 goto :ffmpeg_done
 :ffmpeg_ok
 call :say [OK] ffmpeg found.
+call :record_present ffmpeg
 :ffmpeg_done
 
 rem ---- An NVIDIA card? ------------------------------------------------------
@@ -172,9 +207,22 @@ rem Roformer round. Below MIN_FREE_GB nothing new is installed; Roformer
 rem (several GB with its models) only with ROFORMER_FREE_GB free.
 set "MIN_FREE_GB=3"
 set "ROFORMER_FREE_GB=8"
+rem v1.0.105 (BarWin10 could not update for lack of room): an update of a
+rem helper whose environment stands needs little - the new program files and
+rem a look by pip - so one GB is enough; below that the update is skipped
+rem and the helper goes on with what it has, instead of failing.
+set "KEEP_OLD="
+if defined UPDATE if exist "%HOME_DIR%\app\venv\Scripts\python.exe" (
+    set "MIN_FREE_GB=1"
+    set "KEEP_OLD=1"
+)
 call :free_gb
 call :say Free disk space for the helper: %FREEGB% GB.
 if %FREEGB% LSS %MIN_FREE_GB% (
+    if defined KEEP_OLD (
+        call :say Not enough disk space to update: %FREEGB% GB free, at least %MIN_FREE_GB% GB needed. The update is skipped; the helper goes on with the version it has.
+        goto :skip_update
+    )
     call :say Not enough disk space to install: %FREEGB% GB free, at least %MIN_FREE_GB% GB needed. Make room and start the installer again.
     goto :error
 )
@@ -191,13 +239,14 @@ if not exist "%VENV%\Scripts\python.exe" %TEE% %PYCMD% -m venv "%VENV%"
 if not exist "%VENV%\Scripts\python.exe" goto :error
 %TEE% "%VENV%\Scripts\python.exe" -m pip install --upgrade pip
 if errorlevel 1 goto :error
-if defined CUDA %TEE% "%VENV%\Scripts\python.exe" -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126 || call :say Note: installing PyTorch for the card failed; the helper computes on the processor.
+rem v1.0.103: PyTorch below 2.9 - torchaudio 2.9 removed the MMS forced aligner the program uses, and WhisperX pins torch 2.8
+if defined CUDA %TEE% "%VENV%\Scripts\python.exe" -m pip install "torch<2.9" "torchaudio<2.9" --index-url https://download.pytorch.org/whl/cu126 || call :say Note: installing PyTorch for the card failed; the helper computes on the processor.
 if defined CUDA %TEE% "%VENV%\Scripts\python.exe" -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*" || call :say Note: installing the CUDA libraries for Whisper failed; Whisper then listens on the processor.
 %TEE% "%VENV%\Scripts\python.exe" -m pip install -r "%APP%\requirements.txt"
 if errorlevel 1 goto :error
 rem v1.0.23 (B652): WhisperX, the forced aligner, as on the laptop - and
 rem first, as there: it pins its PyTorch, and Demucs is content with it.
-%TEE% "%VENV%\Scripts\python.exe" -m pip install whisperx %TORCHIDX% || call :say Note: installing WhisperX failed; this helper then takes no rounds that lay the text on the voice.
+%TEE% "%VENV%\Scripts\python.exe" -m pip install whisperx "torch<2.9" "torchaudio<2.9" %TORCHIDX% || call :say Note: installing WhisperX failed; this helper then takes no rounds that lay the text on the voice.
 %TEE% "%VENV%\Scripts\python.exe" -m pip install -U "demucs>=4.1" %TORCHIDX% || call :say Note: installing Demucs failed.
 rem v1.0.33: PyAV 19 no longer takes what faster-whisper asks of it
 rem (metadata_errors): every transcription failed on BarWin10.
@@ -277,6 +326,10 @@ if errorlevel 1 (
 rem v1.0.45 (E.3): the newest text reader beside it, for the experiment that
 rem compares them; the program keeps using the one above until that says.
 "%VENV%\Scripts\python.exe" -c "import rapidocr" >nul 2>nul || %TEE% "%VENV%\Scripts\python.exe" -m pip install "rapidocr>=3.4" || call :say Note: the newest text reader could not be installed; this helper does not take part in E.3.
+rem v1.0.150 (E.13): PARSeq, built otherwise than rapid; v1.0.152 the standard reader
+rem v1.0.152: Windows' own reader (v1.0.150) went again: it read 16 of 173 words
+"%VENV%\Scripts\python.exe" -m pip show winocr >nul 2>nul && "%VENV%\Scripts\python.exe" -m pip uninstall -y winocr >nul 2>nul
+"%VENV%\Scripts\python.exe" -c "import onnxtr" >nul 2>nul || %TEE% "%VENV%\Scripts\python.exe" -m pip install "onnxtr[cpu]" || call :say Note: PARSeq could not be installed; this helper does not take part in E.13.
 :after_ocr
 
 rem ---- What this computer will do -------------------------------------------
@@ -299,7 +352,8 @@ copy /y "%APP%\helper\helper_start.bat" "%HOME_DIR%\helper_start.bat" >nul
 set "PYW=%APP%\venv\Scripts\pythonw.exe"
 if not exist "%PYW%" set "PYW=%APP%\venv\Scripts\python.exe"
 if not exist "%REC%" type nul > "%REC%"
-> "%HOME_DIR%\share.txt" echo %SHARE%
+rem v1.0.121: the web site's copy is no address of the laptop
+if not defined FROM_WEB > "%HOME_DIR%\share.txt" echo %SHARE%
 powershell -NoProfile -Command "$d=[Environment]::GetFolderPath('Desktop');$old=Join-Path $d 'KaraokeTool hulp.lnk';if(Test-Path $old){Remove-Item $old};$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'KaraokeTool helper.lnk'));$s.TargetPath='%PYW%';$s.Arguments='\"%APP%\tools\helper.py\" --start';$s.WorkingDirectory='%HOME_DIR%';$s.IconLocation='%APP%\assets\icons\karaoketool.ico,0';$s.WindowStyle=1;$s.Save()" >> "%LOG%" 2>&1
 rem The old folder goes when nothing holds it (its window may still be open;
 rem then helper_start.bat tries again at every start).
@@ -319,6 +373,15 @@ del "%HOME_DIR%\repair.flag" >nul 2>nul
 del "%HOME_DIR%\installing.lock" >nul 2>nul
 start "" "%PYW%" "%APP%\tools\helper.py" --start
 if not defined UPDATE timeout /t 15 >nul
+exit /b 0
+
+:skip_update
+rem v1.0.105: no room for the update: the helper starts again as it was
+call :mirror
+del "%HOME_DIR%\installing.lock" >nul 2>nul
+if exist "%APP%\venv\Scripts\pythonw.exe" (
+    start "" "%APP%\venv\Scripts\pythonw.exe" "%APP%\tools\helper.py" --start
+) else if exist "%HOME_DIR%\helper_start.bat" start "KaraokeTool helper" cmd /c ""%HOME_DIR%\helper_start.bat""
 exit /b 0
 
 :error
@@ -408,6 +471,14 @@ rem ---- What the helper installed itself, written down (v1.0.24, B655) --------
 findstr /x /i /c:"%~1" "%REC%" >nul 2>nul || >> "%REC%" echo %~1
 exit /b 0
 
+rem v1.0.75: what was on this computer before the helper came - it stays
+rem when the helper goes. Only written when the helper did not install
+rem it itself before.
+:record_present
+findstr /x /i /c:"%~1" "%REC%" >nul 2>nul && exit /b 0
+findstr /x /i /c:"present %~1" "%REC%" >nul 2>nul || >> "%REC%" echo present %~1
+exit /b 0
+
 rem ---- The helper off this computer (v1.0.24, B655) ----------------------------
 rem install_helper.bat /remove: as "Helper verwijderen" in its window. With
 rem its Python the helper does it itself (a running one is asked to stop
@@ -452,6 +523,7 @@ exit /b 0
 rem ---- The logs onto the laptop, in KaraokeTool\logs\helpers\<computer> ----
 rem (v1.0.21; newer files only, the share may be away)
 :mirror
+if defined FROM_WEB exit /b 0
 if not exist "%SHARE%\KaraokeTool.py" exit /b 0
 robocopy "%HOME_DIR%\logs" "%SHARE%\logs\helpers\%HOST%" /E /XO /R:1 /W:1 /NFL /NDL /NJH /NJS /NP >nul 2>nul
 exit /b 0
@@ -467,6 +539,23 @@ echo %FREEGB%| findstr /r "^[0-9][0-9]*$" >nul || set "FREEGB=999"
 if "%FREEGB%"=="0" (
     powershell -NoProfile -Command "exit 0" >nul 2>nul || set "FREEGB=999"
 )
+exit /b 0
+
+rem ---- v1.0.121: a place that holds the program of this version -------------
+:try_source
+if defined SHARE exit /b 0
+if /i "%~1"=="%WEB_SRC%" exit /b 0
+if not exist "%~1\KaraokeTool.py" exit /b 0
+findstr /c:"HELPER_VERSION = \"%HELPER_VERSION%\"" "%~1\modules\__init__.py" >nul 2>nul || exit /b 0
+set "SHARE=%~1"
+exit /b 0
+
+:try_web
+if defined SHARE exit /b 0
+if not exist "%WEB_SRC%\KaraokeTool.py" exit /b 0
+findstr /c:"HELPER_VERSION = \"%HELPER_VERSION%\"" "%WEB_SRC%\modules\__init__.py" >nul 2>nul || exit /b 0
+set "SHARE=%WEB_SRC%"
+set "FROM_WEB=1"
 exit /b 0
 
 rem ---- A line on the screen and in the log -------------------------------

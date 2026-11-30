@@ -248,6 +248,57 @@ _STANDARD_OUTLINE: dict[tuple[int, int, int], tuple[int, int, int]] = {
 }
 
 
+#: v1.0.66: the waiting colour of a duet line tells who sings it. One
+#: colour per singer and one for a line they sing together; the sung
+#: colour and the grey of a past line stay as they are, so only the
+#: lines still to come change. Chosen far from green (singing), grey
+#: (past) and red (crowd).
+SINGER_COLOURS: dict[str, tuple[int, int, int]] = {
+    "A": (90, 180, 255),      # light blue
+    "B": (255, 120, 200),     # pink
+    "C": (255, 165, 50),      # orange
+    "D": (180, 140, 255),     # lilac
+    "E": (120, 230, 230),     # turquoise
+    "F": (230, 230, 120),     # pale yellow
+}
+#: A line two or more singers sing together.
+TOGETHER_COLOUR = (255, 215, 0)   # gold
+
+
+def singer_colour(code: str) -> tuple[int, int, int]:
+    """The waiting colour for the singer code ``code``."""
+    if len(code) > 1:
+        return TOGETHER_COLOUR
+    return SINGER_COLOURS.get(code, _WHITE)
+
+
+def _singer_palette(palette: dict, singers: dict | None, lines) -> dict:
+    """The palette with the duet colours and the legend in it (v1.0.66).
+
+    ``palette["singer"]`` maps a code to its colour and outline,
+    ``palette["legend"]`` lists ``(label, name, colour, outline)`` for the
+    intro, singers first and then the lines they share."""
+    used = sorted({line.singer for line in lines if line.singer},
+                  key=lambda code: (len(code), code))
+    if not used:
+        return palette
+    names = {str(code): str(name)
+             for code, name in ((singers or {}).get("names") or {}).items()}
+    result = dict(palette)
+    result["singer"] = {code: (singer_colour(code),
+                               contra_colour(singer_colour(code)))
+                        for code in used}
+    legend = []
+    for code in used:
+        name = names.get(code, "")
+        if not name and len(code) > 1:
+            name = t("video_legend_together")
+        colour, edge = result["singer"][code]
+        legend.append((karaoke_text.singer_label(code), name, colour, edge))
+    result["legend"] = legend
+    return result
+
+
 def _hex_to_rgb(value: str, default: tuple[int, int, int]
                 ) -> tuple[int, int, int]:
     """Convert a #RRGGBB string into an RGB tuple (with fallback)."""
@@ -378,6 +429,9 @@ def render_video(
     background_path: str = "",
     loudness_lufs: float | None = None,
     true_peak_db: float = -1.0,
+    singers: dict | None = None,
+    preset: str = "medium",
+    intro: bool | None = None,
 ) -> Path:
     """Render the karaoke video.
 
@@ -385,9 +439,17 @@ def render_video(
     intro/outro (B123/B124). ``background_path`` places a background image
     (center-crop) behind all frames (B126).
 
-    v1.0.28 (B664): without a logo (``logo_path`` ``None``) there is no
-    intro and no outro - the lines from the first moment to the end of
-    the song, no silence put in front.
+    v1.0.28 (B664): without a logo (``logo_path`` ``None``) there was no
+    intro and no outro. v1.0.93 (the owner: the intro has to be there
+    without a logo too - artist, title and the singers' legend - and the
+    outro, so the song does not end abruptly): ``intro`` (default on)
+    decides; ``intro=False`` is the old way, the lines from the first
+    moment to the end (for the measuring renders of the experiments).
+
+    v1.0.66: ``singers`` (:func:`modules.karaoke_text.singers`) says who
+    sings which line of a duet: a line still to come then waits in the
+    colour of its singer with a badge (A, B, A+B) in front of it, and the
+    intro shows a legend.
 
     Raises:
         VideoError: On missing times, ffmpeg errors or an
@@ -408,12 +470,21 @@ def render_video(
     lines = [line for line in lines
              if not getattr(line, "disabled", False)
              and not getattr(line, "bg", False)]
+    if singers:
+        from dataclasses import replace as _with
+        sung_by = {int(index): str(code)
+                   for index, code in singers.get("lines") or ()}
+        lines = [_with(line, singer=sung_by[line.index])
+                 if line.index in sung_by else line for line in lines]
+        palette = _singer_palette(palette, singers, lines)
     # Enough intro: if the first vocals come too early for 5 s of
     # logo/title, shift everything and add silence at the front (B203).
     from dataclasses import replace as _replace
     first_sing = min((line.start for line in lines), default=0.0)
     lead_padding = max(0.0, INTRO_MIN_S + LEAD_IN_S - first_sing)
-    if logo_path is None:
+    if intro is None:
+        intro = True
+    if not intro:
         lead_padding = 0.0
     if lead_padding > 0.05:
         def _shift(line):
@@ -446,7 +517,7 @@ def render_video(
     outro_start = max(line.full_end for line in ordered) + HOLD_S
     duration = max(audio_duration, outro_start + OUTRO_MIN_S)
     first_text = max(0.0, main_lines[0].start - LEAD_IN_S)
-    if logo_path is None:
+    if not intro:
         # B664: no title picture at either end - the text from the start
         # (the coming lines stand there already) and to the end.
         duration = max(audio_duration, outro_start)
@@ -524,7 +595,7 @@ def render_video(
         "-i", str(audio_path),
         "-t", f"{duration:.3f}",
         "-map", "0:v", "-map", "1:a",
-        "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+        "-c:v", "libx264", "-preset", preset or "medium", "-crf", "18",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "256k", "-af", audio_filter,
         # B273: version number in the video metadata, so that afterwards
@@ -839,22 +910,60 @@ def _title_frame(moment, outro_start, width, height, title, title_font,
     frame = surface if surface is not None else _new_frame(
         width, height, palette, background)
     draw = surface if surface is not None else ImageDraw.Draw(frame)
-    _paste_center(frame, logo_large, int(height * 0.12))
+    # v1.0.93: without a logo the words stand higher, in the middle, and
+    # the outro shows the artist too (no logo to close with)
+    bare = logo_large is None
+    if not bare:
+        _paste_center(frame, logo_large, int(height * 0.12))
+    rows = (0.38, 0.50, 0.60) if bare else (0.68, 0.80, 0.88)
     if title:
         # End title (outro) in the 'sing-now' color; intro white (B72).
         title_key = "zang" if moment >= outro_start else "voor"
         _draw_centered(draw, title, title_font, width,
-                       int(height * 0.68), palette[title_key],
+                       int(height * rows[0]), palette[title_key],
                        outline=palette.get("outline_" + title_key),
                        stroke=_stroke_width(title_font))       # B487
     # Credit (artist - original title) only in the intro, not in the
-    # outro (B168).
-    if credit and credit_font is not None and moment < outro_start:
+    # outro (B168) - v1.0.93: unless there is no logo
+    if credit and credit_font is not None and (moment < outro_start
+                                               or bare):
         _draw_centered(draw, credit, credit_font, width,
-                       int(height * 0.80), palette["na"],
+                       int(height * rows[1]), palette["na"],
                        outline=palette.get("outline_na"),
                        stroke=_stroke_width(credit_font))      # B487
+    # v1.0.66: the duet legend, only in the intro.
+    if palette.get("legend") and credit_font is not None \
+            and moment < outro_start:
+        _draw_legend(draw, palette["legend"], credit_font, width,
+                     int(height * rows[2]))
     return frame
+
+
+def _draw_legend(draw, legend, font, width: int, y: int) -> None:
+    """``A Bryn   B Nessa   A+B together`` in the singers' colours,
+    centred, on as many rows as it needs (v1.0.66)."""
+    entries = [(f"{label} {name}".strip(), colour, edge)
+               for label, name, colour, edge in legend]
+    space = draw.textlength("   ", font=font)
+    rows: list[list] = [[]]
+    used = 0.0
+    for entry in entries:
+        length = draw.textlength(entry[0], font=font)
+        if rows[-1] and used + space + length > width * 0.9:
+            rows.append([])
+            used = 0.0
+        used += (space if rows[-1] else 0.0) + length
+        rows[-1].append((entry, length))
+    step = _row_height(font)
+    stroke = _stroke_width(font)
+    for number, row in enumerate(rows):
+        total = sum(length for _entry, length in row) \
+            + space * (len(row) - 1)
+        x = (width - total) / 2
+        for (text, colour, edge), length in row:
+            draw.text((x, y + number * step), text, font=font, fill=colour,
+                      stroke_width=stroke, stroke_fill=edge)
+            x += length + space
 
 
 def _text_frame(moment, vocal, width, height, font, title_font, palette,
@@ -1182,10 +1291,17 @@ def _draw_line(image, draw, line: TimedLine, moment: float, width: int,
     rows, row_tops = _cached(
         ("rows", id(line), id(font), int(width)),
         lambda: _rows_of(line, font, width), line, font)
+    # v1.0.66: a duet line waits in the colour of whoever sings it.
+    voice = (palette.get("singer") or {}).get(getattr(line, "singer", ""))
+    if voice is not None and not line.crowd:
+        palette = {**palette, "voor": voice[0], "outline_voor": voice[1]}
     for row_index, row in enumerate(rows):
         total = sum(font.getlength(_disp(s.text)) for s in row)
         x = (width - total) / 2
         row_y = y + row_tops[row_index]
+        if row_index == 0 and voice is not None and moment < line.end:
+            _draw_badge(draw, karaoke_text.singer_label(line.singer), x,
+                        row_y, font, voice)
         for syllable in row:
             length = font.getlength(_disp(syllable.text))
             # Inline pause: dots that light up on the average beat (B107).
@@ -1275,6 +1391,23 @@ def _draw_line(image, draw, line: TimedLine, moment: float, width: int,
                         before, after, share, bold,
                         before_edge, after_edge, _stroke_width(font))
             x += length
+
+
+def _draw_badge(draw, label: str, text_x: float, row_y: float, font,
+                voice) -> None:
+    """Who sings this line: ``A``, ``B`` or ``A+B`` just left of it, a
+    size smaller, in the singer's colour (v1.0.66)."""
+    small = _cached(("badge", id(font)),
+                    lambda: font.font_variant(size=max(8, int(
+                        font.size * 0.6))), font)
+    length = draw.textlength(label, font=small)
+    gap = font.size * 0.4
+    x = max(4.0, text_x - gap - length)
+    ascent = font.getmetrics()[0]
+    small_ascent = small.getmetrics()[0]
+    draw.text((x, row_y + ascent - small_ascent), label, font=small,
+              fill=voice[0], stroke_width=_stroke_width(small),
+              stroke_fill=voice[1])
 
 
 def _word_span(line, syllable) -> tuple[float, float]:

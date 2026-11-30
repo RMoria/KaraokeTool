@@ -67,6 +67,15 @@ WRITES_ON_PURPOSE = {
     "1.5.23": "copies 45 seconds of one Jamendo song into a scratch "
               "folder on every computer and works there; no project is "
               "read or written",
+    "1.5.25": "as 1.5.16, on a quick set of its songs; keeps the "
+              "chosen set (quick_set.json) beside its data in kt_data; "
+              "no project is read or written",
+    "1.5.26": "as 1.5.16, with every variant measured in each round; "
+              "no project is read or written",
+    "1.5.27": "reads the projects (read only) and their counterpart discs; "
+              "finishes a disc only read so far in cdg_text beside the "
+              "discs and writes counterparts.json in kt_data; no project "
+              "is written",
     "1.5.24": "writes, only after 1.5.16 measured a gain, a new "
               "timing_words_<date>.json beside timing.json and a new "
               "numbered video in each project's output; timing.json, the "
@@ -306,7 +315,8 @@ def test_the_session_guard_watches_the_real_documents_folder() -> None:
     assert conftest.DOCS == ROOT / "docs"
     state = conftest._documents_now()
     assert state, "docs/ is not being watched at all"
-    for name in ("development_log.md", "manual.md"):
+    # v1.0.84: a manual per language
+    for name in ("development_log.md", "manual_en.md"):
         assert name in state, name
         data = (ROOT / "docs" / name).read_bytes()
         assert state[name] == (len(data), hashlib.sha1(data).hexdigest())

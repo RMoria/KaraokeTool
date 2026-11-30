@@ -59,7 +59,7 @@ def test_a_small_card_does_a_round_on_the_card_or_the_processor() -> None:
     helper = _helper()
     assert helper.choose_lanes("auto", True, big_enough=False) == ["mixed"]
     assert helper.choose_lanes("auto", True, big_enough=True) == \
-        ["gpu", "cpu"]
+        ["mixed"], "v1.0.66: always mixed with a working card"
     assert helper.choose_lanes("auto", False, big_enough=False) == ["cpu"]
     for word in ("gpu-or-cpu", "gpu|cpu", "mixed"):
         assert helper.choose_lanes(word, True, big_enough=False) == \
@@ -470,8 +470,8 @@ def test_the_installer_notes_what_it_installed_and_can_remove() -> None:
 
 
 def test_the_version_everywhere() -> None:
-    from modules import __version__
+    from modules import HELPER_VERSION
 
     for name in ("install_helper.bat", "helper_start.bat"):
-        assert f'set "HELPER_VERSION={__version__}"' in _read(
+        assert f'set "HELPER_VERSION={HELPER_VERSION}"' in _read(
             ROOT / "helper" / name)

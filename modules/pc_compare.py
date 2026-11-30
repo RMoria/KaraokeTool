@@ -234,8 +234,14 @@ def run(context, report, cancelled) -> str:
     if song is None:
         return t("pc_compare_no_song")
     me = work_queue.own_worker()
+    # v1.0.113 (4 November: rounds for BarWin10-extra1/2 and Pav-extra1-4
+    # waited for good) - an extra lane takes light rounds only
+    from . import extra_lanes
+
     lanes = sorted({str(status.get("worker")) for status in
-                    queue.active_workers() if status.get("worker")} | {me})
+                    queue.active_workers() if status.get("worker")
+                    and not extra_lanes.is_extra(
+                        str(status["worker"]).rsplit("-", 1)[-1])} | {me})
     stamp = time.strftime("%Y%m%d%H%M%S")
     jobs = [{"id": work_queue.job_id(f"pc|{lane}|{stamp}"),
              "kind": JOB_KIND, "class": JOB_KIND, "for": lane,

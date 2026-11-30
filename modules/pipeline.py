@@ -237,9 +237,24 @@ def separation_way(context: AppContext) -> separation.Way:
     return separation.way_for(separation_method(context))
 
 
+def original_stems_folder(context: AppContext) -> str:
+    """v1.0.112: the folder of the original's stems in the cache (the
+    best of several ways for ``best``)."""
+    if separation_method(context) == "best":
+        from . import best_separation
+
+        return best_separation.folder_name("original")
+    return separation_way(context).folder("original")
+
+
 def _separate(context: AppContext, wav_path: Path, key: str
               ) -> dict[str, Path]:
     """Separate a source of this project the project's way (B591)."""
+    if key == "original" and separation_method(context) == "best":
+        # v1.0.112: several ways, the best voice and music kept
+        from . import best_separation
+
+        return best_separation.separate(context, wav_path, key)
     way = separation_way(context)
     if way.is_standard:
         # The call it always was.
@@ -6334,8 +6349,7 @@ def stem_level(context: AppContext) -> float:
     try:
         music = filesystem.find_audio_file(context.paths.input_dir,
                                            TRACK_KARAOKE)
-        folder = context.paths.cache_dir / separation_way(context).folder(
-            "original")
+        folder = context.paths.cache_dir / original_stems_folder(context)
         vocals = folder / "vocals.wav"
         original = stored_wav(context, TRACK_ORIGINAL)
         if music is None:
@@ -8307,6 +8321,135 @@ def beat_grid(beats: Sequence[float]) -> list[float]:
     return sorted(grid)
 
 
+#: v1.0.75 (B800): where a line's start may move to the voice's onset:
+#: this far back, this far on (an unheard line - Whisper heard less than
+#: a third of it - this much further on, and back).
+VOICE_BACK_S = 0.3
+VOICE_ON_S = 1.0
+VOICE_UNHEARD_S = 1.0
+#: The onset must rise this much more than the start does now (in parts
+#: of the voice's loud level; v1.0.80: 0.08, was 0.15), and the first
+#: word keeps this much.
+VOICE_MARGIN = 0.08
+VOICE_WORD_LEAST_S = 0.08
+_VOICE_SIGNALS: dict = {}
+
+
+def _voice_signals(context: AppContext):
+    """The heard words, the onsets and the energy of the voice for B800,
+    once per voice file."""
+    from . import self_score
+
+    vocals = ensure_original_vocals(context)
+    if vocals is None:
+        return None
+    try:
+        mark = (str(vocals), Path(vocals).stat().st_mtime)
+    except OSError:
+        return None
+    if _VOICE_SIGNALS.get("mark") != mark:
+        _VOICE_SIGNALS.clear()
+        _VOICE_SIGNALS.update(mark=mark,
+                              found=self_score.signals(context))
+    return _VOICE_SIGNALS["found"]
+
+
+def _rise_at(times, rms, moment: float, scale: float) -> float:
+    from .self_score import RISE_S
+
+    before = rms[(times >= moment - RISE_S) & (times < moment)]
+    after = rms[(times >= moment) & (times < moment + RISE_S)]
+    if not len(before) or not len(after):
+        return 0.0
+    return float(after.mean() - before.mean()) / scale
+
+
+def _heard_share(line, heard) -> float:
+    """How much of a line's words Whisper heard near it."""
+    import re as _re
+
+    words = _re.findall(r"[\w']+", str(line.text).lower())
+    if not words:
+        return 1.0
+    near = {_re.sub(r"[^\w']", "", str(word).lower()) for word, moment in
+            heard if line.start - 2.0 <= float(moment) <= line.end + 2.0}
+    return sum(1 for word in words if word in near) / len(words)
+
+
+def _starts_on_voice(context: AppContext, timed: tuple) -> tuple:
+    """B800: every line's start onto the onset of the voice nearby, when
+    the voice rises clearly more there than at the start found. In 1.5.16
+    on v1.0.74 the lines 0.5-1 s off were mostly too early, right after
+    the line before: the first word took the breath or the tail of that
+    line. Only the first word changes; the line before is never crossed.
+    A line Whisper hardly heard is looked for further (its place is an
+    estimate)."""
+    import numpy as np
+    from dataclasses import replace
+
+    if not timed:
+        return timed
+    # v1.0.96: why no line moves (1.5.22 on v1.0.94: the variant changed
+    # no line at all) - counted and logged
+    why = {"lines": 0, "no_candidate": 0, "too_small": 0, "moved": 0}
+    found = _voice_signals(context)
+    if not found or found[2] is None:
+        logger.info(t("log_voice_start_why"), "no_voice", 0, 0, 0, 0)
+        return timed
+    heard, onsets, envelope = found
+    times = np.asarray(envelope[0], dtype=float)
+    rms = np.asarray(envelope[1], dtype=float)
+    if len(times) < 3 or not onsets:
+        logger.info(t("log_voice_start_why"), "no_onsets", 0, 0, 0, 0)
+        return timed
+    scale = float(np.percentile(rms, 95)) or 1.0
+    onsets = sorted(float(o) for o in onsets)
+    out = []
+    previous_end = None
+    for line in timed:
+        if line.bg or line.disabled or not line.syllables or \
+                line.end <= line.start:
+            out.append(line)
+            continue
+        first = line.syllables[0]
+        start = float(first.start)
+        back, on = VOICE_BACK_S, VOICE_ON_S
+        if _heard_share(line, heard) < 1 / 3:
+            back, on = back + VOICE_UNHEARD_S, on + VOICE_UNHEARD_S
+        low = start - back
+        if previous_end is not None:
+            low = max(low, previous_end)
+        # v1.0.80: also past the end of the first syllable (it was too
+        # short to reach the voice: 1.5.22 moved no line at all), up to
+        # the next syllable
+        nxt = float(line.syllables[1].start) if len(line.syllables) > 1 \
+            else float(line.end)
+        high = min(start + on, nxt - VOICE_WORD_LEAST_S)
+        candidates = [o for o in onsets if low <= o <= high]
+        why["lines"] += 1
+        if not candidates:
+            why["no_candidate"] += 1
+        if candidates:
+            here = _rise_at(times, rms, start, scale)
+            best = max(candidates, key=lambda o: _rise_at(times, rms, o,
+                                                          scale))
+            if abs(best - start) >= 0.1 and \
+                    _rise_at(times, rms, best, scale) >= here + VOICE_MARGIN:
+                end = max(float(first.end), best + VOICE_WORD_LEAST_S)
+                syllables = list(line.syllables)
+                syllables[0] = replace(first, start=round(best, 3),
+                                       end=round(min(end, nxt), 3))
+                line = replace(line, syllables=tuple(syllables))
+                why["moved"] += 1
+            else:
+                why["too_small"] += 1
+        out.append(line)
+        previous_end = float(line.end)
+    logger.info(t("log_voice_start_why"), "ok", why["lines"],
+                why["no_candidate"], why["too_small"], why["moved"])
+    return type(timed)(out) if isinstance(timed, (tuple, list)) else out
+
+
 def _lines_to_beats(context: AppContext, timed: tuple) -> tuple:
     """B759: see :func:`lines_to_grid`, on the beats of the karaoke."""
     if not timed:
@@ -8694,6 +8837,8 @@ def generate_timing(context: AppContext) -> tuple[Path, int, str]:
         timed = _lines_to_beats(context, timed)
         # v1.0.53 (B756): a syllable start onto where the voice begins a note
         timed = _words_on_notes(context, timed)
+        # v1.0.75 (B800): a line's start onto where the voice comes in
+        timed = _starts_on_voice(context, timed)
         stages["woorden"] = [(line.start, line.end) for line in timed]   # B408
         return timed
 
@@ -9042,8 +9187,8 @@ def check_text_alignment(context: AppContext) -> tuple[bool, str]:
 #: offset is optional, because the karaoke step aligns by itself (B326:
 #: previously recognised by its translated name, which meant that in
 #: English the render refused on a missing offset).
-#: v1.0.28 (B664): the logo too - without one the video has no intro and
-#: no outro, only the song with its lines.
+#: v1.0.28 (B664): the logo too. v1.0.93: without one the video still has
+#: an intro (title, artist, the singers' legend) and an outro.
 VIDEO_INPUT_OPTIONAL = ("offset", "logo")
 
 
@@ -9146,6 +9291,85 @@ def _render_audio(context: AppContext, audio_source: str) -> Path:
     return audio
 
 
+#: v1.0.87 (the owner: the word timing of the original lyrics saved
+#: apart from the karaoke text's, for tests and for a karaoke version of
+#: the original): kept apart from ``timing.json`` (which belongs to the
+#: karaoke text).
+ORIGINAL_TIMING = "timing_original.json"
+
+
+def original_timing_path(context: AppContext) -> Path:
+    return context.paths.settings_dir / ORIGINAL_TIMING
+
+
+def save_original_word_timing(context: AppContext, lines: list[dict],
+                              regions=()) -> Path:
+    """Keep the original lyrics' words with their times: on the karaoke
+    clock as the editor and the render use it (``start``/``end``), and on
+    the original recording's own clock (``o_start``/``o_end``, through the
+    alignment) for tests."""
+    from . import __version__, align
+
+    out = []
+    for line in lines:
+        words = []
+        for word in line.get("words") or []:
+            entry = {"text": str(word["text"]),
+                     "start": round(float(word["start"]), 3),
+                     "end": round(float(word["end"]), 3)}
+            if regions:
+                entry["o_start"] = round(align.project_time_reverse(
+                    entry["start"], regions), 3)
+                entry["o_end"] = round(align.project_time_reverse(
+                    entry["end"], regions), 3)
+            words.append(entry)
+        out.append({"line_no": line.get("line_no"),
+                    "text": str(line.get("text") or ""),
+                    "start": round(float(line.get("start", 0.0)), 3),
+                    "end": round(float(line.get("end", 0.0)), 3),
+                    "by_hand": bool(line.get("by_hand")),
+                    "words": words})
+    from . import history
+
+    path = original_timing_path(context)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    history.keep_a_copy(path)
+    spare = path.with_name(path.name + ".tmp")
+    spare.write_text(json.dumps({"version": __version__,
+                                 "clock": "karaoke", "lines": out},
+                                ensure_ascii=False, indent=1),
+                     encoding="utf-8")
+    spare.replace(path)
+    return path
+
+
+def original_word_timing(context: AppContext) -> list[dict]:
+    """The kept word timing of the original lyrics (empty without it)."""
+    try:
+        found = json.loads(original_timing_path(context).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    lines = found.get("lines") if isinstance(found, dict) else None
+    return [line for line in lines or [] if isinstance(line, dict)]
+
+
+def attach_original_words(originals: list[dict], kept: list[dict]) -> int:
+    """Put the kept words on the editor's original sentences (by line
+    number and text); how many got them."""
+    by_key = {(line.get("line_no"), str(line.get("text"))): line
+              for line in kept}
+    count = 0
+    for original in originals:
+        line = by_key.get((original.get("line_no"), str(original["text"])))
+        if line and len(line.get("words") or []) == \
+                len(str(original["text"]).split()):
+            original["words"] = [dict(word) for word in line["words"]]
+            original["words_edited"] = bool(line.get("by_hand"))
+            count += 1
+    return count
+
+
 def _render_timed_lines(context: AppContext, text_source: str):
     """Choose the timed lines for the render (B226).
 
@@ -9154,6 +9378,24 @@ def _render_timed_lines(context: AppContext, text_source: str):
     built up into timed lines."""
     from . import timing as timing_module
     if text_source == "original":
+        # v1.0.87: the original's own word timing, when it was kept
+        kept = original_word_timing(context)
+        if kept:
+            lines = []
+            for number, line in enumerate(sorted(
+                    kept, key=lambda item: float(item.get("start", 0.0)))):
+                words = line.get("words") or []
+                if not words:
+                    continue
+                syllables = tuple(timing_module.Syllable(
+                    (" " if k else "") + str(word["text"]),
+                    float(word["start"]), float(word["end"]))
+                    for k, word in enumerate(words))
+                lines.append(timing_module.TimedLine(
+                    index=number, text=str(line["text"]), crowd=False,
+                    syllables=syllables, quality="syllable"))
+            if lines:
+                return timing_module.enforce_monotonic(lines)
         original_items, _mapping = editor_originals(context)
         lines = [timing_module.timedline_from_text(
             i, it["text"], float(it.get("start", 0.0)),
@@ -9246,6 +9488,26 @@ def _file_digest(path: Path) -> str:
 
 def store_background(context: AppContext, source: Path) -> Path:
     """Put ``source`` in the central store and return the stored file
+    (B480). See :func:`store_background_new`."""
+    return store_background_new(context, source)[0]
+
+
+def add_backgrounds(context: AppContext, sources) -> tuple[int, int]:
+    """v1.0.66: pictures into the central store only - also without a
+    chosen song, to prepare. ``(added, already there)``."""
+    added = same = 0
+    for source in sources:
+        _path, new = store_background_new(context, Path(source))
+        if new:
+            added += 1
+        else:
+            same += 1
+    return added, same
+
+
+def store_background_new(context: AppContext, source: Path
+                         ) -> tuple[Path, bool]:
+    """Put ``source`` in the central store: ``(stored file, new)``
     (B480).
 
     The same picture chosen twice does not end up in the list twice:
@@ -9261,13 +9523,13 @@ def store_background(context: AppContext, source: Path) -> Path:
     digest = _file_digest(source)
     for path in existing:
         if _file_digest(path) == digest:
-            return path
+            return path, False
     highest = max((_background_number(path) for path in existing),
                   default=0)
     target = (folder
               / f"{BACKGROUND_STEM}_{highest + 1:03d}{_image_suffix(source)}")
     shutil.copy2(source, target)
-    return target
+    return target, True
 
 
 def _image_suffix(source: Path) -> str:
@@ -9628,6 +9890,14 @@ def video_render_inputs(context: AppContext, text_source: str = "karaoke",
                # not have to be touched per song.
                "loudness_lufs": context.config.advanced.video_loudness_lufs,
                "true_peak_db": context.config.advanced.video_true_peak_db}
+    # v1.0.66: a duet says in the karaoke text who sings which line.
+    if text_source == "karaoke":
+        from . import karaoke_text
+
+        duet = karaoke_text.singers(
+            context.paths.input_dir / karaoke_text.FILENAME)
+        if duet:
+            options["singers"] = duet
     return context, timed, audio, logo, title, options
 
 

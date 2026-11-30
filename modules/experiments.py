@@ -27,7 +27,81 @@ def actions() -> tuple:
                    True, _video_on_own, on_request=True),
         TestAction("E.7", "vo_alone_name", "vo_alone_hint",
                    True, _video_on_alone, on_request=True),
+        # v1.0.92: the voice as the original minus the karaoke version
+        TestAction("E.8", "e8_name", "e8_hint",
+                   True, _difference, on_request=True),
+        # v1.0.96: other singing aligners, on MainPC and Pav only
+        TestAction("E.9", "e9_name", "e9_hint",
+                   True, _aligners, on_request=True),
+        # v1.0.99: murmel-flash (Dutch) against Whisper, on sung voices
+        TestAction("E.10", "e10_name", "e10_hint",
+                   True, _murmel, on_request=True),
+        # v1.0.66: karaoke CDs (CD+G) as the truth
+        TestAction("C.1", "cdg_truth_name", "cdg_truth_hint",
+                   True, _cdg_truth, on_request=True),
+        # v1.0.66: the karaoke CDs read and held against the lyrics - a
+        # sample, and all of them
+        TestAction("C.3", "cdg_survey_all_name", "cdg_survey_all_hint",
+                   True, _cdg_all, on_request=True),
+        # v1.0.75: one disc per font, to bring it to 100 %
+        TestAction("C.5", "cdg_fonts_name", "cdg_fonts_hint",
+                   True, _cdg_fonts, on_request=True),
+        # v1.0.77: a larger set - five discs per font
+        TestAction("C.6", "cdg_fonts5_name", "cdg_fonts5_hint",
+                   True, _cdg_fonts5, on_request=True),
+        # v1.0.169: the owner's collection of CDs on the storage
+        TestAction("C.11", "c11_name", "c11_hint",
+                   True, _cd_collection, on_request=True),
+        # v1.0.182: the CDs at 100 % read again with the reader of now
+        TestAction("C.12", "c12_name", "c12_hint",
+                   True, _cdg_reread, on_request=True),
+        # v1.0.79: the KaraFun videos towards 100 %
+        TestAction("K.1", "karafun_check_name", "karafun_check_hint",
+                   True, _karafun_check, on_request=True),
+        # v1.0.84: the tags of the songs' music the same everywhere
+        TestAction("C.7", "song_tags_name", "song_tags_hint",
+                   True, _song_tags, on_request=True),
+        # v1.0.91: listening against the karaoke CDs with vocals
+        TestAction("C.8", "cdg_vocals_name", "cdg_vocals_hint",
+                   True, _cdg_vocals, on_request=True),
+        # v1.0.125: the discs at 100 % finished again, nothing moved
+        TestAction("C.9", "c9_name", "c9_hint",
+                   True, _cdg_recheck, on_request=True),
+        # v1.0.152: the discs at 100 % read again with PARSeq and rapid
+        TestAction("C.10", "c10_name", "c10_hint",
+                   True, _cdg_parseq, on_request=True),
+        # v1.0.130: the same for the KaraFun videos at 100 %
+        TestAction("K.5", "k5_name", "k5_hint",
+                   True, _karafun_recheck, on_request=True),
+        # v1.0.153: the videos at 100 % read again with PARSeq and rapid
+        TestAction("K.6", "k6_name", "k6_hint",
+                   True, _video_parseq, on_request=True),
+        # v1.0.167: the golden set as a fixed yardstick
+        TestAction("K.8", "k8_name", "k8_hint",
+                   True, _golden_measure, on_request=True),
+        # v1.0.168: the KaraFun lines by their colours
+        TestAction("K.10", "k10_name", "k10_hint",
+                   True, _karafun_colour, on_request=True),
+        # v1.0.148: the text readers together against the reviewers
+        TestAction("E.13", "e13_name", "e13_hint",
+                   True, _ocr_together, on_request=True),
+        # v1.0.149: the same song at 100 % as the truth; the letters of
+        # the CDs learned from the reviewers' answers
+        TestAction("E.14", "e14_name", "e14_hint",
+                   True, _counterpart, on_request=True),
+        TestAction("E.15", "e15_name", "e15_hint",
+                   True, _glyph_answers, on_request=True),
     ) + _private()
+
+
+def background_actions() -> tuple:
+    """v1.0.83: what the window starts from a button of its own (not in
+    the test panel) but that runs like a test: C.4, the karaoke CDs to
+    videos (the button on the video tab)."""
+    from .test_panel import TestAction
+
+    return (TestAction("C.4", "cdg_videos_name", "cdg_videos_hint",
+                       True, _cdg_videos, on_request=True),)
 
 
 def _private() -> tuple:
@@ -42,6 +116,98 @@ def _private() -> tuple:
         except Exception:  # noqa: BLE001 - a plug-in, not the panel
             pass
     return tuple(out)
+
+
+
+
+def _aligners(context, report, cancelled) -> str:
+    from . import aligners
+
+    return aligners.run(context, report, cancelled)
+
+
+def _ocr_together(context, report, cancelled) -> str:
+    from . import ocr_together
+
+    return ocr_together.run(context, report, cancelled)
+
+
+def _cd_collection(context, report, cancelled) -> str:
+    from . import cd_collection
+
+    return cd_collection.run(context, report, cancelled)
+
+
+def _cdg_reread(context, report, cancelled) -> str:
+    from . import cdg_reread
+
+    return cdg_reread.run(context, report, cancelled)
+
+
+def _karafun_colour(context, report, cancelled) -> str:
+    from . import karafun_colour_check
+
+    return karafun_colour_check.run(context, report, cancelled)
+
+
+def _golden_measure(context, report, cancelled) -> str:
+    from . import golden_measure
+
+    return golden_measure.run(context, report, cancelled)
+
+
+def _video_parseq(context, report, cancelled) -> str:
+    from . import video_parseq_check
+
+    return video_parseq_check.run(context, report, cancelled)
+
+
+def _cdg_parseq(context, report, cancelled) -> str:
+    from . import cdg_parseq_check
+
+    return cdg_parseq_check.run(context, report, cancelled)
+
+
+def _counterpart(context, report, cancelled) -> str:
+    from . import counterpart_check
+
+    return counterpart_check.run(context, report, cancelled)
+
+
+def _glyph_answers(context, report, cancelled) -> str:
+    from . import glyph_answers
+
+    return glyph_answers.run(context, report, cancelled)
+
+
+def _murmel(context, report, cancelled) -> str:
+    from . import murmel_trial
+
+    return murmel_trial.run(context, report, cancelled)
+
+
+def _difference(context, report, cancelled) -> str:
+    from . import difference
+
+    return difference.run(context, report, cancelled)
+
+
+def _karafun_recheck(context, report, cancelled) -> str:
+    from . import karafun_recheck
+
+    return karafun_recheck.run(context, report, cancelled)
+
+
+def _cdg_recheck(context, report, cancelled) -> str:
+    from . import cdg_recheck
+
+    return cdg_recheck.run(context, report, cancelled)
+
+
+def _cdg_vocals(context, report, cancelled) -> str:
+    from . import cdg_vocals
+
+    return cdg_vocals.run(context, report, cancelled)
 
 
 def _video_reader(context, report, cancelled) -> str:
@@ -72,3 +238,46 @@ def _video_on_alone(context, report, cancelled) -> str:
     from . import video_on_original
 
     return video_on_original.run_alone(context, report, cancelled)
+
+
+def _cdg_truth(context, report, cancelled) -> str:
+    from . import cdg_truth
+
+    return cdg_truth.run(context, report, cancelled)
+
+
+def _cdg_all(context, report, cancelled) -> str:
+    from . import cdg_survey
+
+    return cdg_survey.run_all(context, report, cancelled)
+
+
+def _cdg_fonts(context, report, cancelled) -> str:
+    from . import cdg_fonts
+
+    return cdg_fonts.run(context, report, cancelled)
+
+
+def _cdg_fonts5(context, report, cancelled) -> str:
+    from . import cdg_fonts
+
+    return cdg_fonts.run(context, report, cancelled, per_font=5,
+                         code="C.6")
+
+
+def _song_tags(context, report, cancelled) -> str:
+    from . import song_tags
+
+    return song_tags.run(context, report, cancelled)
+
+
+def _karafun_check(context, report, cancelled) -> str:
+    from . import karafun_check
+
+    return karafun_check.run(context, report, cancelled)
+
+
+def _cdg_videos(context, report, cancelled) -> str:
+    from . import cdg_videos
+
+    return cdg_videos.run(context, report, cancelled)

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 rem KaraokeTool helper - start (v1.0.20).
-set "HELPER_VERSION=1.0.65"
+set "HELPER_VERSION=1.0.183"
 rem
 rem install_helper.bat puts this file in %LOCALAPPDATA%\KaraokeToolHelper
 rem and a shortcut "KaraokeTool helper" on the desktop. At every start it
@@ -42,9 +42,12 @@ if exist "%LOG%" for %%A in ("%LOG%") do if %%~zA GTR 1000000 move /y "%LOG%" "%
 rem What is left of the helper's old name, once nothing holds it.
 if exist "%LOCALAPPDATA%\KaraokeToolHulp" rd /s /q "%LOCALAPPDATA%\KaraokeToolHulp" >nul 2>nul
 rem An installation running (it started this helper's update): not twice.
+rem v1.0.105: running means the lock or the installation's log was written in
+rem the last 20 minutes (and the lock is under three hours old); a lock left
+rem behind by an installation that was cut off no longer holds the helper.
 set "BUSY="
 if exist "installing.lock" (
-    powershell -NoProfile -Command "if((Get-Item 'installing.lock').LastWriteTime -gt (Get-Date).AddHours(-3)){exit 1}" >nul 2>nul
+    powershell -NoProfile -Command "$l=Get-Item 'installing.lock'; $g=Get-Item 'logs\install_helper.log' -ErrorAction SilentlyContinue; $r=(Get-Date).AddMinutes(-20); if($l.LastWriteTime -gt (Get-Date).AddHours(-3) -and ($l.LastWriteTime -gt $r -or ($g -and $g.LastWriteTime -gt $r))){exit 1}" >nul 2>nul
     if errorlevel 1 set "BUSY=1"
 )
 if defined BUSY (
@@ -91,6 +94,12 @@ exit /b 0
 call :say A newer version is ready on %SHARE%; installing it now.
 copy /y "%SHARE%\helper\install_helper.bat" "install_helper_run.bat" >nul 2>nul
 if errorlevel 1 (
+    rem v1.0.104: a helper of the web site cannot reach the share's installer
+    if exist "relay.json" (
+        call :say Could not fetch the installation from %SHARE%; trying the web site.
+        "app\venv\Scripts\python.exe" "app\tools\helper.py" --web-update >nul 2>>"%LOG%"
+        if not errorlevel 1 exit /b 0
+    )
     call :say Could not fetch the installation from %SHARE%. Trying again in a minute.
     timeout /t 60 /nobreak >nul
     goto :again
@@ -98,7 +107,7 @@ if errorlevel 1 (
 call :mirror
 rem Through cmd /c: a batch file started directly keeps its window open
 rem at a prompt when it ends.
-start "KaraokeTool helper - installatie" cmd /c ""%~dp0install_helper_run.bat" /update"
+start "KaraokeTool helper - installatie" /min cmd /c ""%~dp0install_helper_run.bat" /update"
 exit /b 0
 
 rem ---- A line on the screen and in the log ---------------------------

@@ -142,14 +142,12 @@ class ReaderSettings:
     #: Texts (letters only, lower case) that are known to be no lyrics.
     ignore: tuple = ()
     #: ``(wrong, right)`` words the text reader is known to misread.
-    corrections: tuple = ()
 
     def as_dict(self) -> dict:
         from dataclasses import asdict
 
         out = asdict(self)
         out["ignore"] = list(self.ignore)
-        out["corrections"] = [list(pair) for pair in self.corrections]
         return out
 
     @classmethod
@@ -164,8 +162,6 @@ class ReaderSettings:
                 continue
             if name == "ignore":
                 values[name] = tuple(str(v) for v in value)
-            elif name == "corrections":
-                values[name] = tuple((str(a), str(b)) for a, b in value)
             elif name in ("min_front_frames", "median_columns"):
                 values[name] = int(value)
             else:
@@ -366,8 +362,157 @@ def _rapid3(kind: str) -> Ocr:
     return Rapid3Ocr()
 
 
+#: v1.0.153: a line PARSeq and rapid read otherwise is this sure at most
+#: (below :data:`SURE`: the line is looked at again on more pictures).
+UNSURE = 0.5
+
+
+def cut_words(image: np.ndarray, box: tuple[int, int, int, int],
+              words: int) -> list[tuple[int, int]] | None:
+    """v1.0.153: where the ``words`` words of a line lie in ``box``: the
+    ``words - 1`` widest runs of columns without letters (:func:`letter_mask`)
+    cut it; ``None`` when that is not clear (fewer runs, or one left out
+    nearly as wide as the narrowest taken)."""
+    x0, y0, x1, y1 = box
+    crop = image[max(0, y0):max(y0 + 1, y1), max(0, x0):max(x0 + 1, x1)]
+    if crop.size == 0 or words < 1:
+        return None
+    used = letter_mask(crop).any(axis=0)
+    columns = np.nonzero(used)[0]
+    if not len(columns):
+        return None
+    left, right = int(columns[0]), int(columns[-1]) + 1
+    gaps = []
+    start = None
+    for column in range(left, right):
+        if not used[column] and start is None:
+            start = column
+        elif used[column] and start is not None:
+            gaps.append((column - start, start, column))
+            start = None
+    gaps.sort(reverse=True)
+    if len(gaps) < words - 1:
+        return None
+    taken = gaps[:words - 1]
+    if words > 1 and len(gaps) >= words and \
+            gaps[words - 1][0] * 5 >= taken[-1][0] * 4:
+        return None
+    cuts = sorted((begin, end) for _width, begin, end in taken)
+    spans = []
+    begin = left
+    for cut_begin, cut_end in cuts:
+        spans.append((x0 + begin, x0 + cut_begin))
+        begin = cut_end
+    spans.append((x0 + begin, x0 + right))
+    return spans
+
+
+class ParseqVideoOcr:
+    """v1.0.153 (the owner: PARSeq "ook de karafun en overige video's"):
+    rapid finds the lines and reads them as the second meter; each line is
+    cut in its words (:func:`cut_words`) and PARSeq reads every word. A
+    line PARSeq and rapid read otherwise is unsure (:data:`UNSURE`); a line
+    that cannot be cut in rapid's words stays rapid's."""
+
+    def __init__(self, lines: Ocr) -> None:
+        from onnxtr.models import recognition_predictor
+
+        self._lines = lines
+        self._read = recognition_predictor("parseq")
+
+    def __call__(self, image: np.ndarray) -> list[Reading]:
+        return self.refine(image, self._lines(image))
+
+    def refine(self, image: np.ndarray, readings: Sequence[Reading]
+               ) -> list[Reading]:
+        """PARSeq's words for the lines another reader found."""
+        out = []
+        for reading in readings:
+            words = reading.text.split()
+            spans = cut_words(image, reading.box, len(words)) \
+                if words else None
+            if not spans:
+                out.append(reading)
+                continue
+            y0, y1 = max(0, reading.box[1] - 2), reading.box[3] + 2
+            crops = [np.ascontiguousarray(image[y0:y1, max(0, a - 2):b + 2])
+                     for a, b in spans]
+            found = self._read(crops)
+            texts = [str(item[0]) for item in found]
+            if len(texts) != len(words) or not all(texts):
+                out.append(reading)
+                continue
+            same = all(_letters(a) == _letters(b)
+                       for a, b in zip(texts, words))
+            out.append(Reading(" ".join(texts), reading.box,
+                               reading.confidence if same else
+                               min(reading.confidence, UNSURE)))
+        return out
+
+
+def parseq_available() -> bool:
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec("onnxtr") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _overlap(a: tuple, b: tuple) -> float:
+    """How much two boxes cover each other (of the smaller one)."""
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    if width <= 0 or height <= 0:
+        return 0.0
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return width * height / max(1, smaller)
+
+
+class TogetherOcr:
+    """v1.0.154 (the owner, after E.3: "alle 3 klinkt eigenlijk nog
+    beter"): rapid1, rapid3 and PARSeq (on rapid3's lines) read every
+    picture; a line is what two of them read alike, on rapid1's place (its
+    times were best). No two alike: rapid1's reading, unsure (:data:`UNSURE`).
+    A line only rapid3 found counts when PARSeq reads it alike."""
+
+    def __init__(self, first: Ocr, newest: Ocr, parseq: "ParseqVideoOcr"
+                 ) -> None:
+        self._first, self._newest, self._parseq = first, newest, parseq
+
+    def __call__(self, image: np.ndarray) -> list[Reading]:
+        first = list(self._first(image))
+        newest = list(self._newest(image))
+        refined = self._parseq.refine(image, newest)
+        out, used = [], set()
+        for reading in first:
+            texts = [reading.text]
+            for number, other in enumerate(newest):
+                if _overlap(reading.box, other.box) >= 0.5:
+                    texts += [other.text, refined[number].text]
+                    used.add(number)
+                    break
+            votes: dict[str, list[str]] = {}
+            for text in texts:
+                votes.setdefault(_letters(text), []).append(text)
+            best = max(votes.values(), key=len)
+            if len(best) >= 2:
+                out.append(Reading(best[0], reading.box,
+                                   reading.confidence))
+            else:
+                out.append(Reading(reading.text, reading.box,
+                                   min(reading.confidence, UNSURE)))
+        for number, other in enumerate(newest):
+            if number not in used and \
+                    _letters(other.text) == _letters(refined[number].text):
+                out.append(other)
+        return out
+
+
 #: The text readers E.3 compares (v1.0.45); "rapid1" is the program's own.
-OCR_ENGINES = ("rapid1", "rapid3", "rapid3_latin")
+#: v1.0.153: "parseq" - PARSeq on the lines of rapid3, rapid3 as the meter.
+#: v1.0.154: "together" - the three, two alike decide.
+OCR_ENGINES = ("rapid1", "rapid3", "rapid3_latin", "parseq", "together")
 
 
 def make_ocr(kind: str = "rapid1") -> Ocr:
@@ -378,6 +523,23 @@ def make_ocr(kind: str = "rapid1") -> Ocr:
         try:
             return _rapid3(kind)
         except ImportError as exc:
+            raise OcrUnavailable(t("err_video_ocr_missing")) from exc
+    if kind == "together":
+        if not (parseq_available() and newest_ocr_available()):
+            raise OcrUnavailable(t("err_video_ocr_missing"))
+        newest = make_ocr("rapid3")
+        try:
+            return TogetherOcr(RapidOcr(), newest, ParseqVideoOcr(newest))
+        except Exception as exc:  # noqa: BLE001 - not working here
+            raise OcrUnavailable(t("err_video_ocr_missing")) from exc
+    if kind == "parseq":
+        if not parseq_available():
+            raise OcrUnavailable(t("err_video_ocr_missing"))
+        lines = make_ocr("rapid3") if newest_ocr_available() \
+            else RapidOcr()
+        try:
+            return ParseqVideoOcr(lines)
+        except Exception as exc:  # noqa: BLE001 - not working here
             raise OcrUnavailable(t("err_video_ocr_missing")) from exc
     raise OcrUnavailable(t("err_video_ocr_missing"))
 
@@ -404,6 +566,18 @@ def ocr_available() -> bool:
 def default_ocr() -> Ocr:
     """The text reader the program uses; raises :class:`OcrUnavailable`."""
     return RapidOcr()
+
+
+def video_ocr() -> Ocr:
+    """v1.0.145 (E.3 of 15 November: 11 % faster, spaces right 94 against
+    90 %, as many words and starts on time): videos are read with the
+    newest reader where it is there, else with :func:`default_ocr`."""
+    if newest_ocr_available():
+        try:
+            return make_ocr("rapid3")
+        except OcrUnavailable:
+            pass
+    return default_ocr()
 
 
 # ---------------------------------------------------------------------------
@@ -516,6 +690,100 @@ def sight(frames: Iterator[tuple[float, np.ndarray]], ocr: Ocr,
     return found
 
 
+# -- v1.0.107 (I1, after VideOCR): reading fewer pictures ----------------------
+
+#: v1.0.134 (E.11 of 11 November: the same lines as reading every picture,
+#: 17 % fewer looks, 15 % faster): only a picture that changed is read.
+#: A picture changed when this share of its pixels differs (``CHANGED``).
+CHANGE_SHARE = 0.004
+
+
+def changed(a: np.ndarray, b: np.ndarray, share: float = CHANGE_SHARE
+            ) -> bool:
+    """The picture ``b`` differs from ``a`` in more than ``share`` of its
+    pixels (a channel more than ``CHANGED`` apart)."""
+    if a is None or a.shape != b.shape:
+        return True
+    differs = (np.abs(a.astype(np.int16) - b.astype(np.int16)).max(axis=2)
+               > CHANGED)
+    return float(differs.mean()) > share
+
+
+def sight_changed(frames: Iterator[tuple[float, np.ndarray]], ocr: Ocr,
+                  stop: Callable[[], bool] | None = None,
+                  stats: dict | None = None) -> list[Sighting]:
+    """:func:`sight`, the text reader looking only at the pictures that
+    changed; ``stats`` counts its looks (``looks``) and the pictures
+    (``pictures``). A picture that did not change since the one last read
+    gets that one's readings at its own moment, so what follows (grouping,
+    the fronts) sees the same as when every picture is read."""
+    stats = stats if stats is not None else {}
+    stats.setdefault("looks", 0)
+    stats.setdefault("pictures", 0)
+    found: list[Sighting] = []
+    last_picture = None
+    last_read: list = []
+    for moment, picture in frames:
+        if stop is not None and stop():
+            break
+        stats["pictures"] += 1
+        if changed(last_picture, picture):
+            last_picture = picture
+            stats["looks"] += 1
+            last_read = [r for r in ocr(picture)
+                         if r.confidence >= MIN_CONFIDENCE
+                         and len(_letters(r.text)) >= 2]
+        for reading in last_read:
+            found.append(Sighting(moment, reading.text, reading.box,
+                                  reading.confidence))
+    return found
+
+
+#: v1.0.92: a reading below this is looked at again by a newer reader.
+SURE = 0.9
+#: Unsure moments this near are looked at again in one stretch.
+AGAIN_GAP_S = 1.0
+
+
+def unsure_windows(sightings: Sequence[Sighting], sure: float = SURE,
+                   gap: float = AGAIN_GAP_S) -> list[tuple[float, float]]:
+    """The stretches of a video with readings below ``sure``, merged
+    when nearer than ``gap``."""
+    moments = sorted(s.time for s in sightings if s.confidence < sure)
+    out: list[list[float]] = []
+    for moment in moments:
+        if out and moment - out[-1][1] <= gap:
+            out[-1][1] = moment
+        else:
+            out.append([moment, moment])
+    pad = 1.0 / OCR_FPS
+    return [(max(0.0, a - pad), b + pad) for a, b in out]
+
+
+def sight_again(path: Path, sightings: Sequence[Sighting], ocr: Ocr,
+                size: tuple[int, int], sure: float = SURE,
+                stop: Callable[[], bool] | None = None) -> list[Sighting]:
+    """v1.0.92 (the owner: where letters were not recognised, look again
+    only there, not at the whole file): the readings below ``sure`` read
+    again by ``ocr`` in their stretches only; the sure ones stay."""
+    windows = unsure_windows(sightings, sure)
+    if not windows:
+        return list(sightings)
+
+    def inside(moment: float) -> bool:
+        return any(a <= moment <= b for a, b in windows)
+
+    kept = [s for s in sightings if not inside(s.time)]
+    again: list[Sighting] = []
+    for start, end in windows:
+        if stop is not None and stop():
+            return list(sightings)
+        again += sight(read_frames(path, start, max(end - start, 1.0 / OCR_FPS),
+                                   OCR_FPS, size), ocr, stop)
+    return sorted(kept + [s for s in again if inside(s.time)],
+                  key=lambda s: s.time)
+
+
 def group(sightings: Sequence[Sighting],
           step: float = 1.0 / OCR_FPS) -> list[Occurrence]:
     """Sightings of one line in consecutive pictures are one occurrence."""
@@ -545,13 +813,39 @@ def group(sightings: Sequence[Sighting],
     return sorted(done, key=lambda o: o.first)
 
 
+def voted_text(texts: Sequence[str]) -> str:
+    """The reading of a line seen in several pictures. The reading that
+    came most often; v1.0.130: when no reading has more than half of the
+    pictures, the readings with as many words as most have vote per word
+    - a line read ten times with another slip each time had no majority,
+    while each of its words was read right nine times."""
+    counts: dict[str, int] = {}
+    for text in texts:
+        counts[text] = counts.get(text, 0) + 1
+    best = max(counts, key=lambda k: (counts[k], len(k)))
+    if 2 * counts[best] > len(texts) or len(counts) < 3:
+        return best
+    sizes: dict[int, int] = {}
+    for text, count in counts.items():
+        sizes[len(text.split())] = sizes.get(len(text.split()), 0) + count
+    size = max(sizes, key=lambda k: (sizes[k], k))
+    if not size or 2 * sizes[size] <= len(texts):
+        return best
+    words = []
+    for place in range(size):
+        votes: dict[str, int] = {}
+        for text, count in counts.items():
+            parts = text.split()
+            if len(parts) == size:
+                votes[parts[place]] = votes.get(parts[place], 0) + count
+        words.append(max(votes, key=lambda k: (votes[k], len(k))))
+    return " ".join(words)
+
+
 def _settle(occurrence: Occurrence) -> None:
     """Text and box of an occurrence: the reading that came most often, and
     the box that holds every reading."""
-    texts: dict[str, int] = {}
-    for sighting in occurrence.sightings:
-        texts[sighting.text] = texts.get(sighting.text, 0) + 1
-    occurrence.text = max(texts, key=lambda k: (texts[k], len(k)))
+    occurrence.text = voted_text([s.text for s in occurrence.sightings])
     boxes = [s.box for s in occurrence.sightings]
     occurrence.box = (min(b[0] for b in boxes), min(b[1] for b in boxes),
                       max(b[2] for b in boxes), max(b[3] for b in boxes))
@@ -1025,12 +1319,52 @@ def settled_arrival(drift: np.ndarray, letters: np.ndarray, first: int,
     return columns
 
 
-def corrected(text: str, settings: ReaderSettings = DEFAULT) -> str:
-    """The text with the words the reader is known to misread put right."""
-    if not settings.corrections:
-        return text
-    fix = dict(settings.corrections)
-    return " ".join(fix.get(word.lower(), word) for word in text.split())
+#: v1.0.121: a picture's arrivals belong to the front when they lie
+#: together: at least this share of the arrivals between its leftmost and
+#: rightmost column are its own.
+TOGETHER_SHARE = 0.5
+
+
+#: v1.0.121: a front found only after the scattered arrivals went out
+#: must have gone through at least this share of the line's letter
+#: columns - a real colour runs through the whole line; a moving
+#: background changes a few columns here and there (tried on 8 videos:
+#: the KaraFun lines it found back 0.48-0.59, the false ones of a line-
+#: timed video at most 0.20).
+RESCUE_COVER = 0.35
+
+
+def rescued_curve(columns: np.ndarray, letters: np.ndarray,
+                  settings: ReaderSettings = DEFAULT) -> np.ndarray | None:
+    """v1.0.121: the front of a line whose arrivals did not rise enough,
+    once the scattered ones (:func:`scattered_out`) are out - only when
+    the colour really went through most of the line."""
+    curve = settled_curve(scattered_out(columns), settings)
+    if curve is None:
+        return None
+    text = max(1, int((letters >= 2).sum()))
+    return curve if (~np.isnan(curve)).sum() >= RESCUE_COVER * text \
+        else None
+
+
+def scattered_out(columns: np.ndarray) -> np.ndarray:
+    """v1.0.121 (the owner: look whether the colour really changes; KaraFun
+    videos with a moving background lost the front of whole lines - the
+    colour ran through, but a flash behind the letters made a few columns
+    here and there "arrive" at once, and the rest was then no longer
+    rising enough): the arrivals of a picture that lie scattered over the
+    line - a change of the picture, not a front, which only moves on from
+    where it was - count as never arrived."""
+    columns = columns.copy()
+    known = np.nonzero(~np.isnan(columns))[0]
+    for frame in np.unique(columns[known]):
+        mine = known[columns[known] == frame]
+        if mine.size < 3:
+            continue
+        inside = known[(known >= mine.min()) & (known <= mine.max())]
+        if mine.size < TOGETHER_SHARE * inside.size:
+            columns[mine] = np.nan
+    return columns
 
 
 def judge(track: Track, settings: ReaderSettings = DEFAULT
@@ -1047,7 +1381,7 @@ def judge(track: Track, settings: ReaderSettings = DEFAULT
     first, last = int(indices[0]), int(indices[-1])
     step = 1.0 / TRACK_FPS
     times = track.times
-    text = corrected(track.text, settings)
+    text = track.text
     # A line that was already in the picture when the window began, or is
     # still there when it ends, has no moment of its own on that side.
     kept = LyricLine(text, float(times[first]), float(times[last]) + step,
@@ -1058,9 +1392,11 @@ def judge(track: Track, settings: ReaderSettings = DEFAULT
         still_first, still_last = (int(v) for v in track.steady)
         still_last = _before_whole_change(track, still_first, still_last,
                                           settings)
-        curve = settled_curve(settled_arrival(track.drift, track.letters,
-                                              still_first, still_last,
-                                              settings), settings)
+        columns = settled_arrival(track.drift, track.letters, still_first,
+                                  still_last, settings)
+        curve = settled_curve(columns, settings)
+        if curve is None:
+            curve = rescued_curve(columns, track.letters, settings)
         first = still_first
     else:
         shares = track.shares[first:last + 1].copy()
@@ -1360,7 +1696,9 @@ def read_video(path: Path, ocr: Ocr | None = None, *,
                settings: ReaderSettings | None = None,
                tracks: Path | None = None,
                measured_into: list | None = None,
-               width: int = FRAME_WIDTH) -> VideoLyrics:
+               width: int = FRAME_WIDTH,
+               again: Ocr | None = None,
+               stats: dict | None = None) -> VideoLyrics:
     """Read the lyrics and their timing out of one karaoke video.
 
     With ``cache`` (a folder) what the text reader found is kept per video,
@@ -1375,7 +1713,7 @@ def read_video(path: Path, ocr: Ocr | None = None, *,
     path = Path(path)
     settings = settings or DEFAULT
     say = progress or (lambda message: None)
-    if tracks is not None:
+    if tracks is not None and again is None:
         kept = load_tracks(tracks)
         if kept is not None:
             return judge_tracks(kept[0], kept[1], str(path), settings)
@@ -1389,8 +1727,14 @@ def read_video(path: Path, ocr: Ocr | None = None, *,
     if cache is not None:
         sightings = _load_sightings(_cache_file(cache, path, cache_name))
     if sightings is None:
-        sightings = sight(iter_frames(path, seconds, OCR_FPS, size),
-                          ocr or default_ocr(), stop)
+        # v1.0.134: only the pictures that changed (E.11)
+        sightings = sight_changed(iter_frames(path, seconds, OCR_FPS, size),
+                                  ocr or video_ocr(), stop, stats)
+        if cache is not None and not (stop is not None and stop()):
+            _save_sightings(_cache_file(cache, path, cache_name), sightings)
+    elif again is not None:
+        # v1.0.92: a newer reader looks again at the unsure stretches only
+        sightings = sight_again(path, sightings, again, size, stop=stop)
         if cache is not None and not (stop is not None and stop()):
             _save_sightings(_cache_file(cache, path, cache_name), sightings)
     occurrences = group(sightings)

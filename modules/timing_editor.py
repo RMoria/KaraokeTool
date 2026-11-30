@@ -41,6 +41,8 @@ logger = logging.getLogger(__name__)
 
 _EDGE_PX = 7
 _MIN_LINE_S = 0.2
+#: v1.0.87: the shortest word of the original lane.
+_MIN_WORD_S = 0.05
 
 #: v1.0.13: the shortest a word or syllable may be dragged. Far below a
 #: line: a stored piece is often a single letter of a few hundredths.
@@ -140,6 +142,8 @@ class TimingCanvas(QWidget):
         self._duration = max(duration, 1.0)
         self._lines = lines
         self._originals = originals or []
+        #: v1.0.87: words of the original lane moved since the last save
+        self.original_words_changed = False
         self._on_seek = on_seek
         self._pps = 60.0
         self._view_mode = "sentences"        # B127: blocks/sentences/words
@@ -759,6 +763,20 @@ class TimingCanvas(QWidget):
                 self._sel_cell = None
                 self.update()
                 break
+        # v1.0.87 (the owner: the word timing of the original text kept
+        # apart from the karaoke text's): in the word view a word of the
+        # original lane is dragged or stretched on its own
+        if self._view_mode == "words":
+            for oi, cell in enumerate(getattr(self, "_orig_cells", [])):
+                y = _ORIG_LANE_TOP + (oi % 2) * _ORIG_ROW_H
+                if cell.get("crowd") or "word" not in cell or \
+                        not (y <= position.y() <= y + _ORIG_ROW_H - 4):
+                    continue
+                mode = self._hit_mode(position.x(),
+                                      (cell["start"], cell["end"]))
+                if mode is not None:
+                    self._drag = ("orig_word", oi, mode, moment)
+                    return
         # Dragging/stretching on cells: in ``sentences`` per line, in
         # ``blocks`` per block (B162), and since v1.0.13 one word or one
         # syllable in those two views.
@@ -844,6 +862,11 @@ class TimingCanvas(QWidget):
             return
         if kind == "original":
             self._move_original(row, mode, delta)
+            self._drag = (kind, row, mode, moment)
+            self.update()
+            return
+        if kind == "orig_word":
+            self._move_original_word(row, mode, delta)
             self._drag = (kind, row, mode, moment)
             self.update()
             return
@@ -1041,6 +1064,57 @@ class TimingCanvas(QWidget):
         self.setCursor(Qt.CursorShape.SizeHorCursor if on_edge
                        else Qt.CursorShape.ArrowCursor)
 
+    def original_words_of(self, index: int) -> list[dict]:
+        """v1.0.87: the words of an original sentence with their times -
+        the ones timed by hand, else spread evenly over the sentence (and
+        kept so from now on)."""
+        original = self._originals[index]
+        texts = str(original["text"]).split()
+        words = original.get("words")
+        if not isinstance(words, list) or len(words) != len(texts):
+            n = max(1, len(texts))
+            width = (original["end"] - original["start"]) / n
+            words = [{"text": word,
+                      "start": original["start"] + k * width,
+                      "end": original["start"] + (k + 1) * width}
+                     for k, word in enumerate(texts)]
+            original["words"] = words
+        return words
+
+    def _move_original_word(self, cell_index: int, mode: str,
+                            delta: float) -> None:
+        """v1.0.87: one word of the original lane moved or stretched,
+        between its neighbours, on the original's own clock: the karaoke
+        lines stay where they are."""
+        cells = getattr(self, "_orig_cells", [])
+        if not 0 <= cell_index < len(cells):
+            return
+        cell = cells[cell_index]
+        index, k = int(cell["original"]), int(cell["word"])
+        original = self._originals[index]
+        words = self.original_words_of(index)
+        word = words[k]
+        before = [o for o in self._originals[:index]
+                  if not o.get("crowd") and o.get("words")]
+        after = [o for o in self._originals[index + 1:]
+                 if not o.get("crowd") and o.get("words")]
+        low = words[k - 1]["end"] if k else (
+            before[-1]["words"][-1]["end"] if before else 0.0)
+        high = words[k + 1]["start"] if k + 1 < len(words) else (
+            after[0]["words"][0]["start"] if after else self._duration)
+        width = word["end"] - word["start"]
+        if mode == "verplaats":
+            start = min(max(low, word["start"] + delta), high - width)
+            word["start"], word["end"] = start, start + width
+        elif mode == "links":
+            word["start"] = min(max(low, word["start"] + delta),
+                                word["end"] - _MIN_WORD_S)
+        else:
+            word["end"] = max(min(high, word["end"] + delta),
+                              word["start"] + _MIN_WORD_S)
+        original["words_edited"] = True
+        self.original_words_changed = True
+
     def _move_original(self, index: int, mode: str, delta: float) -> None:
         """Shift/stretch an original sentence; coupled karaoke lines move
         along relatively."""
@@ -1048,6 +1122,7 @@ class TimingCanvas(QWidget):
 
         original = self._originals[index]
         old_span = (original["start"], original["end"])
+        old_words = [dict(word) for word in original.get("words") or []]
         rows = [row for row in original.get("rows", ())
                 if 0 <= row < len(self._lines)]
         # B508: this lane runs on the KARAOKE clock since B489 (an
@@ -1104,6 +1179,14 @@ class TimingCanvas(QWidget):
         # And the block goes back onto its rows, so the pair cannot
         # drift apart on a rounding or a clamp.
         self._sync_original(index)
+        # v1.0.87: the original's own words go along with their sentence
+        if old_words:
+            for word in old_words:
+                word["start"], word["end"] = remap_relative(
+                    word["start"], word["end"], old_span, new_span)
+            original["words"] = old_words
+            original["words_edited"] = True
+            self.original_words_changed = True
 
     def _bound_original(self, index: int, before: bool,
                         fallback: float = 0.0) -> float:
@@ -1439,9 +1522,12 @@ class TimingEditorDialog(QDialog):
                  moved_word_restores: Sequence[tuple[int, int]] = (),
                  block_links: Sequence[Sequence[int]] = (),
                  on_relay_words: Callable[..., list] | None = None,
+                 on_save_original_words: Callable[[list], None] | None = None,
                  parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(t("editor_timing_title"))
+        # v1.0.87: the word timing of the original text, saved apart
+        self._on_save_original_words = on_save_original_words
         # v1.0.61 (B794): the words of lines moved here laid anew
         self._on_relay_words = on_relay_words
         self.setWindowFlags(Qt.WindowType.Window
@@ -1536,6 +1622,11 @@ class TimingEditorDialog(QDialog):
         if on_reset is not None:
             toolbar.addWidget(reset_button)
         toolbar.addWidget(save_button)
+        if on_save_original_words is not None:
+            original_button = QPushButton(t("save_original_words"))
+            original_button.setToolTip(t("save_original_words_tip"))
+            original_button.clicked.connect(self._save_original_words)
+            toolbar.addWidget(original_button)
         toolbar.addWidget(close_button)
         layout.addLayout(toolbar)
 
@@ -1770,6 +1861,32 @@ class TimingEditorDialog(QDialog):
                       self._canvas.reset_moves(),           # B499
                       self._canvas.restore_words(),         # B587
                       self._canvas.reset_word_moves())
+
+    def original_word_timing(self) -> list[dict]:
+        """v1.0.87: every original sentence with its words and their
+        times (the ones timed by hand, the rest spread evenly), on the
+        karaoke clock of this editor."""
+        out = []
+        for index, original in enumerate(self._originals):
+            if original.get("crowd") or not str(original["text"]).split():
+                continue
+            words = self._canvas.original_words_of(index)
+            out.append({"line_no": original.get("line_no"),
+                        "text": original["text"],
+                        "start": round(min(w["start"] for w in words), 3),
+                        "end": round(max(w["end"] for w in words), 3),
+                        "words": [{"text": w["text"],
+                                   "start": round(w["start"], 3),
+                                   "end": round(w["end"], 3)}
+                                  for w in words],
+                        "by_hand": bool(original.get("words_edited"))})
+        return out
+
+    def _save_original_words(self) -> None:
+        if self._on_save_original_words is None:
+            return
+        self._on_save_original_words(self.original_word_timing())
+        self._canvas.original_words_changed = False
 
     def _reset(self) -> None:
         """Restore original: set both the original lane and the karaoke

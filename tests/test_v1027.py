@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 from modules import block_trial, lyrics_trial, pipeline, test_panel
 from modules import work_queue as wq
@@ -107,12 +108,17 @@ def test_a_crashed_round_goes_to_a_helper(tmp_path, monkeypatch) -> None:
 def test_the_pool_writes_into_the_crash_log(tmp_path, monkeypatch) -> None:
     log = tmp_path / "crash.log"
     monkeypatch.setenv("KT_CRASH_LOG", str(log))
+    monkeypatch.setenv("NUMBA_CACHE_DIR", "")       # put back afterwards
     import faulthandler
 
     was = faulthandler.is_enabled()
     try:
         wq._child_start()
-        assert "child pid" in log.read_text(encoding="utf-8")
+        # v1.0.136: the file is open for faulthandler, without a line per
+        # process
+        assert log.exists() and "child pid" not in log.read_text(
+            encoding="utf-8")
+        assert "kt_numba_" in os.environ.get("NUMBA_CACHE_DIR", "")
     finally:
         faulthandler.disable()
         if was:

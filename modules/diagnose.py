@@ -51,16 +51,16 @@ from .translations import t
 
 #: The kind of round a check is in the work queue.
 JOB_KIND = "check_round"
-#: Ahead of every round of a test.
-PRIORITY = 10
 #: How many lines of each lane's log go into the report.
 LOG_LINES = 80
 #: How long 1.5.18 waits for the answers at most.
 WAIT_S = 3 * 3600.0
 #: A trial separation that takes longer says enough.
 TRIAL_TIMEOUT_S = 600
-#: The load trial: this much sound, through the karaoke trio.
+#: The load trial: this much sound.
 LOAD_SECONDS = 60
+#: v1.0.133: the three karaoke models together get this much only.
+TRIO_SECONDS = 15
 #: How often the card is read during the load trial.
 LOAD_EVERY_S = 5.0
 #: A load trial that takes longer says enough.
@@ -79,10 +79,10 @@ def check_job(host: str, version: str) -> dict:
 
     # v1.0.24 (B656): ``own_heat`` - the check measures the card as it
     # is, heat and all; the lane's heat guard stopping the whole check
-    # ended Pav's profile halfway, without Demucs and the trio.
+    # ended Pav's profile halfway, without Demucs and the three models.
     return {"id": work_queue.job_id(f"check|{host}|{time.time_ns()}"),
             "kind": JOB_KIND, "class": JOB_KIND, "needs": [],
-            "for": host, "priority": PRIORITY, "version": version,
+            "for": host, "version": version,
             "own_heat": True,
             "label": t("check_label").format(host=host), "payload": {}}
 
@@ -329,8 +329,12 @@ def card_tasks(python, folder: Path, sound: Path, work: Path) -> list:
                              "-o", str(work / "d"), str(sound)]))
     trio = KARAOKE_TRIO.split("+")
     if all((folder / name).exists() for name in trio):
+        # v1.0.133 (the owner: a small piece, so it does not take long):
+        # the three models on TRIO_SECONDS of sound only
+        short = work / "short.wav"
+        _test_sound(short, TRIO_SECONDS)
         tasks.append(("trio", [str(python), str(separation.ROFORMER_SCRIPT),
-                               str(sound), str(work / "t"), str(folder),
+                               str(short), str(work / "t"), str(folder),
                                *trio, "--algorithm", "avg_wave"]))
     return tasks
 

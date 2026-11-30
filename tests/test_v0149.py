@@ -241,10 +241,12 @@ def test_the_job_sits_last_and_is_not_a_measurement() -> None:
     # request, so the jobs still close the list; v1.0.14 added 1.5.14
     # and v1.0.15 1.5.15.
     codes = [a.code for a in test_panel.ACTIONS]
-    assert codes[-13:] == ["1.5.12", "1.5.13", "1.5.14", "1.5.15",
+    # v1.0.75: and 1.5.25/1.5.26; v1.0.93: and 1.5.27
+    assert codes[-16:] == ["1.5.12", "1.5.13", "1.5.14", "1.5.15",
                           "1.5.16", "1.5.17", "1.5.18", "1.5.19", "1.5.20",
-                          "1.5.21", "1.5.22", "1.5.23", "1.5.24"]
-    action = test_panel.ACTIONS[-13]
+                          "1.5.21", "1.5.22", "1.5.23", "1.5.24", "1.5.25",
+                          "1.5.26", "1.5.27"]
+    action = test_panel.ACTIONS[-16]
     assert action.on_request and not action.heavy
     assert action.function is test_panel.rebuild_videos
 
@@ -811,7 +813,9 @@ def test_the_shipped_setting_is_exactly_these_three(monkeypatch) -> None:
     # v1.0.48: B740 and B741, off after a simulation on 1.5.22.
     assert sorted(off) == ["B258/B285", "B380", "B602", "B603", "B604",
                            "B605", "B633", "B634", "B635", "B651",
-                           "B740", "B741", "B750", "B752", "B756", "B757", "B759", "B773"]
+                           "B740", "B741", "B750", "B752", "B756", "B757", "B759", "B773",
+                           # v1.0.75: B800 until the variant has shown it
+                           "B800"]
 
 
 def _segment(index, text, start, end, words, confidence=0.8):

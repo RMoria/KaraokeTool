@@ -286,7 +286,7 @@ def test_1_5_14_measures_the_demucs_blend_after_its_parts() -> None:
     from modules import musdb_trial
     assert blend in musdb_trial.ways(), "1.5.17 holds it against the truth"
     import inspect
-    assert 'job["priority"] = -1' in inspect.getsource(st._share_out)
+    assert 'job["after"]' in inspect.getsource(st._share_out)
 
 
 def test_the_kept_stems_are_reached_through_the_share(tmp_path) -> None:

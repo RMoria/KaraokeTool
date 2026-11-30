@@ -83,9 +83,31 @@ def _parts():
                 skipped_room = True
                 raise
         bundle = torchaudio.pipelines.MMS_FA
-        _bundle = (bundle.get_model(with_star=False), bundle.get_tokenizer(),
-                   bundle.get_aligner())
+        # v1.0.100 (31 October: "Tensor on device meta" on every song of
+        # 1.5.22): built while another thread loaded WhisperX's aligner,
+        # whose loading makes new layers empty ("meta") for a moment - the
+        # model then stayed empty. One model load at a time, and an empty
+        # model is made again.
+        from .word_alignment import _LOAD_LOCK
+
+        with _LOAD_LOCK:
+            model = bundle.get_model(with_star=False)
+            if _empty(model):
+                model = bundle.get_model(with_star=False)
+            _bundle = (model, bundle.get_tokenizer(), bundle.get_aligner())
+    elif _empty(_bundle[0]):
+        _bundle = None
+        return _parts()
     return _bundle
+
+
+def _empty(model) -> bool:
+    """Does the model hold parameters without data (on "meta")?"""
+    try:
+        return any(param.device.type == "meta"
+                   for param in model.parameters())
+    except Exception:  # noqa: BLE001 - not a torch model (a test)
+        return False
 
 
 def align(audio, spans: Sequence[tuple[float, float, Sequence[str]]]

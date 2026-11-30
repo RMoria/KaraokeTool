@@ -185,7 +185,7 @@ def test_a_video_measured_while_the_laptop_was_away_still_answers(
         return vl.judge_tracks([track], 30.0)
 
     @contextmanager
-    def here(root, job_id, paths):
+    def here(root, job_id, paths, **_more):
         yield [tmp_path / "video.mp4"]
 
     monkeypatch.setattr(vl, "read_video", reading)

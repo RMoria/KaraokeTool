@@ -338,8 +338,11 @@ def _documents() -> list[Path]:
     installs this project reads first - was Dutch from top to bottom
     while the README said the whole tree was English.
     """
+    # v1.0.84: the Dutch manual is Dutch on purpose (the owner: "Als ik
+    # de taal op nl heb staan moet de hele handleiding Nederlands")
     return sorted(p for p in [ROOT / "README.md"]
-                  + list((ROOT / "docs").glob("*.md"))
+                  + [q for q in (ROOT / "docs").glob("*.md")
+                     if not q.name.endswith("_nl.md")]
                   + list(ROOT.glob("*.txt")) + list(ROOT.glob("*.bat"))
                   # v1.0.28 (B660): the helper's and the tools' too.
                   + list((ROOT / "helper").glob("*.bat"))

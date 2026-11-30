@@ -69,6 +69,43 @@ def write(home: Path, moment: float | None) -> None:
         pass
 
 
+#: v1.0.90: in the program's logs folder: its own moment (and whether the
+#: helpers were told too), so that it survives an update or a restart.
+PROGRAM_FLAG = "stop_before_program.json"
+
+
+def remember(logs: Path, moment: float | None, everyone: bool = False,
+             busy: bool = False) -> None:
+    """The program's moment kept on disk (``None``: forgotten)."""
+    path = Path(logs) / PROGRAM_FLAG
+    try:
+        if moment is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"at": moment, "everyone": everyone,
+                                        "busy": busy}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def remembered(logs: Path, now: float | None = None) -> dict | None:
+    """The program's kept moment when it is still to come, else ``None``
+    (a passed one is forgotten)."""
+    now = time.time() if now is None else now
+    path = Path(logs) / PROGRAM_FLAG
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        moment = float(data["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if moment <= now:
+        remember(logs, None)
+        return None
+    return {"at": moment, "everyone": bool(data.get("everyone")),
+            "busy": bool(data.get("busy"))}
+
+
 def ask(parent, current: float | None = None) -> tuple[bool, float | None]:
     """The owner's moment: ``(chosen, moment)``; ``moment`` ``None`` when
     he took it back. ``chosen`` False when he cancelled."""
@@ -82,6 +119,9 @@ def ask(parent, current: float | None = None) -> tuple[bool, float | None]:
     layout.addWidget(QLabel(t("stop_before_ask")))
     edit = QTimeEdit()
     edit.setDisplayFormat("HH:mm")
+    # v1.0.90 (the owner): up past 23 hours is 0 and down past 0 is 23;
+    # the minutes likewise go round (59 up is 0, 0 down is 59)
+    edit.setWrapping(True)
     start = datetime.datetime.fromtimestamp(
         current if current else time.time() + 3600)
     edit.setTime(QTime(start.hour, start.minute))

@@ -52,12 +52,16 @@ logger = logging.getLogger(__name__)
 #: v1.0.28: and the two Roformer models for clean music, joined (B643's
 #: ensemble, measured in 1.5.14: the cleanest music with the timing of
 #: the Demucs blend) - for High performance and Normal.
-METHODS = ("standard", "careful", "roformer", "demucs_blend", "music_clean")
+METHODS = ("standard", "careful", "roformer", "demucs_blend", "music_clean",
+           "best")
 
 #: v1.0.28: where a method falls back to when its backend is not
 #: installed on this computer: clean music needs the Roformer
 #: environment, then the Demucs blend, then the standard way.
-FALLBACK = {"music_clean": "demucs_blend", "demucs_blend": "standard",
+#: v1.0.112: "best" (:mod:`modules.best_separation`) needs what clean
+#: music needs.
+FALLBACK = {"best": "music_clean",
+            "music_clean": "demucs_blend", "demucs_blend": "standard",
             "careful": "standard", "roformer": "standard"}
 
 #: v1.0.23 (B643): the two instrumental Roformer models the library
@@ -174,7 +178,9 @@ def way_for(method: str, roformer_model: str = "vocals") -> Way:
             roformer_model, ROFORMER_MODELS["vocals"]))
     if method == "demucs_blend":
         return BLENDS["demucs"]
-    if method == "music_clean":
+    if method in ("music_clean", "best"):
+        # v1.0.112: "best" makes clean music among others; that is what
+        # it needs installed (modules.best_separation)
         return BLENDS["music_clean"]
     return Way()
 
@@ -542,6 +548,49 @@ def _find_stem(work_dir: Path, name: str) -> Path | None:
     return matches[-1] if matches else None
 
 
+#: v1.0.105: below this much memory (GB) an ensemble runs model by model.
+ONE_BY_ONE_BELOW_GB = 12.0
+
+
+def _one_by_one(algorithm: str) -> bool:
+    """Little memory here, and a way of joining the blend can do."""
+    from . import stem_blend
+
+    if (algorithm or "avg_wave").removeprefix("uvr_") not in \
+            stem_blend.ALGORITHMS:
+        return False
+    try:
+        from . import load_watch
+
+        found = load_watch.memory()
+    except Exception:  # noqa: BLE001 - unknown memory: as before
+        return False
+    return bool(found) and found[1] / 1024.0 < ONE_BY_ONE_BELOW_GB
+
+
+def _separate_one_by_one(audio_path: Path, work_dir: Path, model: str,
+                         algorithm: str) -> dict[str, Path]:
+    """The models of an ensemble one after another, each in a process of
+    its own that ends before the next begins, then joined."""
+    import shutil
+
+    from . import load_watch, stem_blend
+
+    logger.info(t("log_roformer_one_by_one"),
+                round((load_watch.memory() or (0, 0))[1] / 1024.0, 1))
+    if work_dir.exists():
+        shutil.rmtree(work_dir, ignore_errors=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    sets = [separate_roformer(audio_path, work_dir / f"part{number}", single)
+            for number, single in enumerate(model.split("+"))]
+    try:
+        return stem_blend.blend_files(
+            sets, work_dir / "blend",
+            (algorithm or "avg_wave").removeprefix("uvr_"))
+    except (stem_blend.BlendError, OSError, RuntimeError, ValueError) as exc:
+        raise SeparationError(str(exc)) from exc
+
+
 def separate_roformer(audio_path: Path, work_dir: Path,
                       model: str, algorithm: str = "") -> dict[str, Path]:
     """Separate with a Roformer model, in its own environment (B591).
@@ -556,6 +605,11 @@ def separate_roformer(audio_path: Path, work_dir: Path,
     python = roformer_python()
     if python is None:
         raise SeparationError(t("err_roformer_missing"))
+    # v1.0.105 (the owner: models one after another, not side by side, so
+    # the memory does not fill up): on a computer with little memory an
+    # ensemble is made model by model and joined afterwards
+    if "+" in model and _one_by_one(algorithm):
+        return _separate_one_by_one(audio_path, work_dir, model, algorithm)
     if work_dir.exists():
         import shutil
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -761,11 +815,8 @@ def separate_cached(audio_path: Path, cache_root: Path, key: str,
         # v1.0.20: a small card holds Whisper or a separation, not both.
         whisper.release_models()
     # v1.0.20: on a helper when one is sooner done, otherwise here.
-    from . import step_times
-    with step_times.timed(f"separate:{way.tag}",
-                          step_times.audio_seconds(audio_path)):
-        fresh = shared_work.separate(audio_path,
-                                     cache_root / f"demucs_work_{key}", way)
+    fresh = shared_work.separate(audio_path,
+                                 cache_root / f"demucs_work_{key}", way)
     result_store.put_stems(audio_path, way, fresh)
     return _into_store(fresh, store, marker, checksum, model, key,
                        cache_root)

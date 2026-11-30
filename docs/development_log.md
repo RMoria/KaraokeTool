@@ -5242,6 +5242,3684 @@ What of the list is NOT in it, and why:
   pause lasts about two. Changing either without measuring is guessing;
   the yardstick (1.5.5/1.5.10) can say what it does.
 
+Included in v1.0.186:
+
+- The GitHub export stopped on 15 files that named the owner's laptop. `tools/github_export.py` has `MACHINES`: the laptop becomes MainPC in the public copy, with the case of the original (test_v10186).
+
+Included in v1.0.185:
+
+The owner (29 November): "Kan er een taak voor de helper op pav worden
+gemaakt om via de share onderdelen van het hoofdprogramma uit te voeren.
+Dit omdat de bestanden die gecheckt moeten worden toch daar staan" - the
+helpers stood idle while the program read the storage over the network.
+
+- `storage_host`: a task as a round for the computer the storage hangs
+  on alone (`config/storage_host.json`: host, share, its own disk); it
+  works there on its own disk and gives back what the program needs.
+  Not taken within ten minutes: the program does it itself, as before.
+  First task: the start of C.11 (listing, fingerprints, doubles aside,
+  what is still to be read; `cd_collection.prepare`). The fingerprints
+  are kept beside the collection (`_sha.json`), by folder, name, size
+  and time - the same here and there.
+- The lyrics the reading of the CDs needs go to the helpers as rounds
+  (20 songs a round, `lyrics_fetch`); the files come back into the
+  program's cache. Only when there is no reading at all they are fetched
+  here, as before.
+
+Included in v1.0.184:
+
+- The start of C.11 (29 November, after the update at 10:41: half an
+  hour and more with the helpers idle, nothing to see): the hashes of the
+  discs are kept from run to run (`kt_data/cd_collection_sha.json`, by
+  path, size and time) - the discs of the same size were read over the
+  network at every start; and the board says what it does (reading the
+  collection, our discs, doubles, what is still to be read).
+
+Included in v1.0.183:
+
+- A test asked again while it runs (new files) runs once more only when
+  the newest file came after its run began (28 November: K.1 ran twice,
+  11 hours, for 26 videos its run had taken already; `cdg_watch.newest`).
+- A KaraFun video at 100 % is finished by one test (`<stem>.moving` in
+  `karafun_read`); one another test moved already is no fault (39
+  warnings on 28 November, K.1 and K.3 at the same videos).
+- C.11 begins without a question per disc to the storage: the listing
+  gives the sizes, a disc without a kept reading is not opened (the
+  start took 4 hours on 28 November, ~90,000 discs).
+- The server (`server_setup.sh`): nothing is made under a mount point
+  that holds nothing, and the watch mounts at once when nothing is
+  mounted (27 November: the storage was away at the start, the folders
+  were made on the server's own disk, the watch wrote there and never
+  mounted again; the site answered HTTP 500 for two days). Run the
+  server's setup once to take it.
+
+Included in v1.0.182:
+
+The owner (28 November): "Bouw eerst alle openstaande punten. Start C.11
+na K.1. Laat het automatisch naar de volgende 500 gaan als de eerste
+bijna klaar is (zodat de wachtrij niet leegloopt)", and: actions like the
+copy to the storage get a number and show their progress in the window.
+
+- C.11 takes the next portion of 500 while the last rounds of the one
+  before go out, in the same run (`cdg_survey.run(more=...)`, the lyrics
+  fetched portion by portion, `Steps.grow`); the last pass once, after
+  all. C.11 waits for K.1 in `held_tests.json` (`"after": "K.1"`).
+- C.12: the CDs at 100 % whose kept reading is not of the reader of now
+  read again as C.3 does, portion after portion; what is no longer
+  complete comes in `nakijken_c12.csv`; nothing moves.
+- M.1 (the copy to the storage and the move) and M.2 (the tools brought
+  up to date) on the board of the window: the copy writes
+  `logs/storage_progress.json` (phase, files, copied, GB), the program
+  shows it; actions of the program are no tests (`running_count`).
+- The copy's main lines are the last of the module again (the new part
+  of this version stood behind them; the test of 1.0.180 found it).
+- Of the open points the capitals of CDs in capitals and the screen's
+  "-in'" and apostrophes were built in 1.0.158 already.
+
+Included in v1.0.181:
+
+The owner (28 November): "Kijk of je al goede conclusies uit de huidige
+resultaten van K.10 kan krijgen, en bouw eventuele dingen op de
+conclusies."
+
+- K.10 so far (6954 videos): letters of the lyrics found (median/mean)
+  K.1 95.3/91.2, colour 94.5/89.9, together 95.6/91.5; together better
+  in 790 videos, worse in 150. The text gains little (+0.26 on average);
+  the gain is in the lines K.1 misses (27,062 the lyrics hold) and in the
+  times (45,509 lines of K.1 came more than 0.5 s off the colour). The
+  worse videos are those where the colour read less than K.1 (79 against
+  86 on average).
+- So `karafun_colour.apply` adds the colour's lines only when the
+  colour's reading of the video holds at least as much of the lyrics as
+  K.1's, less `TRUST_GAP` (2 points): measured on the 6954 videos that
+  keeps 758 of the 790 better ones and leaves 39 of the 150 worse ones.
+  The times are taken either way. The K.1 report says what the colour
+  did.
+
+Included in v1.0.180:
+
+- The copy to the storage ran no more from 1.0.177 on: the lines that
+  start it as a process of its own stood before the new functions
+  (`login`), so it fell over at once, every hour, with nothing in the log
+  - and nothing moved. The main lines are the last of the module now, a
+  fall is logged, and a test runs the copy as the program does.
+- The web site that refused the program for helpers is tried again every
+  hour until it names the version (the owner: "Website ook gewoon af en
+  toe proberen").
+- A held test may wait for another (`held_tests.json`: `{"K.1": {"why":
+  ..., "after": "K.10"}}`): when K.10 is done, K.1 is freed and put in
+  line (the owner: "Als K.10 klaar is K.1 er achteraan").
+
+Included in v1.0.179:
+
+- The program for helpers counts as sent once it is written (28 November
+  on 1.0.178: the web site answered HTTP 500 to its own copy, the version
+  was not marked and went again every five minutes); the site gets one
+  try, a refusal is logged once.
+
+Included in v1.0.178:
+
+- The program for helpers goes on the web site once a version (28
+  November: put there every five minutes from 00:15 - written on the
+  storage, the site still named the old version; the owner: "1 keer lijkt
+  me toch genoeg"). The version sent is kept (`relay_state.json`
+  "released"); when the site does not see it on the storage it goes once
+  through the site itself.
+
+Included in v1.0.177:
+
+- K.12 (26 November, on 1.0.176: 30 artists refused one after another
+  with HTTP 429, rateLimitExceeded): 429 ends the looking as a used-up
+  key does; a refused artist is not marked as searched (it comes first
+  the next day); an artist of the discs counts as Dutch from two Dutch
+  discs (Adele, George Ezra, "Brabant" and "Grease" were searched).
+- K.12: a video YouTube will never give ("Video unavailable", blocked
+  on a claim; private) goes to `config/nl_karaoke_geweigerd.txt` and is
+  not tried again (six such videos were tried in every run of the night).
+- K.10: at its start every copy of a video goes but those of rounds in
+  the queue (27 November: 40 GB of copies, the disk 98 % full); a copy
+  is made again just before its round goes out.
+- The console is written by a thread of its own (27 November: the window
+  stood still 5 s in the console's flush).
+- The move to the storage (the owner, 27 November: the laptop's disk 98 %
+  full; "Bouw alles in de update ... Als dan de opslag niet bereikbaar
+  is, volgende keer programma opstarten weer proberen"):
+  `config/storage_move.json` `{"enabled": true}`. After each copy of the
+  media (at the start and every hour) a group whose every file is on the
+  storage as it is here switches: the media (`karaokevideo`,
+  `karaokecd_read`, `karafun_read`, now in the copy too) and the small
+  copies of the videos (`video_clips`). The program then reads and
+  writes them there (`video_trial.videos_folder`, `video_trial.prepare`),
+  and what is there the same is removed here. Not reachable: the next
+  copy tries again. A file on the storage gets no mirror entry; the
+  relay sends it to the web helpers as `kt_data/kt_media/...` (the site
+  keeps only `kt_data/`) with the round's paths changed to match.
+- The storage's user and password in the settings (`Opslag (NAS)`,
+  `config/storage_login.json`): the program and the helpers of the share
+  log in with `net use` when the storage does not answer; the program
+  puts it in its work folder for those helpers (the relay never sends
+  that file); the password is never logged.
+
+Included in v1.0.176:
+
+The owner (26 November): "Er wordt geen voortgang getoond. Maak er een
+regel van dat altijd wordt weergegeven in de gui waar het programma mee
+bezig is." K.10 on 1.0.174 measured all 4012 videos again from what was
+kept - over an hour - without a word.
+
+- Rule: a test that reports nothing for 20 s shows on its last bar where
+  it is in our code (`module.function`) and for how many minutes it said
+  nothing (`test_child.where_now`, sent by the child, put on the bar by
+  the window); its next report takes the bar back.
+- K.10 says what it does while it looks for videos with lyrics and while
+  it counts the videos read before, and takes their rows from the last
+  overview (or from the row now kept with the lines) instead of
+  measuring them again.
+
+Included in v1.0.175:
+
+- K.12 (its first run on 1.0.174 ended its looking at the seventh search
+  term with an HTTP error and looked no further): a source YouTube
+  refuses is logged with the code and YouTube's reason and left (asked
+  again the next day); only a refusal of the key (403) ends the looking.
+  Two pages a term again (16 terms, 30 artists: about 6,200 of the
+  10,000 units a day).
+
+Included in v1.0.174:
+
+The owner (26 November): "stop K.1 maar totdat we meer weten van K.10";
+"K.1 zet niets naar de helpers ... Helpers pakken ook niet lekker de
+update op"; "Ook gaan de helpers niet lekker terug naar lokale
+instellingen als de laptop even weg is geweest ... Ze moeten beide opties
+blijven proberen en niet opgeven na een tijdje. Lokaal heeft altijd de
+voorkeur"; "K.10 scant weer opnieuw, erg vervelend"; "K.12 ... ik had er
+meer van verwacht, kijk naar meer zoek opties".
+
+- `test_hold`: `stop.json` with `"tests": [...]` stops only those tests
+  (their rounds go back, waiting ones leave the line, no resume);
+  `config/held_tests.json` (`{"K.1": "why"}`) keeps a test from being
+  started by the program itself (new files, start file, resume, portion);
+  the owner can still start it by hand.
+- Helpers: the helpers of the share that went to the web site when the
+  laptop was lost (from 10:44 that morning) stopped every four minutes
+  for 1.0.173 and never got it - only a helper installed from the site
+  could update there. Now every helper on the web site updates there; a
+  helper of the web site never switches itself off (it tried five times);
+  the lane on the web site looks at every place the laptop is known by
+  (name, addresses, shares) and goes back after its round; where it
+  looked is logged when the laptop is not found.
+- K.10: a video read before counts from what was kept, without a copy or
+  a round (a restart copied all 4012 videos again, 62 GB, before it saw
+  they were done); copies no round needs are taken out of the work folder.
+- K.12: program terms always (16 now, Flemish in Belgium) plus the file,
+  two pages; Dutch artists we know (discs read as Dutch, artists of the
+  playlists) as "<artist> karaoke", 30 a day in turn; channels that gave
+  Dutch karaoke kept in `config/nl_kanalen.txt` and all their uploads
+  looked at; a day's answers kept (`config/nl_karaoke_dag.json`) so a
+  next portion costs no quota; titles "Artist | Title" and long dashes
+  read; the report counts why videos were left.
+
+Included in v1.0.173:
+
+The owner (26 November): "yt-dlp een update gegeven. Graag in script
+inbouwen om de laatste versie te controleren via winget en up-to-date te
+houden ook voor karafun", "ffmpeg heeft ook update gehad" and "Houdt bij
+het hoofdprogramma en bij de helpers, de software afhankelijkheden
+up-to-date en check de versies via logs. Als een helper niet up-to-date
+is moet die na de huidige taak opnieuw starten".
+
+- `tool_updates`: `winget upgrade` of yt-dlp and ffmpeg at most once a
+  day (`config/tool_updates.json`), the version before and after in the
+  log; yt-dlp before every download (KaraFun, K.7, K.9, K.12), both when
+  the program and a helper start. The program publishes its versions
+  (`kt_work/tool_versions.json`); a helper with an older tool starts anew
+  after its round (the update at its start then runs whatever was looked
+  at today), once a day for the same versions.
+- The PO-token server of the bgutil plug-in (port 4416) is started before
+  a download when it is there and not running (K.12 of 26 November: every
+  download failed without it).
+- FFmpeg 9.0 (August 2026) and 9.0.2: nothing the program uses changed -
+  local files only (the new `tls_verify` default is for https), x264 and
+  CDG as they were; 9.0.2 fixes H.264 and MP4 reading.
+- The Python packages keep the versions of `requirements.txt`; what pip
+  offers newer stays in the log as before.
+- `HELPER_VERSION` 1.0.173 (the helper uses `tool_updates`).
+
+
+
+The owner (26 November): "Probeer volgende grote taken wat te splitsen.
+tot ongeveer max 500 bestanden (T1.1, T1.2 etc). Voor K.10 hoeft dit
+niet" and "Verzin een manier om niet bij iedere nieuwe test het
+hoofdprogramma opnieuw te moeten starten".
+
+- `portions`: a test with more than 500 to do takes 500 (C.3.1, C.3.2
+  ...), and puts itself in line again through `start.json` while more is
+  left. C.3: the reading in portions, the last pass once after the last
+  portion. C.11: 500 discs of the collection a portion. K.12: again while
+  videos wait and the run fetched any.
+- `hot_code`: an installation marked `"hot"` is made ready next to the
+  program in `code_next/<version>` (the files of the zips; the data
+  folders of the program - config, cache, helper, docs, models ... - as a
+  junction to the program's own). Every test that starts from then on runs
+  in its process on that code; a test the window does not know yet is
+  listed from the new code (`test_child --list`) and started by its code;
+  the window keeps its code until the installation proper, planned for
+  when nothing runs.
+- K.12: a failed download is tried once more with other clients of
+  YouTube and any picture up to 720 lines; the overview says why
+  (format, embedding, sign-in ...).
+
+
+
+The owner (25 November): "Probeer het ondertitel verhaal eerst met Bare
+Necessities en '101 Dalmatians - Cruella De Vil'" (the CD in the
+collection, the 1961 film).
+
+- K.11 (private, `karafun_download/film_subs`): OpenSubtitles' REST API
+  with the owner's key (`config/opensubtitles.json`, a password with a
+  quote in it written as JSON); per film one English and two Dutch
+  subtitles (the downloads a day are few), kept in
+  `logs/ondertitels_k11` with `k11.csv`: which English cues are lines of
+  our CD, how many of the CD's lines, from when to when in the film, and
+  the Dutch cues of that stretch. Nothing changes.
+- K.11 over every Disney song of ours (the owner: "Ga na welke Disney
+  liedjes we verder al meer hebben en zet die meteen op de test lijst"):
+  the songs whose name carries their film (33 films, 133 songs: 33 CDs,
+  the rest KaraFun; later films, musicals and other languages left out),
+  the film looked up by title and year; its subtitles fetched once
+  (`fetched.json`), and when OpenSubtitles says the day's downloads are
+  used, the run goes on with what it has and the next run goes on there.
+  The Dutch subtitles of the Dutch spoken film first (the owner: Disney
+  films are nearly always dubbed): a release that says so, then those for
+  the hard of hearing, then the most downloaded.
+- K.11 starts itself (the owner: "vorige eindtijd +1 dag + 1 minuut
+  later. Laat het even leren hoeveel ondertitels per dag mogen worden
+  gedownload"): `config/k11_plan.json` keeps the next start (a day and a
+  minute after a run that ran into the limit or left subtitles to fetch)
+  and the downloads of the days; what a day allows is learned from the
+  runs that ran into the limit. The program looks every minute and asks
+  for K.11 with `start.json`. A film without subtitles in a language is
+  an answer too (not asked again).
+- K.12 (private, `karafun_download/nl_karaoke`; the owner: Dutch karaoke
+  from YouTube playlists, and searching "karaoke nederlands" with the
+  YouTube key - "De Nederlandse liedjes zijn vrij belangrijk voor het
+  'einddoel'"): the playlists of `config/nl_afspeellijsten.txt` and the
+  terms of `config/nl_zoektermen.txt`; a karaoke video of a song we have
+  nowhere (from a search only when it says it is Dutch or comes from a
+  channel of the playlists) is downloaded as the KaraFun download does,
+  with an archive of its own (`config/nl_karaoke_gedownload.txt`); KaraFun
+  to `karafun`, the rest to the videos folder (never over another), 40 a
+  run; `logs/nl_karaoke_k12.csv`.
+- Translating (the owner: a Dutch copy of a song that could be
+  translated, "(Nederlands)" behind its name, or its Dutch title when
+  known - "Jungle Book - Wat je van beren leren kan"; the Dutch dub of
+  1979 sings "Als je van beren leren kan", as the dubbing credits and the
+  Dutch soundtrack CD have it, and that is the title it gets): when the Dutch
+  subtitle holds at least half as many cues in the song's stretch as the
+  English one, `karaokevideo/vertaald` gets the song's sound under the
+  new name, the Dutch lines (`.txt`) and where they came from (`.json`);
+  never over a copy that is there. The Dutch titles: `config/
+  nederlandse_titels.txt` ("English title = Dutch title"). In the settings
+  window the group "Vertalen (Nederlandse versies)": the OpenSubtitles key,
+  user, password (hidden) and the titles.
+
+
+
+The owner (25 November): C.3 "is al lang aan het afronden, gaat dat wel
+goed?" - 13 hours after its last round it was still fetching the lyrics
+of the new discs, one at a time (about three a minute), saying nothing;
+the last pass waits for them. And C.11 moved no language: it counted the
+languages of our own discs too.
+
+- C.3: the lyrics kept are taken at once; the others are asked four at a
+  time (`FETCH_AT_ONCE`), and the log says how many are still to fetch
+  and every 25 how far it is.
+- C.11: only the discs of the collection count towards the ten of a
+  language (and those already in its folder).
+
+
+
+The owner (24 November): the collection of karaoke CDs does not fit on
+the laptop; it moves to the storage, `G:\kt_media\cd_collectie` ("op 1
+schijf zodat iedereen erbij kan"). "Het programma moet wel gaan
+vergelijken en dubbele weghalen ... ook op basis van bestandsgrootte",
+other versions of a song stay; "Ook subdirs maken voor de 'vreemde'
+talen ... wel eerst uitlezen ... pas bij 10 of meer. Engels en
+Nederlands dus laten staan".
+
+- C.11 (`cd_collection`): a disc of the collection with the size and the
+  bytes of one in `karaokecd` or `karaokecd_read` (and its sound of the
+  same size) moves with its sound to `_dubbel` (`dubbelen.csv`); the
+  folder is read once per run (tens of thousands of files).
+- A portion (200, `config/cd_collection.json` "portion") is read as C.3
+  reads (`cdg_survey.run(..., fonts=False)`): the helpers on the network
+  read the disc on the storage itself (`Mirror.path_of` gives a path on
+  the storage as it is), the others a copy per round; the text stays in
+  `karaokecd/cdg_text`, nothing of the collection moves to
+  `karaokecd_read`. A disc of a name we have waits.
+- Languages: other than English and Dutch, from ten discs read, to a
+  folder of the language (`talen.csv`). The moves are renames on the
+  storage (the server moves, nothing goes over the network), done by
+  the program rather than by Pav.
+
+
+
+The owner (24 November, golden set 31 "door elkaar"): "Ik denk dat het
+moet 'heen en weren' om de 'actieve' regel te herkennen. Bekijk en
+identificeer de juiste kleuren die worden gebruikt. Bekijk wat verkleurd
+om de volgorde en positie van regels te bepalen. Dan uitlezen." Then:
+"stop alle karafun tests ... Test aan de hand van liedjes waar we
+songtekst van hebben", and "ja gogo".
+
+- `karafun_colour`: the sung colours learned per video (white letters
+  turn into them; a duet has two), letters as white or sung next to the
+  dark outline (a white flag is no letter), per row when a line comes,
+  its colour begins (only on letters that were white: countdown blocks
+  are coloured from the start), is through and goes. The order is when
+  the colour begins. Each line read in its own strip at twice the size
+  at its whitest moment.
+- Measured on twenty KaraFun videos with lyrics (share of the lyrics'
+  letters found, line by line - one long comparison of the whole text
+  lost its way in the choruses and first suggested a gain that was not
+  there): K.1 mean 93.4 %, colour reader 91.7 %, together 93.4 %. The
+  text does not get better; the lines do: 139 lines the lyrics hold that
+  K.1 does not have (Sonny & Cher: the last 27 s), 192 of 1472 lines that
+  came more than 0.5 s from the time K.1 has. Golden set 31: three lines
+  found, ten with their right time.
+- K.10 (`karafun_colour_check`): the colour reader on the helpers for
+  every KaraFun video K.1 finished whose lyrics are known; the three
+  measures per video in `karafun_check/colour_k10.csv`; the lines of the
+  colour in the readers' file of the video (key `colour`).
+- K.1: with those lines a line gets the time the colour saw it come and
+  go (`read_appear` keeps the reading's, K.6 keeps using it), and a line
+  the colour found that the lyrics hold is added (`kind` "colour", its
+  words timed over its colour); numbers `colour_timed`, `colour_added`,
+  `colour_open`.
+
+Included in v1.0.167:
+
+The owner (24 November): helpers with "slaapstand uit" still fall asleep
+during an update. The PowerShell of v1.0.117 was given on the command
+line, its quotes inside quotes, and held at most an hour - and only when
+the helper itself started the update.
+
+- `helper/keep_awake.ps1`: a script of its own (Windows'
+  `SetThreadExecutionState`, ES_CONTINUOUS | ES_SYSTEM_REQUIRED, asked
+  again every 30 s) while `installing.lock` is there, three minutes after,
+  at most four hours.
+- The helper copies it out of the program (the installation replaces the
+  program) and starts it with `-File`; `install_helper.bat` starts it
+  itself right after writing its lock when `keep_awake.flag` is there -
+  whoever started the installation.
+- `HELPER_VERSION` 1.0.167.
+
+The owner (24 November, golden set 31: "Er zou toch minimaal wit in de
+regel moeten zitten"; "Bedenk manieren om de karafun video's beter en
+betrouwbaarder uit te lezen", then "Bouw alle 'letters'"):
+
+- Golden set 31: the page took the picture the reader read best, and a
+  line that is fully coloured reads best - after it was sung. The pages
+  of 31-60 now show the line halfway between appearing and its first
+  word, without reading it. 17 of their 30 videos are only on the
+  storage now (`gouden_set\videos_ophalen.bat` fetches them).
+- A, K.8 (`golden_measure`): every line the owner answered on the golden
+  pages is a line known for sure; K.8 holds the program's CDs and videos
+  against them (lines and words right) and keeps a row per run in
+  `gouden_set\measures_k8.csv`.
+- B: K.6 reads the strip of the line again at twice the size, with a
+  border (rapid finds no text in a strip cut tight).
+- C (`karafun_glyphs`): a line both readers read as it stands is cut in
+  its letters; when the pieces are as many as the letters they are
+  learned (`kt_data/karafun/glyphs.json`). A first version: it learns
+  and counts, it decides nothing yet.
+- D (`karafun_wipe`): the colour running through a line measured in its
+  strip at 20 frames a second. Only where the letters were white, at
+  most 45 % of the strip, and the sung columns fill what lies left of
+  the edge; four videos: 13 of 24 lines measured, 54 of 56 words within
+  0.25 s of their timing. K.6 measures the lines K.1 timed by their line;
+  K.1 gives their words those times (`timing: wipe`), and measures three
+  lines of each video at 100 % to keep the score.
+- E: K.6 looks first while the line is still white, and once more just
+  after its last word; per reader the readings vote per word, and K.1
+  believes a word of the readers when two readings have it.
+- F: stretches of 5 s or more without a line are looked at again, a
+  picture a second; what is no line of the video goes to
+  `parseq_k6_missed.json`.
+- G, K.9 (private): 20 of the downloaded KaraFun videos asked which
+  subtitles YouTube has (by hand or automatic); nothing downloaded.
+- H: after K.7 fetched the originals, E.7 compares the line times.
+- I: `nakijken_per_video.csv` beside `nakijken.csv`: the open words per
+  video, the fewest first.
+
+Included in v1.0.166:
+
+The owner (24 November): 3144 karaoke CDs of KaraFun songs we had no CD
+of (from his collection of 93,360, Spanish and French left out) copied
+into `new`; "verwerk, maak er de dingen voor, gogo en installeer". Taken
+out of `new` into `karaokecd` without the brand in the name ("[SC
+Karaoke]"), the flag written: C.3 reads them first.
+
+- `karafun_check.cd_index`: the CDs by song (the key of
+  `counterpart_check`): those at 100 % (every word) and the readings of
+  the others (their read words).
+- `karafun_check.check(cd=)` / `by_cd`: a word a CD of the same song read
+  at its place in the line that fits best (60 % of the words) is marked
+  `cd` and confirmed by it when nothing else did; such a word is no
+  longer "other than the lyrics". The CD counts in the fingerprint of a
+  finished video.
+
+Included in v1.0.165:
+
+The owner (24 November): "Laat K.6 dan ook over de rest lopen", and the
+originals of the 40 KaraFun videos with the most words without colour,
+fetched by the program with the KaraFun download mechanism but a list of
+its own.
+
+- K.6 (`video_parseq_check.rest_videos`): also the videos K.1 finished but
+  has not at 100 %, only their lines with a word other than the lyrics;
+  what PARSeq or rapid read as it stands is kept per video
+  (`keep_readers`, `kt_data/karafun/readers`).
+- K.1 (`karafun_check.check(readers=)`): such a word is no longer "other
+  than the lyrics" - the readers read it on the screen; the readers count
+  in the fingerprint of a finished video, so it is finished again.
+- K.7 (private part karafun_download, `run_originals`): the songs of
+  `config/originelen_gezocht.txt` looked up on YouTube ("official audio",
+  `choose_original`: no karaoke, live, cover...; the artist and a
+  "- Topic" channel count), direct links in `originelen_links.csv`, the
+  sound downloaded with yt-dlp into `originelen` beside the videos, with
+  an archive of its own (`originelen_gedownload.txt`). In a process of its
+  own (`test_child.CODES`).
+
+Included in v1.0.164:
+
+The owner (24 November): the KaraFun videos matter more than the discs
+(the text of a disc can go into our own videos directly). K.1 of 23
+November: 201 of 8014 videos at 100 %; 6360 stopped on the lines of the
+lyrics (median 10 not found, coverage 73 %), 5870 had words without a
+colour front (mostly one to three lines; no video without colour all
+through). The owner: a line without colour gets the timing of the line;
+only a video without colour all through is timed by its lines.
+
+- `karafun_check.check`: a line without a colour front that is kept gets
+  the timing of the line, its words shared over the time it is shown
+  (`timing` "line", `estimated`; `line_timed` in the numbers).
+- The rule of the room (lines of the lyrics a video leaves out are no
+  reason when the video has no room for them) applies always, not only
+  when every word is confirmed and timed.
+- `FINISH_VERSION` "8": K.1 finishes every video again.
+- K.6: an answer whose reading is not of this test counts as failed (K.6
+  fell over on 23 November).
+- Discs: `cdg_survey.readers_confirm` - an exact word of a disc C.10 read
+  again, that PARSeq or rapid read as the disc has it, is read (C.9 of 24
+  November sent 3951 discs back; in 81 % of their "other than the lyrics"
+  words a reader read the disc's word). Done for the discs C.10 read by
+  the settling of the answers (every half hour, once per disc).
+
+Included in v1.0.163:
+
+The owner (23 November), after the results of C.10: "Worden de cdg niet
+gecheckt met internet lyrics? Dat zou de meeste twijfel gevallen toch
+moeten weghalen" - then "Gogo". C.10: 80,533 words of discs at 100 % read
+by both PARSeq and rapid as the same other word; 61,800 of them were the
+disc's word with one or two letters more, mostly where letters touch
+("te" for "the" 11,946 times, then tt, kn, it, nn). 96 % had lyrics, and
+their lines matched; but every one was "read exactly" (kept as the disc
+says since v1.0.73) and confirmed by other discs or a word list.
+
+- `cdg_text._respell`: a word a letter or two short of the lyrics' word
+  at its place (`text_check.short_of`) takes the lyrics' word, also when
+  read exactly (`filled` "lyrics_short", confirmed by the lyrics); lines
+  close to the lyrics get only this.
+- `cdg_glyphs.wide_glyphs`: the usual size of a letter is its narrowest
+  size seen twice at the usual height (`_narrow_usual`) - on a disc where
+  "th" came more often than "t" alone, the pair was the usual "t".
+- C.9 (`take_new`): a disc still complete whose words changed takes its
+  new reading in `karaokecd_read` (`.json`, `.txt`, timing; the old ones
+  copied to `_to_delete`); a text the owner changed is left alone.
+- `tools/self_update`: a file in use (1.0.162 failed on
+  `helper\install_helper.bat`, run by a helper from the share at that
+  moment) is tried again for three minutes before the update gives up.
+- K.1 (the owner: "K.1 is aan het afronden. Dat had zichtbaar moeten
+  zijn"): before its finishing rounds it looked up the lyrics of every
+  video in a process of its own for hours, telling nothing. The lookup
+  says how far it is (`LYRICS_TELL`), a block "songteksten zoeken" on the
+  board.
+- `self_update.start_after_update`: `after_update.json` (version, tests)
+  becomes the start command once that version runs.
+- `test_child`: job files of children that were ended go after a day.
+
+Included in v1.0.162:
+
+The owner (23 November): "Zoek de 3 nog ontbrekende regels uit (49, 56,
+57). Maken lokale helpers ook sleutel op de site. Als nee, moet dat wel".
+
+The three lines, from the kept readings and tracks:
+- 57 (208 s): in the reading, without a colour front, after the last sung
+  line ended - taken for the end screen. A line of the same words as a sung
+  line is no title or credits now (`FINISH_VERSION` "7").
+- 56 (154 s): the reader saw it, but on the waiting row it stood 35 s
+  without a colour front and was joined with the same line later; not
+  solved here.
+- 49 (120 s): not in the reading at all (the reader never saw it there);
+  not solved here.
+
+Local helpers had no key of their own: they all used the program's
+`helper_key`. `Publisher.give_local_keys` (once an hour) makes a key per
+registered helper of the share with the main key (`keys` on the site,
+name = the computer), offered in `kt_work/relay_helpers/<computer>.json`;
+`adopt_helper_config` takes it before the shared one. A key the site
+revoked (three weeks unused) is made again. `HELPER_VERSION` 1.0.162.
+
+Included in v1.0.161:
+
+The owner: "Ja" (K.1 in the line, so the videos get the rules of
+v1.0.160). A kept finish was taken over as long as its reading did not
+change: `FINISH_VERSION` "6" (and `FINISH_SINCE` 1.0.161) finishes every
+video again. The golden videos 31-60 were finished again on the owner's
+computer with the code of 1.0.160: 11 of the 16 missing lines are back
+(31: 3, 39: 2, 43: 1, 50: 1, 58: 2, 60: 3 - one more line came that the
+scan did not count); their pages show them as "nieuw".
+
+Included in v1.0.160:
+
+The owner (23 November): "Gogo voor 1 en 2" (one pool for helpers and web
+helpers; KaraFun read per block, its lines now in the middle, now at the
+top), and golden set 31: "kijk eerst ontbrekende zinnen na, los op en
+daarna ook 32 tm 60 nakijken hierop".
+
+The videos 31-60 were read again every 2 s (31: every 0.5 s) and held
+against our text: 16 lines on the screen were not in it, all of them a
+line sung earlier and shown again; the rest was the title, a logo or one
+look. K.1 took such a line, when its colour front was not seen, for the
+echo of its first time anywhere in the song.
+
+- `karafun_check.check`: an echo stands within `ECHO_NEAR_S` (6 s) of its
+  sung line with the same words.
+- `karafun_check.lyric_region`: every block of two lines or more that lie
+  close above one another counts in the height of the region (KaraFun's
+  top block was cut off as an outlier beside the middle one).
+- `text_check`: a word split at a letter with an accent is joined
+  ("sensu alite", accents and apostrophes left out when the letters are
+  compared); a line whose letters agree for 90 % is the lyrics' line
+  however its words were split (`LINE_LETTERS`).
+- Relay: the rounds for the web site in the same order as for the helpers
+  at home (the run that began first first, then the lightest to send),
+  and 10 more per web helper (`PER_HELPER`). One window on the one line,
+  not every round uploaded.
+- `HELPER_VERSION` 1.0.160 (the relay module is a helper file).
+
+Included in v1.0.159:
+
+The owner (23 November, a photo of EDE-JS6X0J4, a web helper): the update
+failed, "The folder \\10.0.0.18\Tools\KaraokeTool holds no KaraokeTool".
+Since 1.0.157 the program's version and the helper version can differ;
+the installers still looked for `__version__ = <helper version>` in the
+program they fetched (share, folder, web copy), so no place qualified.
+
+- `install_helper.bat` / `install_helper.sh` look for `HELPER_VERSION =
+  <their version>`; `tools/helper.share_version` reads `HELPER_VERSION`
+  (older programs: `__version__`).
+- The web site offers the helper version (`start_publisher(...,
+  HELPER_VERSION)`), and a web helper compares it with its own helper
+  version: a change of the program alone is no update for them.
+- `HELPER_VERSION` 1.0.159 (helper files changed).
+
+Included in v1.0.158:
+
+The owner (23 November): "Ga verder met bouwen. Pas installeren als de
+copy actie klaar is". C.10 and E.3 ran in their own process from 07:39
+(the program went from 4 GB to under 500 MB).
+
+- `test_child.CODES` adds C.3, C.9, K.1 and K.5.
+- `media_mirror.sources_of(..., clips)`: the small copies of the videos
+  (`kt_data/video/clips`) go to `video_clips` on the storage;
+  `Mirror.tag_relative` for files named relative to the work folder. The
+  rounds of K.1 (`video_trial`, `karafun_check`) and E.3 carry where their
+  copy is, and read it from the storage on a helper on the network.
+
+Then (the owner: "Bouw eerst alle openstaande punten ... zet het in v158.
+Gogo"), from the golden set and the review of K.6:
+
+- `cdg_text.sentence_case`: every line begins with a capital, "I" is "I",
+  a word the lyrics write with a capital inside a line keeps it; a disc in
+  capitals (80 % of its words) gets small letters elsewhere. At the end of
+  C.3/C.9 (with the lyrics) and at every save (without).
+- `cdg_text.fix_look_alike`: a word nobody confirmed, no known word, that
+  is exactly one known word when i, l, I and 1 are taken for one another
+  ("aii" all, "glvlng" giving, "lng" ing) becomes it (`fixed`).
+- Count-downs and directions ("- - - -", "4 bar", "break", "1 2 3 4") are
+  instruction lines; `karaoke_text` leaves instruction lines and words out.
+- `text_check.spelled_alike` / `close_word`: K.1 takes the lyrics' word
+  where the screen writes it a little otherwise (likeness 0.8, four
+  letters or more; British or American too: "close"), the screen's
+  apostrophe stays ("evenin'"). K.6 and C.10 count another spelling as the
+  text's word, not as a doubt.
+- C.9 sends every disc of `karaokecd_read` it found not complete back to
+  `karaokecd` with its new reading (old reading to `_to_delete`; list in
+  `karaokecd_read/sent_back_c9.csv`).
+
+Not built (needs more than code here): named program copies for Task
+Manager (a venv's python.exe starts the real python as a child, so the
+name does not reach the process that works), one pool for helpers and web
+helpers, subtitle sites, KaraFun read per text block, golden set 31.
+
+Included in v1.0.157:
+
+The owner (23 November): the main program is too busy - "subprocessen";
+the order is 1 the window and the stop button, 2 handing out and taking
+in rounds, also for the helpers, 3 own rounds. And: tests through the
+extra storage, a copy of all CDG, KaraFun and other videos there (a
+backup too, new files synced), helpers on the network reach it by IP.
+
+- `modules/test_child.py`: the tests of the queue (`CODES`: C.10, K.6,
+  E.3, E.13, E.14, E.15; `config/test_child.json` overrides) run in a
+  process of their own, `python -m modules.test_child job.json
+  --test=<code>`. The program writes its state every second (stop, pause,
+  stop after the round, stop before, local off, install waiting, resting,
+  tests running); the child sends its bars, board calls, its tail, what
+  it does and whether it rests, then its result (ok, paused, stopped
+  early, failed). Its log lines go to the log of the day, marked with its
+  code. Without the program (input closed, or 60 s silent) the child
+  pauses, and ends itself and what it started 60 s later; 30 s after a
+  stop what it started is ended.
+- `work_queue.OwnRoundLock`: one own round at a time across the program
+  and its test processes (a locked file in %TEMP% per work folder);
+  `doing_now`/`resting` include the test processes.
+- `modules/media_mirror.py`: the karaoke video folder (with CDs and
+  KaraFun) and `_to_delete\karafun_read_videos` copied to `kt_media` on
+  the storage (`home` of relay.json, or `config/media_mirror.json`), new
+  and changed files only, never removing; its own process at low priority,
+  at the start and an hour after each copy ended.
+- Rounds of C.3, C.10 and K.6 carry where their disc or video is on the
+  storage; `local_copy.fetched` on a helper on the network reads it from
+  there when size and time match, else from the work folder as before
+  (a storage that does not answer is skipped for 10 minutes). Web helpers
+  keep the relay.
+
+Included in v1.0.156:
+
+The owner (19-23 November, many messages, then "lees de vorige
+commentaren en gogo"); the whole list is in volgende_build.md. Built:
+
+- `weight_order`: the rounds of the run that began first come first
+  (`seq`), within a run the weight (big computers from the top, small ones
+  from the bottom). C.10 had waited behind 32,000 rounds of E.3.
+- E.3: `PER_KIND` 40/30/40 (the whole set was 32,206 rounds, about 25 days
+  of computing); a run carried on drops the rounds it no longer asks.
+- `_run_jobs.accept_here`: the program does no round of its own while
+  `HEAVY_HELPERS` helpers are there (the owner's order: 1 the window and
+  the stop button, 2 handing out rounds, 3 own rounds).
+- `SILENT_SHOW_S` half an hour (letting a round go stays at `AWAY_S`, 3 h).
+- Relay `Publisher.WEB_AHEAD` 20 (was 6), 6 per web helper (was 2).
+- `_switch_watch`: BarWin10 went to and fro between the laptop's share and
+  the web site five times a night ("netjes gestopt", why "switch"), idle
+  in between. `SWITCH_S` 15 min (was 5) before going to the web site, and
+  back only after `SWITCH_BACK_S` (15 min) of answers on end.
+- `HELPER_VERSION` 1.0.156 (the helper changed).
+
+Included in v1.0.155:
+
+The owner (18 November): fewer helper updates ("de werkende versie mag
+blijven staan ... bij een helper update de versie weer rechttrekken"); a
+helper back after more than 3 hours lets its round go; no messages or
+block of a helper silent for 3 hours; K.6 with the new picture timing.
+"Niet veel usage meer. K.6 en de helper dingen. Gogo".
+
+- `modules.HELPER_VERSION`: the helper's own version, raised (to the
+  program's version) only when a file the helper runs itself changes -
+  `tests/test_helper_files.py` holds a fingerprint of them in
+  `helper/helper_files.sha` and fails until both are set. `Queue.publish`
+  gives a round `helper` (the version it needs); `too_new` looks at that,
+  not at the program's version (rounds bring their own code).
+- `SILENT_SHOW_S` (3 h): `silent_workers`, `silent_holders`,
+  `stopped_after_update` and helpers registered but never heard.
+- `AWAY_S` (3 h): the beat of a round sees the wall clock jump that far
+  (asleep) - the round stops and goes back without an answer
+  (`helper_job_away`); answers parked longer than that are dropped.
+- K.6 `moments`: just after a line appears (+0.4 s), +1.2 s, halfway and
+  just before it goes; the round takes the first picture where rapid
+  finds the line (`_fit` at least `FITS`), else the best.
+
+Included in v1.0.154:
+
+The owner (18 November, after E.3 and K.6): "e.3 alle 3 klinkt eigenlijk
+nog beter, test over de hele set"; and before: "als een helper wordt
+geupdate, dat het 'dos' venster ... geminimaliseerd is. De helper gui moet
+ook zijn positie bewaren ..."; "gogo".
+
+- E.3 (`ocr_experiment`): `PER_KIND` None - every video of E.2 with a
+  truth; engine "together" (`video_lyrics.TogetherOcr`): rapid1, rapid3
+  and PARSeq on rapid3's lines read each picture; per line of rapid1 (its
+  times were best) what two read alike, else rapid1's reading at
+  `UNSURE`; a line only rapid3 found counts when PARSeq reads it alike.
+  A sample: 12 pictures, 4 read otherwise than rapid1 alone, 30 s.
+- `tools/helper.launch_update`: the installer's window starts minimized
+  without the focus (`STARTUPINFO`, `SW_SHOWMINNOACTIVE`);
+  `helper_start.bat` starts it with `/min`.
+- `helper_window`: place, size and minimized kept in `window.json` beside
+  the helper (half a second after a move, a resize or a change of state);
+  `show_in_place` puts it back when at least 100 by 50 pixels of it are on
+  a screen, minimized when it was.
+- K.6 review: `C:/Muziek\nakijken_taak\k6_kijken.html` (made on the
+  owner's computer, not part of the program): 50 strong doubts (the
+  longest words, two per video at most), three pictures each, a choice
+  per word and a box for something else; "Opslaan" gives
+  `k6_antwoorden.json`.
+
+Included in v1.0.153:
+
+The owner (17 November): "Niet alleen voor cdg doen. Ook de karafun en
+overige video's", then "Gogo" on: PARSeq for the videos, measured in E.3
+first, and K.6 like C.10.
+
+- `video_lyrics.ParseqVideoOcr` (`make_ocr("parseq")`): rapid3 (else
+  rapid1) finds the lines; `cut_words` cuts a line at the `words - 1`
+  widest runs of columns without letters (`letter_mask`), only when that
+  is clear (the next run at most 4/5 of the narrowest taken); PARSeq reads
+  each word; a line it cannot cut stays rapid's; where PARSeq and rapid
+  differ the line's confidence is at most `UNSURE` (0.5, below `SURE`, so
+  it is looked at again on more pictures). `refine(image, readings)` does
+  it for readings already made. A sample KaraFun video: 29 of 65 lines
+  cut and read word by word.
+- E.3 (`ocr_experiment`): "parseq" beside rapid1/rapid3/rapid3_latin, its
+  rounds need "parseq". The video reader stays rapid3 until E.3 says.
+- K.6 (`video_parseq_check`): every video in `karafun_read` with its
+  picture and timing on the helpers (a copy each, 20 out at most); per
+  line one picture halfway between appearing and being sung, read by
+  rapid3 and PARSeq on rapid3's lines; the program matches each reader's
+  best fitting reading to the line's words (`matched`, at least half
+  alike) and counts both/one/neither/neither alike/not found.
+  `parseq_k6.csv`, `parseq_k6_doubts.json`; nothing changes. The sample
+  video: 119 words, 110 both right, 1 strong doubt, 7 not found, 60 s.
+
+Included in v1.0.152:
+
+The owner (17 November, after E.13/E.14/E.15): "PARSeq als standaard
+gebruiken als die beter is, rapidocr als tweede meter, ze gaan snel dus we
+kunnen gewoon beide/meerdere doen. Bouw alle 'letters'. Gogo. Test de 100%
+nogmaals met PARSeq".
+
+- `cdg.reader()`: `_Both(_Parseq, _Rapid)` ("parseq+rapidocr") where
+  `onnxtr` is there, else PARSeq or rapid, tesseract last (it read none of
+  E.13's words). `_Parseq` reads each word box (`word_boxes`); `_Both`
+  keeps PARSeq's word and gives it rapid's confidence when rapid read the
+  same, `DISAGREE_CONF` (50, below the glyph vote's 90) when not. The
+  reader version stays "4": nothing is read again for it; new discs are
+  read so. Rapid stays the program's own (rapid1): the newest took 233 s
+  on a disc of 360 words where rapid1 and PARSeq took 34 s together. A
+  sample disc: 344 of 360 words as the final text.
+- (a) Windows' reader went (E.13: 16 of 173 words read, 10 of them wrong);
+  the installers take `winocr` off where 1.0.150 put it.
+- (b, test) C.10 (`cdg_parseq_check`): every disc in `karaokecd_read` on
+  the helpers (a copy each, 100 rounds out at most, needs ocr+parseq);
+  every word read again by PARSeq and rapid1: both right, one, neither,
+  neither while both read the same other word. A round where a reader is
+  missing fails (another computer does it). Plus per disc the twin
+  answers (c). `parseq_c10.csv` and `parseq_c10_doubts.json` beside the
+  discs; nothing moves. A sample disc just come to 100 %: 340 both, 6
+  PARSeq only, 14 neither (all 14 read alike by both).
+- (c) `counterpart_check.twin_conflicts`: per disc at 100 % the words where
+  a disc of the same artist and title had two reviewers choose otherwise
+  (`said_by` split out of `predict`). Counted in C.10, nothing moves.
+- (d) `Table.learn_answers`: the words settled by the answers (`confirmed`
+  "task...") vote for their glyphs (`LYRICS_WEIGHT`), each word once
+  (`answered`, kept in `glyphs.json`); `cdg_survey.learn` calls it first.
+- (e) E.14 is not used: only measured.
+
+Included in v1.0.151:
+
+The owner (17 November): "Let wel op dat zware taken eerst draaien en
+alleen op machines die het aan kunnen. Die staan 'bovenaan'. Kleine
+machines aan kleinere taken, ook klaar zetten, die werken van onder naar
+boven", then "Geen rondes op prio meer, alleen gewicht. Gogo".
+
+- `work_queue.weight_order`: the waiting rounds by weight - the mean time
+  of their class over the computers (`class_weights`; a class not timed
+  is the heaviest), then the memory they need (`ramN`), then the oldest.
+  `Queue.claim(..., top=)`: a computer at the top takes from the heaviest
+  down, the others from the lightest up. `on_top`: the faster half of the
+  main lanes (`relative_speed`); extra lanes never; one alone always.
+  A check addressed to the computer (`for`) still comes first there.
+- Gone: `priority` of rounds (C.3 5, K.1 3, checks 10, blends and video
+  widths -1; `_priority`, `PRIORITY_KINDS`, `priority_open`,
+  `Smart.waits_for_priority`) and the share per run (`fair_order`,
+  `FAIR_SHARE`, `claimed_runs`). A blend still waits for its parts
+  (`after`). The memory rules, `too_big` and `leave` stay: a small
+  computer still leaves a big round to a much faster one that is free.
+- Light rounds wait anyway beside the heavy ones (the portions of K.1,
+  C.3 and C.9 are of one class each); nothing else had to be put ready.
+- Window: the helpers big to small (`size_order`, from `gather_helpers`).
+
+Included in v1.0.150:
+
+The owner (17 November): "Wat kan er nog meer gedaan worden", "Zijn er nog
+andere ocr mogelijkheden", then "Bouw alles en start de tests. Gogo".
+
+- E.13 (`ocr_together`): PARSeq (`onnxtr`, one word box at a time) and
+  Windows' own reader (`winocr`, a band; its boxes back to screen pixels)
+  beside the others; the rounds need "parseq" (a capability of helpers
+  and the program). The installers (helper .bat/.sh, KaraokeToolGUI.bat)
+  add `onnxtr[cpu]` and, on Windows, `winocr`. Checked here: rapidocr,
+  rapidocr 3 and onnxtr side by side (pip check clean); PARSeq read 22 of
+  22 words of a real disc right.
+- E.14 (`counterpart_check`): the same song at 100 % (`*.timing.json` in
+  `karaokecd_read` and `karafun_read`) as the truth: the word at the spot
+  where the words around it fit, said only when every place agrees; held
+  against the words two reviewers chose alike, per medium (a KaraFun video
+  for a CD, or another disc) and kind of match; the open words it would
+  settle counted. A first look on the owner's data (part of it): another
+  disc of the same song was wrong for 48 % of what it said (728 of 772
+  disagreements from twin discs - the same pictures, the same
+  misreadings, at 100 % all the same); a KaraFun video 29 of 32 right by artist
+  and title. Only measured.
+- E.15 (`glyph_answers`): one half of the discs with answers votes in the
+  glyph table (as the lyrics do), the other half is read from its glyphs
+  before and after. A first look: wrong 8,082 -> 7,161, right 5,201 ->
+  5,240, not known 1,736 -> 2,618 (of 15,019). Only measured.
+- `open_words.second_order`: the open files with a word answered once,
+  from any folder (it was: a first reviewer and no second one); written
+  again after the answers are taken.
+
+Included in v1.0.149:
+
+The owner (17 November): "Welke woorden hebben de taken dan gelezen als er
+zo weinig over gegaan" - 12,733 words of discs answered alike by two
+reviewers were still open: their answers came after the disc's last pass,
+and a pass that went on skipped the discs it had done. "Zorg dat het
+opschiet. Tekst lezen moet toch niet al te moeilijk zijn. Gogo".
+
+- `open_words.waiting_answers`: the names whose open words are older than
+  an answer to them. `cdg_survey.settle_answers` takes those answers from
+  the kept reading of the disc (nothing read again), keeps it, and moves
+  what is complete now to `karaokecd_read`; `cdg_watch` runs it three
+  minutes after the start and every half hour, in a thread, never beside
+  C.3 or C.9. A dry run on the owner's discs: 1,680 discs, 14,179 words,
+  59 discs complete.
+- `cdg_survey.answered_again`: a pass of C.3 or C.9 that goes on does the
+  discs answered since again.
+- `Queue.withdrawn` (17 November: MiniPC3-extra2 worked on a round of C.9
+  two hours after C.9 had ended): no claim, not waiting, no answer. A
+  worker that sees it twice stops the round; after the round no answer,
+  only its beat goes (`drop_beat`). Not on a web helper (the relay says
+  "lost" itself). Beats without their round go after an hour (was a day).
+- A test asked for while a run ended (16 November: K.3 for 14 new videos
+  never began while E.2 hung) begins once nothing runs (`cdg_watch`, every
+  minute); asked tests dropped because everything stops are logged.
+- K.1 at 0 at 100 % on 17 November is no fault: the videos at 100 % had
+  moved before; of the 8,003 left 507 are read, confirmed and timed but
+  leave out lines of the lyrics where the video has room.
+
+Included in v1.0.148:
+
+The owner (17 November): "We hebben al meerdere ocr geprobeerd, maak een
+test om te kijken of een combinatie van meerdere ocr op een paar bestanden
+waar ondertussen een oplossing voor is, eigen fouten/onduidelijkheden kan
+opvangen". "Gogo".
+
+- E.13 (`modules/ocr_together.py`): the truth is the words of the discs two
+  reviewers chose alike (`open_words.answers`, votes >= 2); of 40 discs
+  (15 words each at most, the same every time) a round per disc on the
+  helpers reads every such word on its band again with rapid1, rapid3,
+  rapid3_latin and tesseract (where it is there), beside the disc's own
+  glyph reading. `combine`: majority, at least two alike, all alike, the
+  glyphs plus one more reader. The report: per reader and per way the words,
+  how often it says something ("sure"), right and wrong - of use for 100 %
+  only when wrong among sure is (nearly) nothing.
+
+Included in v1.0.147:
+
+The owner (16-17 November): "Als er een nieuwe versie wordt gedetecteerd,
+mag er op geen enkele baan meer werk aangenomen worden tot na de
+installatie"; web helpers start no extra lanes; and "Gebruikersversie voor
+de website. Met een wat kortere sleutel achter de ?. Alleen voor webhelper
+installatie". "gogo".
+
+- The lane that sees a new version sets `update_seen.flag` in the helper's
+  folder; every lane asks it before each claim (`hold_check` of
+  `work_queue.work`) and the supervisor starts no extra lanes (those there
+  end). The flag goes at the start after the installation.
+- A web helper gets the grower too (`_grower`; the rounds waiting on the
+  site are fetched into its own jobs folder).
+- The web site: a users' link with a code of 12 characters (`invite.json`,
+  made on the main page, shown once; a new one ends the old). The code opens
+  only `invite_page` - a name, Windows or Linux and the download of an
+  installer with a key of its own (`helper_download`); every API action is
+  not found for it.
+
+Included in v1.0.146:
+
+The owner (16 November, a photo of web helper EDE-JS6X0J4): every web
+helper fell over with "RelayQueue.claim() got an unexpected keyword
+argument 'stretch'" - the stretch claim of v1.0.140 - and stopped after
+too many falls. `RelayQueue.claim` takes `stretch` and passes it on; a test
+holds every method `RelayQueue` overrides to the queue's own arguments.
+
+Included in v1.0.145:
+
+The owner (16 November): the tasks refused the whole texts (12 of 38
+refusals); "Vergeet codex en copilot voorlopig. We moeten hier een manier
+verzinnen om het toch voor elkaar te krijgen", and helpers that stop or are
+removed are reported back. "Gogo".
+
+- No whole texts: `open_words.cd_open` returns the words only; a disc
+  without lyrics also gives each word that is read but not `proven`
+  (lyrics, the reviewers, learned, or `second` - the text reader read it
+  alike, marked by `cdg_survey.mark_second_reading`); such a disc is
+  complete when every word is proven. A video without lyrics is not
+  complete any more. `whole`, `whole_ok` and the suggestions (with the
+  glyph check in `cd_settle`, and its `table`) went.
+- E.3 of 15 November (rapid3: 11 % faster, spaces right 94 against 90 %,
+  as many words and starts on time): `video_lyrics.video_ocr` reads videos
+  with the newest reader where it is there.
+- E.5 went (0 of 19 YouTube subtitles fitted), with the private part
+  `karaoke_subtitles`. E.8 stays: `best_separation` takes the better of
+  Demucs and the difference per song (the difference won 12 of 23).
+- A helper removed says so first: `Queue.say_removed` (share) or the web
+  site's `leave` with the computer's name (registration away, a status
+  "removed"); the program forgets it at once (`forget_removed`,
+  `log_helpers_removed`). On Linux a helper stopped by the system
+  (SIGTERM) still says it stopped.
+
+Included in v1.0.144:
+
+The owner (15 November): a laptop that lies in pieces was still reported as
+"registered at the installation, never heard since"; "Na een week als
+'verloren' beschouwen en data verwijderen. Als ze terugkomen weer opnieuw
+neerzetten (weblinks 3 weken, dan weg inclusief sleutel)", and a web helper
+installed again only gets its new key, the rest stays.
+
+- `Queue.lost_helpers` / `forget_lost`: a computer not heard of for
+  `LOST_S` (7 days; through the web site `LOST_WEB_S`, 21 days) - its newest
+  status, else its registration's "at" - is lost: registration, statuses
+  and its times in the speeds go, logged once (`log_helpers_lost`); looked
+  for at most once an hour from `silent_workers`. A first status brings it
+  back.
+- The relay's registrations older than `LOST_WEB_S` are not taken over.
+- The web site: `sweep_lost_keys` (at most once an hour, when the main
+  computer asks) revokes the keys not used for 21 days; the installers of
+  the site set only the new key and start the helper again when a helper
+  is installed already.
+
+Included in v1.0.143:
+
+The answers of 15 November: of the open words of the discs 42,611 have one
+answer, 4,568 two alike. `open_words.both_read`: a disc's word one reviewer
+chose, where the disc's letters and the text reader read that same word, is
+settled (`confirmed` "task_read") - two machine readings of the disc made
+apart from each other and a reviewer. The owner (15 November): W.1 can go -
+the check, its rounds, its texts and `relay_only` with `Queue.via_relay`.
+
+Included in v1.0.142:
+
+After the rule of two, C.9 found 1386 discs still complete; most open words
+have one answer. The owner (14 November): second reviews matter for a
+reliable 100 %. `open_words.second_order` lists the files answered once
+(answers, answers_haiku) and not yet a second time (answers_haiku2, Codex,
+Copilot), fewest open words first; `write_second_order` writes it as
+`_tweede_volgorde.txt` beside the open files whenever the rules are counted
+again, for the second reviewers to work through from the top.
+
+Included in v1.0.141:
+
+The owner (14 November): Codex stops soon; "je mag best strenger tegen je
+taken zijn". The tasks and Codex agreed on 91% of 5,931 words, so one
+answer alone is no longer enough:
+
+- `open_words.agreed`: a word is settled only when two reviewers chose it
+  alike (`AGREE_LEAST` 2; `answers()` counts the votes over all answer
+  folders), or one did and a learned rule chooses the same.
+- `answers_haiku2` joins `ANSWER_FOLDERS`: tasks 4-7 are second reviewers
+  of files tasks 1-3 answered, without looking at those answers.
+- E.7: a video more than `FAR_SHIFT_S` (10 s) off is another version and
+  is not measured (Killers -86 s, Amy +28 s).
+
+Included in v1.0.140:
+
+The owner (14 November): "laat als er niets anders te doen is, de pc's die
+eigenlijk niet zijn goedgekeurd (voor geheugen) toch meedoen. Als het niet
+lukt kan een wel goedgekeurde het aan het einde ook/nogmaals doen", and
+the approved ones spread over those rounds - one each first, then a
+second twin each. "gogo".
+
+- `Queue.claim(stretch=True)`: the memory need left out; the claim is
+  marked `stretch`. A worker with nothing it is approved for asks that
+  (`STRETCH`). When the round fails on memory it goes back with a bigger
+  need (as since 1.0.134), and this worker does not take it again.
+- `claim_twin`: rounds with the fewest twins first, stretched rounds
+  before the others, then the longest running; a stretched round is
+  always worth a twin.
+- Memory: one round of E.7 that held 7.3 GB made every round of it ask
+  10 GB. `note_peak` keeps the last `PEAKS_KEPT` (30) peaks per class
+  (`memory_recent.json`); `Queue.peaks` takes the `PEAK_SHARE` (90 %)
+  share of them once there are `PEAKS_LEAST` (5), else the most.
+- C.3: discs "(No Graphics)" show no text (0 words read, every line
+  missing - the lowest of the list); left out and said
+  (`cdg_survey.NO_GRAPHICS`).
+
+Included in v1.0.139:
+
+- E.7 of 13 November stopped early: 12 rounds in a row "FileNotFoundError:
+  [WinError 3]". C.8, ending meanwhile, cleared the folders under
+  `files/alone` that it shares with E.7 (and C.1): `Queue.referenced`
+  only knew rounds by their "mix", and these name a "folder". Now a
+  round's folder counts too (`_from_files`), and `_clear_files` leaves a
+  folder alone that was touched in the last `CLEAR_AFTER_S` (12 h) - a
+  test may still have rounds of it to put out.
+
+Included in v1.0.138:
+
+The owner (13 November): a second scheduled task on Haiku (on the 100
+fixed files it chose 1149 of 1425 words, 98 % alike with the first task
+and 94 % with Codex where both chose); the two tasks share the work (the
+first from the oldest, the second from the newest). "gogo".
+
+- `open_words.ANSWER_FOLDERS` reads `answers_haiku` too. A word is still
+  taken when one folder answered it and none differently: the two tasks
+  do different files, so a rule of two alike would leave most of their
+  work unused.
+- The window stood still 28 times for 5 to 13 s: `test_board.known_duration`
+  read the history of every test for every estimate (now kept
+  `KNOWN_KEEP_S`, 10 minutes), and `remote_start.look` read and wrote
+  its files on a busy disk (the status now in a thread of its own,
+  `write_status`; the window waits `STATUS_WAIT_S` at most).
+- QQ Music refused 318 of 525 videos in E.4 ("HTTP Error 500"): a pause
+  of `QQ_PAUSE_S` (3 s) before every question and one more try after
+  `QQ_AGAIN_S` (20 s) when it refuses (`_qq_json`).
+
+Included in v1.0.137:
+
+The owner (13 November) runs Codex beside the scheduled task: on 100
+fixed files it chose a word for 1246 of 1425, every one among those
+offered, and agreed with the task on 143 of the 146 words both answered.
+"Doe maar" to taking its answers.
+
+- `open_words.ANSWER_FOLDERS`: `answers` (the task), `answers_codex`,
+  `answers_copilot`. `answers` merges them: a word answered in one
+  folder, or alike in several, is taken; answered differently it stays
+  open (`differ`). A whole text is right only when one said so and none
+  said otherwise. `count_answers` counts every folder for what is
+  learned (the others by folder and name).
+
+Included in v1.0.136:
+
+The owner (13 November): "Testen zijn klaar E.4 staat te wachten maar
+doet niets. Haal de resultaten op, lees de logs, analyseer en verzin
+verbeteringen. Bouw en installeer. gogo".
+
+- E.4 did not stand still: it asked every source for all 8000 KaraFun
+  videos, about one a minute, with its progress at 0 %. Now
+  `sample_videos`: every video that is no KaraFun video and at most
+  `KARAFUN_MOST` (300) KaraFun videos, spread; the progress is shown.
+  What it asked before stays kept, so it does not ask again.
+- E.4 so far (3842 videos asked): QQ Music had a timed text for 3681,
+  YouTube Music for 3629, LRCLIB for 3521, NetEase for 3037, Kugou for
+  59. Kugou went. QQ Music and YouTube Music are two more lyrics sites
+  (`private/lyrics_sites`: `qqmusic`, `ytmusic`, on by default, switched
+  off in the settings like any site): their timed text without the
+  times and without the service's own lines (`parse_timed`). A finder
+  may give the text itself (`lyrics_fetch.Text`) instead of a page.
+- The pool's processes: the crash log held 22174 lines "child pid" and 7
+  real crashes - access violations in numba under librosa's onset
+  detection while processes started beside each other. Every process now
+  compiles into a numba cache of its own (`_own_numba_cache`, old ones go
+  after two days) and writes no line when it starts.
+- The owner (12 November), the Linux installer for a normal Linux
+  computer (the live CD ran out of memory): curl comes with ffmpeg; not
+  with sudo; no cache of uv; no Qt and no pytest
+  (`requirements_linux.txt`); the Whisper model comes with the first
+  round; at least 7 GB of memory and about 10 GB on disk, checked first.
+- The owner: "Zet een minimale waarde voor alle helpers van 7GB
+  geheugen". `tools/helper.py` `MIN_RAM_GB` (7.0): a smaller computer
+  says so and takes no work, on Windows and Linux.
+
+Included in v1.0.135:
+
+- The owner: a helper on a laptop with Ubuntu (26.10, live CD), "een
+  simpele versie, zonder geheugen checks en windows specifieke items",
+  "liefst via website". The web site's page offers a Linux installer
+  beside the Windows one (`installer_sh`: the key, the program fetched
+  in pieces and checked by its SHA-256 with python3, then
+  `helper/install_helper.sh`). That one: ffmpeg through apt (sudo once),
+  Python 3.13 through uv, the processor's PyTorch, the requirements,
+  WhisperX, Demucs, the text reader, and a systemd user service running
+  `tools/helper.py --headless --lanes cpu` (`headless`: the window's
+  session without a window). An update from the web site runs the Linux
+  installer through `systemd-run` (`_launch_linux_update`), outside the
+  service it restarts. No Roformer, no card, no extra lanes, no memory
+  checks. Tried here from the page to a helper waiting on the site (the
+  PyTorch index cannot be reached from here).
+- The owner: "Helper verwijderen daar moet ook de sleutel registratie
+  opheffen op/via de site". The site's action `leave` revokes the key of
+  the helper that asks (`Client.leave`); `leave_web` calls it when a
+  helper with a key of its own (installed from the site, `always`) is
+  removed - on Windows from `remove_helper`, on Linux from
+  `install_helper.sh /remove`, which also stops and removes the service
+  and the helper's folder. The helpers of the share share one key and
+  never revoke it.
+
+Included in v1.0.134:
+
+The owner (12 November), after the report of the tests of 11 November:
+"gogo ... Als Megalobiz weggaat, kijk of je nog alternatieven hebt die
+wel werken, meer is beter daar".
+
+- E.11: reading only the pictures that changed gave the same lines as
+  every picture, with 17 % fewer looks and 15 % less time.
+  `video_lyrics.sight_changed` is now how `read_video` reads;
+  `sight_with`, `TRICKS`, the mask and the stitch went, and with them
+  E.11 (`modules/reader_tricks.py`) and its texts.
+- E.7: the internet text and the video text together was 24 % on time
+  against 51 % and 52 % alone; `combine_texts` and the text "combined"
+  went.
+- E.4 (`private/synced_sources`): Megalobiz went (nothing found, 15
+  errors). Asked besides, without account or cookie: Kugou
+  (`lyrics.kugou.com`), QQ Music (`c.y.qq.com`) and YouTube Music
+  (`ytmusicapi`, not signed in, installed the first time). A candidate
+  counts only when its length is within `DURATION_S` of the song's.
+  Not tried from here (the cloud cannot reach them); E.4 is the trial.
+- `work_queue`: a round that failed on running out of memory
+  (`memory_fault`: 20 rounds of 1.5.14 on "mkl_malloc") counts as
+  crashed (another computer, more memory); one that failed on the
+  network (`passing_fault`, now also a model download that failed and a
+  name that did not resolve) goes back in the line, counted as a try,
+  and the helper waits `PASSING_WAIT_S` (60 s).
+- The owner: "hoe het is opgelost ergens doorgeven zodat het ... in het
+  programma kan komen". `open_words.count_answers` counts every answer
+  of the scheduled task once in `nakijken_taak/learned.json`, by the
+  words offered then (`rule_key`); `rules_of` makes a rule of offered
+  words answered the same way at least `LEARN_LEAST` (20) times and in
+  `LEARN_SHARE` (99 %) of their answers; `learned` counts again every 10
+  minutes. `cd_settle`/`video_settle` settle a word without an answer by
+  such a rule (confirmed "learned"), so it no longer goes to the task.
+  Of the first 2000 answers 10 sets of offered words met that; the task
+  now writes a reason per answer ("how") and `answers/_werkwijze.csv`,
+  `answers/_lessen.md` for the rules that need more than the words.
+- C.8: 10 discs failed on "WinError 2" - those C.3 had not read yet,
+  read again on the main computer. `cdg_truth.read_disc(fresh=False)`
+  takes only what C.3 kept (`NotReadYet` else, "next time along"); a
+  disc C.3 moved meanwhile is looked for among the discs read.
+
+Included in v1.0.133:
+
+The owner (11 November): "De '3 modellen samen' variant van 1.5.14
+crashed te vaak. Haal die er maar uit".
+
+- `separation_trial.WAYS`: `roformer_karaoke_trio` went, and with it
+  `BIG_WAYS` (only it needed 24 GB) and its text. 1.5.14 carried on with
+  the newest code takes its waiting rounds back (`drop_unwanted`).
+  `KARAOKE_TRIO` stays for the card profile of 1.5.18.
+- The owner: "1.5.18, als de test dan maar over iets kleins gaat dat het
+  niet te lang duurt". `diagnose.card_tasks`: the three models on
+  `TRIO_SECONDS` (15 s) of sound, not the minute of the other tasks.
+
+Included in v1.0.132:
+
+The owner (11 November): "tijd inschatting gaat bij helpers nog niet
+zo als ik bedoelde. Na de eerste keer een taak (C.8 op Pav) te hebben
+gedaan zou er al een inschatting voor de tweede moeten kunnen komen. Ook
+bij de eerste keer een soort taak hebben we nu genoeg voorbeelden".
+`speeds.json` had no round of `alone:cdg` at all: a round's time was
+counted when its test took the answer, and C.8 was not running - its
+rounds were done by the helpers from the line, the answers waited.
+
+- `Queue.note_done_speeds` (from `gui.gather_helpers`, once a minute):
+  the time of every answer in `done`; `note_speed(job_id=)` with
+  `speeds_noted.json` (`NOTED_KEPT` 5000) counts each round once.
+- `estimate`: a computer nothing is known of takes the middle time of
+  the others; a kind of round nobody did takes its family (`_family`,
+  "alone:cdg" -> "alone:*"), this computer's own first.
+
+The owner (11 November): "extra banen op helpers nemen zware taken aan.
+Daarom loopt K.1 uit omdat die taken dan niet worden opgepakt". Pav's
+extra lanes did `sep:roformer_karaoke_trio`: a kind measured at less
+than 30 % processor counted as light, and a separation on the graphics
+card leaves the processor at 19 %.
+
+- `extra_lanes.light_classes`: never a kind of `HEAVY_PREFIXES`, now with
+  "mus:" (the music separations).
+
+Included in v1.0.131:
+
+The owner (11 November): "Is K.1 nog ergens op aan het wachten, of is
+het in het hoofdprogramma zelf bezig. Het is niet duidelijk in de GUI ...
+graag kijken, fixen en zorg dat dingen duidelijker en beter worden
+weergegeven". K.1 #149 read its last video at 04:16 and then stood still:
+no round of it waiting or out, the program idle. Its feed ended only when
+"out" was not above "in"; a round fed twice (the rounds taken back at the
+start come back in portions, and `take_feed` skips a round it already
+has) was answered once, so the feed never ended. The window showed
+"0 uitgedeeld (er komen nog rondes bij)".
+
+- `karafun_check.run`, `cdg_survey.run`, `cdg_videos.run`: the feed ends
+  when the copies are all made; the queue waits for what is still out.
+- `work_queue.handing_out_text` (`DOING_LOOK_S` 5 s): what waits for a
+  computer, what a helper has (per computer), what this program does, or
+  that the test has to put new rounds out (`doing_waits_for_test`) or is
+  finishing (`doing_rounds_done`). The helper chip of this program shows
+  the whole line (160 characters) and has it in its tooltip.
+
+Included in v1.0.130:
+
+The owner (10 November): "Loop alle code na. kijk of dingen beter,
+sneller, robuuster kunnen. Bekijk alle tests ... verzin wat er kan worden
+gedaan om de cdg's en karafun video's betrouwbaar naar 100% te krijgen"
+and then "Doe alles". The review is in `volgende_build.md` (10 November);
+this version holds what could be done at once.
+
+Quicker and sturdier (the watch logged 54 stalls of the window on 10
+November):
+
+- `test_panel.Steps._guess`: sums per kind of round, no
+  `statistics.mean` over every round (38 of the stalls).
+- `Queue._tidy_leftovers`: once an hour per folder (`_TIDIED`); the
+  guard was kept on the object and `queue_for` makes a new one each time.
+- `text_check._key`: the import out of the call.
+- `gui_watchdog`: eight calls of a busy thread, not three.
+- K.1: the program takes a reading round only for a video measured
+  before (`adopt_tracks`), unless no helper can read; a whole reading
+  held K.1 and an update for three quarters of an hour.
+
+Reliable 100 %:
+
+- `video_lyrics.voted_text`: the reading of a line seen in several
+  pictures - the most common one when it has more than half, else a vote
+  per word among the readings with the usual count of words (new
+  readings only; kept measurements hold the old choice).
+- The reader's corrections of words are gone (`corrected`,
+  `ReaderSettings.corrections`, `karafun_check.learn_pairs`,
+  `language_packs.safe_corrections`, the learning in
+  `video_learning.learn_words`): learned in one language they spoiled
+  another. `READ_VERSION` "3": every video judged again.
+- `cdg_survey.mark_second_reading`: a disc's word that the lyrics do not
+  confirm counts only when the text reader read the same letters there
+  (`ocr_differs`). On 41 discs the reader read 6.6 % of the words the
+  lyrics confirm otherwise, so it is asked only where the lyrics say
+  nothing.
+- `karafun_recheck` (K.5): the finished videos against their lyrics
+  again, faults per thousand words; C.9 has the columns `differs` and
+  `ocr_differs`.
+
+Gone (the owner: what is superfluous goes): C.2 (the sample; C.3 reads
+all) and E.12 (`pitch_trial`, no truth to hold it against). C.5, C.6,
+E.1-E.3 and E.5 share code with tests that stay - a next version.
+
+Added before it was installed (the owner, 10 November: "Als bij lezen
+vaak samengesmolten letter zitten ... Linker helft letter proberen aan
+linkerkant", "na het splitsen moet wat overblijft naar de scheduled
+task", "bij geen songtekst mag de task best wat meer doen ... anders aan
+de 'duurdere' chat doorgeven via bestand"):
+
+- `cdg_glyphs.peel`, `split_wide`, `letter_library`, `word_by_split`: a
+  glyph far wider than its letter, or not known at all, is laid out from
+  left to right with the disc's own certain letters, pixel for pixel (the
+  column where two letters meet left free); one way only: those are its
+  letters. Halves of letters were tried first: 27 of 37 right, wrong
+  where two letters share a half ("n" and "h"). Whole letters, on 3200
+  discs of `karaokecd_read`: of 24103 words read shorter than the lyrics'
+  word 68 % became that word, 21 % could not be split, 7 % are the disc's
+  own word, 0.7 % came out otherwise (mostly "I"/"l" or the lyrics'
+  spelling). `mark_short_words` asks `word_by_split` first
+  (`short_split`): on 41 discs 208 of 260 short words.
+- `open_words`: beside the program's folder `nakijken_taak\open` (per
+  disc or video the words not read for certain, each with its line and
+  the answers offered; a disc or video without lyrics whole) and
+  `nakijken_taak\antwoord` (written by the scheduled task, or by the
+  chat for what the task passed on in `for_chat`). An answer is taken
+  only when it is one of the answers offered, or - a suggestion, on a
+  disc - when the glyphs spell it; such a word is confirmed by `task`.
+  `cdg_survey.with_task` (C.3 and C.9) and `karafun_check.with_task`
+  (K.1) take the answers, count again and write what is still open; no
+  lyrics: complete when the task judged the whole text (`whole_ok`).
+  `FINISH_VERSION` "5" (`covered_enough` kept).
+
+Not in this version: cleaning the glyph table, comparing the same song
+from two sources, the set checked by hand, the tests that only look at
+source text, and transcription/timing (they need measuring on the
+helpers first).
+
+Included in v1.0.129:
+
+The owner (10 November): "Barwin10 stond stil, op werk te wachten. Ik had
+daar roformer uitgezet (staat nu weer aan). Zorg dat helpers minder snel
+worden uitgesloten". From v1.0.105 one failed or crashed round shut a
+computer (all its lanes) out of that kind of round in the test, for three
+hours (v1.0.113).
+
+- `Queue.SHUT_OUT_AFTER` 3: the exclusion file counts the faults
+  (`count`), `excluded` holds only those at 3; the helper's own `bad`
+  counts too. `EXCLUDE_KEEP_S` one hour.
+- `Queue.forgive`: a helper that starts is shut out of nothing.
+
+The owner (10 November): "MainPC heeft Windows update reboot nodig ...
+programma uitzetten na huidige. Tests laten hervatten na mijn handmatige
+start". `remote_start.close_when_done`: `close.json` asks "stop after the
+current round" once and closes the window when nothing runs any more; the
+paused tests go on at the next start (`close.done.json`).
+
+Included in v1.0.128:
+
+The owner (10 November): "Gaat het goed met K.1? Ik zie taken dubbel gaan
+en af en toe vastlopen". K.1 #149 (reading) waited from 09:53 to the
+restart at 12:56 on the program's own round of one video (INXS -
+Disappear, rounds before it took 3-12 s); nothing was out for the
+helpers meanwhile. K.1 twice: #146 is K.1's finishing run, begun under
+1.0.123, with 707 answers judged by the rules before v1.0.126.
+
+- `work_queue`: `own_hang_s` (`OWN_HANG_TIMES` 10 times the expected
+  time, at least `OWN_HANG_LEAST_S` 30 min): the program's own round
+  goes back (`release`, not taken here again), `say_where` logs its
+  thread's stack.
+- `work_queue.run_version(..., least=)`: an open run of a version before
+  ``least`` is given up like "measure again" (`log_run_too_old`); K.1's
+  finishing with `FINISH_SINCE` "1.0.126".
+
+Included in v1.0.127:
+
+The owner (10 November): "Ede-J is nu remote via web, maar heeft geen
+werk". The relay woke at 07:16 for the web helper and had not finished
+its first look a quarter of an hour later (the watch: `payload_files` ->
+`resolve`): 1.5.14 had just put about 235 rounds out, and every string of
+every payload was looked up as a path, each new round weighed (its files
+summed) in one look.
+
+- `Publisher.payload_files`: only paths in the queue (no names, other
+  drives or network paths).
+- `Publisher.choose(..., can)`, `web_can`: only rounds whose `needs` a
+  web helper there has; at most `WEIGH_PER_LOOK` (40) new rounds weighed
+  per look, the sizes kept.
+- `cdg_watch.act`: the log names the tests it asks (the KaraFun
+  download's K.3 was logged as "Nieuwe karaoke-CD's gevonden ... C.3").
+
+Included in v1.0.126:
+
+The owner (9 November, later): "Dit is een serieuze fout. Deze hadden
+nooit op 100% mogen komen ... Voorlopig geen karafun video's meer
+weghalen als ze naar 100% gaan, maar ernaast bewaren ... 100% moet
+betrouwbaar zijn." Of the 933 videos at 100 %, 890 failed against their
+lyrics: 145 had no lyrics, 745 a word where the lyrics have another
+("che" for "the" 3274 times, "nee" 424, "now" for "know" 343, "tot" for
+"got" 266, "lief" for "life" 176). Their text, timing and sound went to
+`karafun_read\_teruggezet_20261109`, out of the ledger; 835 of their
+videos were still in `_to_delete\karafun_read_videos` and went back to
+`karafun`, the other 55 out of the download archive and the download
+asked.
+
+- `text_check.differing`, `same_spelling`: a word where the lyrics have
+  another one for one, not the same word written another way.
+- K.1 (`check`): such a word is not confirmed (`differs`, in the review);
+  complete only against lyrics (`reference_lines`). `FINISH_VERSION` "4":
+  every video finished again.
+- C.3 (`mark_short_words`): the same for a word confirmed by anything
+  but the lyrics; complete only with lyrics (`reference`).
+- `remember_and_keep`: a video at 100 % stays beside its text, timing and
+  sound in `karafun_read` (a better one replacing it takes it along to
+  `_to_delete`).
+
+Included in v1.0.125:
+
+The owner (9 November): "test c.3 ook nog eens op de al 100% cdg's of er
+geen fouten zijn ingeslopen of over het hoofd zijn gezien bij het
+goedkeuren. De 100% wel op hun plek houden, registreren"; then "Alle 3
+... Zorg wel dat c.3 zoveel mogelijk (eerst) zelf doet. Check of K.1 niet
+hetzelfde doet".
+
+The kept readings of the 6405 discs in `karaokecd_read` held against
+their lyrics: in 3722 a word lacked a letter the lyrics have ("te" 684,
+"litle" 412, "beter" 360, "let" for "left" 298, "gota" 284, "tat" 149,
+"kow" 136, "dow" 62), confirmed by other discs (27947 such words) or a
+word list (23130). The letters are in the picture ("dow" is as wide as
+four letters): two letters that touch are one glyph, learned as one
+letter. KaraFun videos at 100 % (932, 788 with lyrics): 2133 of 147255
+words, in 554 videos ("nee" 167, "com" 165, "now" for "know" 365).
+
+- `cdg_glyphs.wide_glyphs` (`WIDE_SHARE` 1.6 times the width the letter
+  mostly has on the disc, at its height; not hand-checked characters):
+  not known while the disc is finished - the word is filled from the
+  lyrics as an unknown glyph of two letters. 41 discs: 433 words became
+  the lyrics' word, 53 open, 2 worse.
+- `cdg_survey.mark_short_words`, `text_check.short_of`: a word confirmed
+  by anything but the lyrics and short of the lyrics' word at its place
+  is that word when its width fits those letters, else open
+  (`short_of`).
+- `text_check.correct_words`: a word only the word list knows, short of
+  the lyrics' word in the best fitting line, becomes it (`short`) - K.1.
+- `cdg_recheck` (C.9): every disc in `karaokecd_read` finished again on
+  the helpers, nothing moved; the new reading in
+  `karaokecd_read/nacontrole`, a row per disc in `nacontrole_c9.csv`.
+  `finish_on_helpers(sources=)`; `withdraw_finish_rounds` takes only its
+  own pass's rounds out of the line.
+- `karafun_check.read_print`: with the corrections the reader uses
+  (`safe_corrections`) - every K.1 video read with "the" -> "che" is
+  judged again from its kept measurements (the videos at 100 % are gone
+  from the share; only their text and timing are left).
+
+Included in v1.0.124:
+
+The owner (9 November): the download was started by hand, but he saw
+little of it. It ran from 08:58 to 09:14: 34 new videos found, fetched
+and placed, 10242 skipped (10084 in the archive, 91 here already, 32 as
+a CD, 15 another language, 15 read already), and K.3 began on the 34 -
+only lines in the log. `karafun_download.summary` keeps what a round
+brought in `config\karafun_download.json` (`result`); the settings show
+it under the next and the last time (`summary_text`).
+
+The owner (9 November): "Vanaf nu pas dubbelen weghalen als er een 100%
+versie bestaat. Als het een betere kwaliteit is moet het eerst naar 100%
+voordat er wordt vervangen."
+
+- `karafun_download.put_in_place`: a fetched video of a name that is
+  taken stays beside it as "<name> (2)" (exactly the same file still goes
+  aside); `better`, `k1_busy` and the holding in `wachtrij` went.
+- `karafun_check.twin_base`, `quality` (height, bitrate, size),
+  `settle_twins`: a video at 100 % takes the song's name; the other
+  videos of the song go to `_to_delete` (`karafun_twins`) when worse, a
+  better one stays marked (`mark_replace`) and replaces it at 100 %. Two
+  at 100 %: the better stays; quality not known: both stay.
+- `cdg_done.twin_base`, `settle_others`: the same for discs ("(2)", the
+  bigger disc is the better).
+
+Analysis of the tests of 9 November and the owner's answers:
+
+- K.3 finished under K.1's code and closed K.1's finishing run while K.1
+  still handed it out (1202 rounds taken out of the line, 707 put back):
+  `finish_on_helpers(..., code)`; `_run_over` - a run going on in this
+  program is never over.
+- The window hung while C.3 finished: `unknown_pieces.keep` read and
+  wrote the whole ledger per disc; now kept in memory (`SAVE_S` 60 s,
+  `flush` at the report and at exit). The watch leaves sleeping threads
+  out of "other work".
+- C.3 (1769 discs with three open words or fewer): `mark_line_evidence` -
+  an exact word in a line the lyrics hold is confirmed by the line; signs
+  without a letter in a line the lyrics do not hold are no sung words
+  (`sign`); an unknown glyph guessed to the lyrics' word counts like a
+  twin. Counted on the discs of 9 November: about 530 more complete.
+- E.11 (9 videos, "change" equal but on 4 videos a little worse): 24
+  videos, half of them KaraFun's moving backgrounds, and per way how many
+  videos it did worse on (`worse_than`) - taken over only at 0.
+- E.10 (no clear winner for Dutch; the owner: first measure the word
+  times): own Dutch songs carry `line_truth.json`, the original's lines
+  with the hand timing's line starts brought back over the coupling.
+
+The owner (9 November): the coloured words keep to a part of the
+picture; a window could prevent wrong reports - test on 50 videos.
+There was none (the reader reads the whole picture, only per line its
+box). 50 K.1 videos with lyrics: 252 lines without a colour front were
+reported (911 words) after the screens and echoes; 23 of them stood
+outside the part where the lines with a front stand (credits that come
+with the first line, KaraFun marks, words of a moving background), none
+sung; 5 more were only a singer's name (duets).
+
+- `karafun_check.lyric_region` (the lines with a front of two words or
+  more, outer 2% left out, widened by half a line), `outside`,
+  `is_singer`: such lines count as screens. Not in a line-timed video.
+- Found on the way: the reader's corrections learned from K.1
+  (`learn_pairs`) held for every video: "the" -> "che", "and" -> "und",
+  "one" -> "une", "this" -> "thuis" (Italian, German, French, Dutch
+  songs) - in 45 of the 50 videos, 986 of 13808 words read.
+  `language_packs.safe_corrections`: a correction whose wrong word is a
+  word of any word list here, or that has two answers, is not used (of
+  the 1191 learned: 461 a real word, 172 with two answers; 686 stay);
+  `settings_from` and `learn_pairs` use it.
+
+Included in v1.0.123:
+
+The owner (9 November): "Zowiezo de oude code niet bij de tests laten
+staan". Open runs on record: E.10 #123 (code of 1.0.119), C.3 #136
+(1.0.120), K.1 #138 (1.0.121) - since v1.0.115 a run carried on with the
+code it began with, so E.10 would have measured the English discs again.
+
+- `_run_jobs`: a run carried on publishes the newest code and takes it
+  (`log_run_newest_code`); its version - the key of what it measured -
+  stays.
+
+Included in v1.0.122:
+
+The owner (9 November): "E.10 verbeteren. Alleen op Nederlandse liedjes.
+En zorgen dat ze ook opgepakt worden, het stopte na een tijdje. Kijk de
+rest van de openstaande tests ook na, zorg dat ze doorlopen."
+
+- E.10: the English karaoke CDs and the own songs with a timing of their
+  original words went; up to 10 own Dutch songs (`DUTCH_SONGS`) and the
+  Dutch originals of E.7, by their lyrics. Only the murmel rounds carry
+  `for: HOSTS`; Whisper's go to every helper.
+- 6 November: E.10 was paused (the program stopped after its round) with
+  14 rounds to do; C.3 and K.1 were started after and the record of
+  E.10 was written over. `test_panel.paused_actions`: `_start_tests`
+  puts the tests a pause left after the ones started.
+- 4 November: E.10 stopped "no computer left" when its three computers
+  were shut out of murmel for a while. `STRAND_WAIT_S`: a test stops on
+  that only when it lasts longer than a shut-out (3 h) lasts.
+- 1.5.14: the karaoke trio "crashed 3 times" on the same five songs on
+  8 GB computers. `Queue.mark_more_ram`: a round whose process died on
+  a computer below `MORE_RAM_BELOW_GB` 16 GB asks for the next memory
+  size up (`ram_over`, kept in the round, used by `with_ram_need`).
+
+Included in v1.0.121:
+
+The owner (9 November): the web helper's update looked only at the local
+address ("Hij moet beide proberen. Eerst lokale adres, daarna webadres");
+"Loop alle logs na" and analyse every test; "kijken of er echt
+verkleuring is"; songs without lyrics - "kijk met een steekproef of jij
+ze wel kan vinden" - and what the CSV files show.
+
+- `install_helper.bat`: the program of this version from the first place
+  that has it: share.txt, the installer's folder, "/update <folder>",
+  web_src (fetched with `helper.py --fetch-web` when missing); share.txt
+  keeps the laptop's address. `launch_update` names the source.
+- K.1, 1161 videos "without lyrics": 815 had lyrics that did not fit
+  (`wrong_lyrics`); of a sample of 400, 168 had a site text that fitted,
+  161 of them the one the comparison dropped. `_other_lyrics` now tries
+  every site text (`sites`, sent along by `lyrics_along`), the search
+  variants, a search by the title (with the singer in brackets) and by
+  the video's first sung lines; another artist's lyrics only from
+  `ELSEWHERE_FITS` 50 % coverage. Tried offline on 80 videos: 37 of the
+  57 with a cached text found one (median coverage 73 %).
+- `video_lyrics.rescued_curve` / `scattered_out`: arrivals of one picture
+  scattered over the line (a flash of a moving background) are left out;
+  such a front counts only when it went through `RESCUE_COVER` 35 % of
+  the letter columns. 14 KaraFun videos: front lines 777 -> 1083; E.1
+  unchanged or better; videos without colour stay without.
+- `karafun_check`: a video with fronts in under `LINE_VIDEO_SHARE` 10 % of
+  its lines is timed by its lines (`line_times`), column `timing`.
+  READ_VERSION 2 (judged again from the kept measurements), FINISH 3.
+- C.3: `is_read` - punctuation at the start of an exact word, and a twin
+  (I/l) word confirmed by the lyrics, count as read (about 3600 words and
+  340 discs); an inner "?" of an exact word is tried as an apostrophe.
+- `cdg_done.settle_twin`: a disc at 100 % of a taken name - the same or
+  smaller one to `_to_delete\\karaokecd_twins`, a bigger one replaces.
+- `gui_watchdog.others_busy`, `work_queue.passing_fault`,
+  `lyrics_fetch.SLUG_MAX`.
+
+Included in v1.0.120:
+
+The owner (9 November): "Analyseer en maak verbeteringen om meer naar
+100% te brengen", the KaraFun song list out of the settings (with its
+files) and the download in its place, and "1.5.18 zit vast ... zorg dat
+dat soort dingen niet nog eens gebeurd".
+
+- C.3 regression: 776 discs fitted their lyrics about 36 points less
+  than on 5 November. The glyph table drifted: `remember_words` ran in
+  `keep`, `finish_song` and every pass, so word counts grew with every
+  pass, and `learn` voted from lyrics of another song. Now a word counts
+  once per disc (`remember_words` with a set), `final_pass` starts the
+  counts afresh (`forget_words`) and counts each kept disc once, and
+  `learn` teaches nothing below `OTHER_SONG`.
+- `SEARCH_FITS` 50: a song found by the disc's own lines
+  (`search_by_text`, in `lyrics_for` and `best_lyrics`) only when the
+  disc fits it (5 November: 185 of 298 such finds were another song).
+- Statuses `version` (60-70 % fit: repeats, other verses) and `no_text`
+  (discs "(No Graphics)").
+- `modules/song_catalog.py` and `private/karafun` gone; names come from
+  the file (`lyrics_fetch.search_variants` already asks with the first
+  artist, the singer in brackets and "X, The"). A sample of 300 KaraFun
+  videos: 93 names differ from the list's, mostly duets and films; their
+  K.1 finishes are made again once. `karafun_download.language_ok` tells
+  the language by the title's words against the word lists.
+- `karafun_download.build_group`: weekly on/off, next and last time,
+  "Nu downloaden" (`ask_now`: a round at once, also when off; after it
+  the week starts again, `after_round`).
+- `work_queue.ENDED_RUNS`: a run without a record that ran in this
+  program and ended (not paused) is over; its waiting rounds go
+  (`fail_orphaned_pinned`) and its claims never come back. 8 November:
+  the check of 1.5.18 for Lenovo was put back after the test had ended
+  and waited 16 hours.
+- Relay `server_setup.sh.in` 7b: the watch waits 60 s, mounts again only
+  after 3 failed looks in a row (then every 3rd), logs going and coming
+  once, `MAILTO=""`, PATH with `/sbin/e-smith`; mount `TimeoutSec=180`; a
+  watch with the counter set by hand counts as good.
+
+Included in v1.0.119:
+
+K.1 #113 (5 November): 178 of 8393 videos at 100%; 978 more read,
+confirmed and timed to the last word, but the site had over a tenth more
+lines (median 9 of 34). Tried on 60 of them and 30 complete ones: 46 of
+the 60 have no room where the lines left out could have been.
+
+- `karafun_check.left_out_room`, `LEFT_OUT_S` 3 s a line: lines of the
+  lyrics left out between two lines the video shows, where the video has
+  the time for them; `check` makes such a video complete when it is 0.
+
+Included in v1.0.118:
+
+The owner (5 November): "De tests zijn klaar. analyseer en werk naar
+100% liedjes". K.1 fell over twice at the finishing (AttributeError in
+`apart._run_child`: `karafun_check.lyrics_along` called
+`apart.run_function` without a context).
+
+- `lyrics_along(items, cancelled, context)`; `apart.run_function` runs a
+  job without a context in this process.
+
+Included in v1.0.117:
+
+The owner (4 November, the log of the evening: 45 rounds put back, 4
+answered twice): "Zorg dat duidelijk is wat waar bezig is. Als iets wordt
+teruggezet, moet het onderaan de todo lijst van die test komen om
+dubbelen te vermijden"; "mocht een resultaat toch nog komen, dan moet het
+wel weer uit de lijst gehaald worden"; the laptop stayed at home and on
+(its lanes fell silent at 20:34 - asleep or off the network).
+
+- **Names** (`_run_jobs.dress`): `#<run> <test> <label>`.
+- **Silent lanes** (`Queue.silent_holders`, chip "stil sinds HH:MM").
+- **Put back to the end** (`Queue._to_back` in `requeue_stale` and
+  `release`): the claim order is by file time.
+- **An answer after all** (`Queue.finish`, `_run_jobs.gather`): the round
+  leaves `jobs`.
+- **A round just taken** (`claim`: `os.utime` of the claim; the silent
+  shortcut of `requeue_stale` only for a claim seen at an earlier look;
+  the owner mark counts): 22 of the 45 were put back the moment a helper
+  took them.
+- **One helper per computer** (`tools.helper.replaced`,
+  `REPLACED_EXIT`): Probook ran two after its update.
+
+The owner (4 November): "ede viel uit. Die heeft de 'niet slaap' stand
+nodig. Tijdens update werkt dat niet meer en die duurde blijkbaar te
+lang".
+
+- `keep_awake.hold_during_update` (from `tools.helper.launch_update`):
+  with `keep_awake.flag`, a hidden PowerShell holds
+  `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` while
+  `installing.lock` is there and 2 minutes after, at most
+  `UPDATE_MAX_MIN`; not the helper's Python, which the installation may
+  replace.
+
+Included in v1.0.116:
+
+The owner (4 November): "Barwin10 doet nog steeds niets". After the
+update of 17:18 the main lanes of BarWin10, Pav, Probook and EDE had not
+taken a round 10-30 minutes after their start; the time from a lane's
+start to its first round had grown during the day from 1-2 to 8-16
+minutes (MiniPC3 16, LAPTOP 8). `Queue.claim` reads every waiting round
+once per process (`_waiting_job`), and K.1 had 7600 out: over the share
+that is the first minutes of every lane, the extra lanes included.
+
+- **K.1** (`karafun_check.AHEAD` 200): the feed hands out at most AHEAD
+  rounds beyond those answered (`fed`, `came`); the copies are made only
+  that far ahead (`made` with a maximum, `hand_on`).
+- **A run carried on with a feed** (`_run_jobs`): its waiting rounds are
+  taken back at the start (`log_feed_taken_back`) and come again with
+  the feed; `take_feed` skips a round answered in this run (`taken`).
+
+Included in v1.0.115:
+
+The owner (4 November, C.3 #106 given up after the update while helpers
+still worked on its rounds, #107 and #108 beside them): "Het lijkt me dat
+#108 moet beginnen als #107 klaar is die pas moet beginnen als #106 klaar
+is"; "Zorg in ieder geval dat het niet meer kan gebeuren. C.3 en K.1 zijn
+grote rondes ... dat ze programma updates/afsluiten/e.d. kunnen overleven
+zonder (veel) tijd verlies"; on BarWin10 "Ik had de stop gedaan. Toen het
+afsluiten te lang duurde heb ik het venster gesloten."
+
+- **A run per part** (`run_code.open_run(kinds=)`, `run_version(kinds=)`,
+  `close_runs(kinds=)` returning the records, `run_state`;
+  `_run_jobs` looks for the open run of its own kinds;
+  `tests_with_rounds` every open run of a test).
+- **No giving up after an update**: the block of v1.0.73 in
+  `cdg_survey.run` and `karafun_check._fresh_finishing` (v1.0.101) are
+  gone; reading and finishing take their version by their kinds.
+- **A run given up** (`work_queue.run_version(fresh=True)` ->
+  `Queue.end_run`): its waiting rounds go, its claims are marked
+  answered (their workers stop).
+- **Requeue**: a claim of a run that is done or closed is cleared
+  (`_run_over`), one a worker still reports working on stays
+  (`_held_by_working`).
+- **The last pass** (`cdg_survey.rounds_out`, `withdraw_finish_rounds(keep=)`):
+  its rounds still out after a restart stay and are its own again; its
+  folders all go when the pass is over; `FinalProgress.learned` -
+  no learning again after a restart.
+- **Helper**: after "stop now" `_supervise` adds no lanes any more.
+
+Included in v1.0.114:
+
+The owner (4 November): the message "CD niet afgemaakt in de laatste
+ronde ... No such file" (26 of 1385 rounds of the day done twice, the
+second time by a lane seconds after the first answered); "is er een
+mogelijkheid om die [webserver] te ontlasten (zeker als er toch geen
+webclients actief zijn)"; "Als er op de helper meerdere banen lopen, daar
+wel de knopjes van laten zien"; "ook het test-versie-nummer vermelden
+(#99)"; the KaraFun download with cookies (Firefox only: Chrome locks and
+encrypts them), "minimaal een week later pas weer", looked at "bij
+hoofdprogramma start (en dan iedere twee uur)"; murmel against Whisper on
+the Dutch songs of the top 2000.
+
+- **Rounds twice** (`work_queue`): `_clear_claim` tries the claim again
+  and, when it stays, keeps the mark "answered"; `requeue_stale` never
+  puts back a claim whose answer waits in `done` and writes every round
+  put back with why (`_say_back`); `run_jobs` sets a second answer of a
+  round aside (`taken`), marks a claim still held by another worker as
+  answered (that worker stops), and writes a round republished. The
+  cause is not known for sure; the log will say it.
+- **The relay rests** (`Publisher.live`, `rest_once`, `REST_S` 300 s)
+  while no web helper is there: answers, orphans, withdrawing, a start
+  asked and the program for helpers only - no rounds sent or weighed, no
+  mirroring, no logs.
+- **The helper window**: `_supervise(on_lanes=)` tells the window the
+  extra lanes; `helper_window.lane_block` - a main lane always, an extra
+  lane only while it works; the blocks in a `chip_row`.
+- **Run numbers**: `test_board.run_number` (from `run_jobs`), the blocks
+  `K.1 #105 ...`, "Bezig:" with numbers, "<code> is run #<n>"; every
+  test says "<code> draait: <name>" when it starts.
+- **KaraFun download** (private): `cookie_args` (Firefox when its cookie
+  database has a YouTube login - names only - else
+  `config\\karafun_cookies.txt`), `LOOK_MS` two hours, the next round in
+  the log; the list of links gone.
+- **E.10**: `top2000_folders` - the originals of E.7 whose lyrics are
+  Dutch, part "top2000".
+
+- **No sleep** (`keep_awake`, the owner's KeepAwake.ps1):
+  `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` from the
+  window's thread while the tick is on (`keep_awake.flag`).
+- **Connect again now**: `tools.helper._wait` writes `waiting_retry.flag`
+  while it waits; the window shows the button only then.
+
+Not in it: the Hugging Face token in the settings (only once murmel is
+really used).
+
+Included in v1.0.113:
+
+The owner (4 November): "geen extra banen maken als er niets is te doen";
+"Prio voor de volgende build. cdg naar 100%, karafun naar 100%"; murmel
+"ook zeker met een nederlands liedje", EDE has a token too; "alle tests
+uitzetten, het is nu een puinhoop ... bouw alles dat open staat".
+
+- **The row of blocks** (`chip_row.Chip` a QWidget that paints its cut
+  text, size hints cached; `ShareLayout` shows/hides "+N" only on a
+  change): seven stalls of 5-6 s in `setGeometry`/`sizeHint`.
+- **Stop all** (`work_queue.request_stop_all`, `stopping_all`,
+  `NO_RESUME`): `remote_start.stop_due` stops every test and forgets them;
+  the run loop takes no asked test while stopping; `_resume_tests` skips
+  the resume once when `commands/no_resume.json` is there.
+- **Extra lanes** (`extra_lanes.taker`, `light_waiting(accept=)`,
+  `decide` -1 without light rounds); `pc_compare` makes no rounds for
+  extra lanes; `fail_orphaned_pinned` fails a heavy round meant for one.
+- **Shut out for 3 hours** (`Queue.EXCLUDE_KEEP_S`, also the helper's own
+  memory `bad`).
+- **K.1**: the videos without a kept judgement are copied first.
+- **E.10** (`murmel_trial`): EDE in `HOSTS`; up to `DUTCH_SONGS` own songs
+  with a Dutch original, truth their lyrics (`lyric_words`, `measure`
+  without times), part "nl".
+- **C.3** (`cdg_survey.lyrics_for`): no lyrics by the names - the names
+  the other way round, then (last pass) by the lines read exactly.
+- **K.1** (`karafun_check.fill_times`, `FINISH_VERSION` "2"): a word of a
+  sung line without a time gets one between its neighbours.
+
+Included in v1.0.112:
+
+The owner (4 November, after the finished tests): "k.2 dus weg";
+"1.5.14, dus meerdere paden maken. Voor alle de beste pakken.
+Transcriptie/karaoke muziek uit origineel"; "E.8 beide doen en programma
+laten beslissen"; "1.5.21 uitzoeken"; "E.6 Laat het programma kiezen";
+"E.7 Kijk waar het verschil vandaan komt"; and of 3 November: new tests
+first on two songs, the row of blocks in the window.
+
+- **`modules/best_separation.py`**, separation way `best` (High and
+  Normal; falls back to clean music): the original in the ways of
+  `WAY_NAMES` (each in its own stems folder) and the voice by difference
+  when the project has its own karaoke; Whisper on each voice
+  (`difference.heard_share` of the lyrics) and on each music (words of
+  the lyrics heard + `separation_trial.dip_seconds`); the best voice and
+  music in `stems_original_best` with `choice.json`.
+  `pipeline._separate`, `original_stems_folder`.
+- **Trial** (`work_queue.Trial`, `TRIAL_SONGS`, `is_new_test`): a test
+  without history hands out the rounds of two songs first and the rest as
+  a feed once those came back without a fault; a fault ends it
+  (`StoppedEarly`, text `trial_failed`).
+- **Row of blocks** (`chip_row.ShareLayout`, `share`): divides its own
+  width, minimum width 0, "+N" for blocks that do not fit.
+- **Queue**: `requeue_stale` sees a claim whose files did not change for
+  `STALE_S` on the wall clock (`_silent_on_disk`; 4 November 92 K.1 rounds
+  lay 4-8 hours because the look came less often than `_LOOK_GAP_S`), also
+  in the feeding loop of a pool; `fail_orphaned_pinned` (a round for one
+  lane silent `PINNED_SILENT_S`); a round with `for` is not put in `hung`
+  after one hang (the second hang fails it, v1.0.110 never got there).
+- **E.4 lost by the update**: `report` of the window raises `Paused` when
+  the signal is gone, so the test resumes.
+- **K.2 gone**: `private/karafun_links` removed; the channel list
+  (`fetch_videos`, `videos`, `norm`) lives in `private/karafun_download`.
+- **1.5.21** (`video_trial.VARIANTS`, `text_check.STEPS`, `correct_words
+  (off=)`, `karafun_check.check(off=, vote=)`): every step left out once.
+- **E.6** (`video_on_original.choose_timing`): video or program by the
+  self-score (`CHOOSE_BY`), reported beside.
+- **E.7** (`sung_text`): the video's text is its sung lines once - the
+  lines shown before and after, title and credits made "both together"
+  16 % with lines up to 24 s off.
+- 1.5.14: the three karaoke models together need 24 GB (`BIG_WAYS`).
+
+Included in v1.0.111:
+
+The owner (3 November): the KaraFun channels looked at once a week and
+the new videos fetched "direct naar de juiste plaats met de juiste
+naamgeving", as a private part, not switched on before he gives his
+archive; no doubles; a better video may replace the old one, at 100 %
+only once the new one is at 100 %; K.1 at once for the new songs; the
+best sound and no mp3 at 100 %. And "kijk naar de lrclib meldingen".
+
+- **LRCLIB** (`lyrics_fetch.lrclib_raw`, `lrclib_fetch`, `_lrclib_choose`;
+  `FetchError.status`): the search answer holds the texts and times, so
+  the hit's own address (`/api/get/<id>`) is only asked when its word
+  times are missing from it. On 3 November that second question got 503
+  forty times in E.4. A 503 or 429 is asked once more after 30 s; a
+  search that did not answer at all is an error, not "nothing found".
+  E.4 (`synced_sources.ask`) keeps no "error" (an old one is asked again)
+  and says its errors in one line per run (`say_errors`).
+- **K.1 keeps the sound as it was** (`karafun_check.keep_sound`,
+  `sound_of`, `SOUND_SUFFIXES`; `make_mp3` and `MP3_RATE` gone): ffmpeg
+  `-c:a copy`, aac as .m4a, opus as .opus; the ledger says `sound`.
+  `from_hundred`, `cdg_videos` and `counterparts` read those too.
+- **A better video of a song at 100 %** (`mark_replace`, `replace_old`,
+  `replace.json` in `karafun_read`): `move_complete` puts the old text,
+  timing and sound in `_to_delete\karafun_read_replaced` only when the
+  new video is at 100 % itself.
+- **K.1 over some videos** (`run(..., only=, code=)`): a run of its own
+  with its own overview, for K.3.
+- **`private/karafun_download`**: once a week (`next` in
+  `config\karafun_download.json`; a day later when YouTube stopped it or
+  more than 200 were waiting) the channels anew
+  (`karafun_links.videos(fresh=True)`, now with the channel per video),
+  the names by `hernoem_regels.md` (`song_name`, `song_key`), the
+  languages by the KaraFun list and `bekend_in_nl.txt`, no doubles
+  (`plan`, `here`), yt-dlp per video as the owner's script (`command`,
+  stops after two googlevideo refusals), `put_in_place` (same -> aside,
+  smaller -> aside, better -> replaces, held in `wachtrij\karafun` while
+  K.1 runs), the list of links updated. K.3 (`run_read`) reads the new
+  videos, K.4 (`doubles`) lists doubles in the KaraFun folder. Off until
+  `config\karafun_downloaded.txt` is there and `"enabled": true`.
+
+Included in v1.0.110:
+
+The owner (3 November): "de knopjes wel op 1 rij houden, fit to size. de
+rest van de info kan ik zien met mouseover" and "haal de tekst eronder
+weg"; then the log check of the day.
+
+- **Blocks on one row** (`modules/chip_row.py`: `make_row`, `add_chip`,
+  `Chip`): a horizontal row with a stretch at its end; a block takes the
+  width of its text while there is room and gives way down to
+  `LEAST_WIDTH`, its text cut with "…" (`elidedText`), the whole text and
+  the old tip in its tooltip. The flow layout (v1.0.100) and `fit_height`
+  (v1.0.109) are gone: their next lines lay over the buttons, and from
+  15:06 to 16:35 the window stood still in `heightForWidth` (213 times).
+- **No status line under the buttons**: `MainWindow._status` and the
+  seconds counter that only fed it (`_tick_elapsed`, `_elapsed_timer`,
+  `_show_elapsed`, texts `busy_phase`, `phase_elapsed`,
+  `update_waiting_status`, `memory_high_short`) are gone; what only stood
+  there goes to the log view (`test_done`, the missing-files summary).
+  The progress block is `Fixed` in height, so the stop buttons keep theirs.
+  With the counter went what only it read: `step_times` learning how long
+  a separation takes (`timed`, `expected`, `note`, `current_left`,
+  `config/step_times.json`); `left_from_progress` stays for the bars.
+- **A round for one computer that hung there twice fails**
+  (`Queue.note_hang`, `PINNED_HANGS = 2`, text `queue_pinned_hung`):
+  1.5.23's comparison on MiniPC3 hung for 15 minutes again and again and
+  only MiniPC3 may do it, so the test never ended.
+- E.8: numpy's "All-NaN slice" warning of `nanpercentile` is caught (the
+  gain was 1.0 there already). `remote_start.look`: a held `status.json`
+  (the web site sends it on) is written at the next look instead of an
+  ERROR with a traceback (11 times on 3 November).
+
+Included in v1.0.109:
+
+- **A row of blocks as high as its blocks** (the owner, 3 November, a
+  picture after v1.0.108: only "MainPC-program" in the helper row). The
+  blocks were placed now, but the program's own block is wide, the others
+  went to the next lines, and in a window without room the row kept the
+  height of one line (the vertical layout does not ask a plain widget for
+  its height for a width): the next lines lay under the buttons.
+  `flow_layout.fit_height` places the blocks and sets the row's minimum
+  height to `heightForWidth` of its width; the helper row and the board of
+  the tests use it. v1.0.108 was built without the owner's "gogo" (his
+  remark: "Lees de regels"); he then asked to finish it.
+
+Included in v1.0.108:
+
+- **Helper blocks in sight** (the owner, 3 November: since the extra lanes
+  went from the window he saw one helper block, now none).
+  `FlowLayout._place` skipped widgets that were not `isVisible()`; a block
+  shown while its row was still hidden is not visible yet, so it was never
+  placed and kept its first geometry (640 x 480 at 0,0) - every block on
+  top of the first. Since v1.0.100 (the flow layout) that was "one"; with
+  the helper row read beside the window (v1.0.106) the first look came
+  while the row was hidden: "none". Now only `isHidden()` widgets are
+  skipped and `_show_helpers` invalidates the layout after every change.
+- **A carried-on run takes back what its test no longer asks for**
+  (`work_queue._run_jobs.drop_unwanted`, `Queue.withdraw(run, keep)`): once
+  a resumed run has asked for everything (the feed ended, or the jobs were
+  put out), its waiting rounds outside `wanted` go. On 3 November 1.5.21
+  (run 92) carried on without the KaraFun videos while some 2200 of its
+  KaraFun rounds still waited.
+
+Included in v1.0.107:
+
+The owner (3 November) had three open-source karaoke projects looked
+through for tricks (python-lyrics-transcriber, UltraSinger, VideOCR); he
+chose to build I2-I4, to measure I1 and I5 on a small sample ("nieuwe
+trucs/modellen niet over de hele set testen, er staat al genoeg werk"),
+and that 1.5.21 leaves the KaraFun videos to K.1.
+
+- **I2, words read run together** (`text_check.split_by_counts`, after
+  VideOCR's wordninja): the split with the lowest sum of `-log` of how
+  often each part is in the song's lyrics; a part only the word list
+  knows costs as if it were four times rarer than the rarest word of the
+  lyrics. Used after `split_in_words` (lyrics only) in K.1 and C.3.
+- **I3, a line put right in steps** (`text_check.correct_words`, after
+  python-lyrics-transcriber's handlers): only for words neither the lyrics
+  nor the word list confirm - `repeat` (a correction made before in the
+  same song), `split`, `letter` (the old `fix_words`), `sound`
+  (`cluster.phonetic_key` matches exactly one word of the lyrics), then
+  against the best lyrics line (`SequenceMatcher` >= 0.5): a gap of at most
+  four unconfirmed words becomes the lyrics' words with as many words
+  (`count`), the same letters without spaces (`joined`) or as many
+  syllables (`syllables`). It returns groups of read words and their new
+  words; `karafun_check.check` gives a group its read time, shared by
+  letters (`estimated`), and counts `put_right_by` per step.
+- **I4, the sites vote** (`lyrics_fetch.voted`): with three sites or more,
+  per word of the text the most alike line of every other site (>= 0.6)
+  votes; another word wins only with more votes than the text's own
+  (two against one). `check` also confirms a word that two versions have.
+- **1.5.21 without the KaraFun videos** (`karafun_check.is_karafun`, also
+  by `makers.json`) and `VideoResult.corrected`: the coverage once put
+  right as K.1 does, beside the plain one in the report.
+- **A reading follows the video** (`video_learning.adopt_tracks`,
+  `remember_content`, payload `content` = size and mtime of the source): a
+  moved or renamed video takes over what was measured under its old name
+  (the 34 moved and 37 renamed KaraFun videos of 3 November), in 1.5.21 and
+  K.1; a wider reading has its own (`@width`).
+- **The program ends when it closes** (`KaraokeTool.leave`: the atexit
+  hooks, the logs, `os._exit`): on 3 November the update to 1.0.106 gave
+  up because Python waited at its end for the pool of 1.5.21 that still
+  probed videos. `tools/self_update.py` ends a program that has not gone
+  after three minutes (`end_process`, its round was done) and installs.
+- **E.11, the video reader reading fewer pictures** (I1,
+  `modules/reader_tricks.py`, `video_lyrics.sight_with` with
+  `TRICKS = ("", "change", "change_mask", "stitch")`): 9 videos of E.2,
+  read start to end without kept readings; looks of the text reader,
+  seconds, the truth, and the lines read as when every picture is read. A
+  picture that did not change gets the readings of the last one read at its
+  own moment, so grouping and fronts see the same.
+- **E.12, pitch and silences** (I5, `modules/pitch_trial.py`): up to 5 own
+  songs with a hand timing of the original; Demucs vocals; note starts by
+  `librosa.pyin` and by SwiftF0 (`pip --target --no-deps swift-f0` in
+  `%LOCALAPPDATA%/KaraokeToolSwiftF0`, numpy and onnxruntime only) through
+  `note_onsets.note_starts_of`, held against the hand's syllable starts
+  (50 ms); word ends on a silence start and long syllables holding a
+  silence. The sixteenth-note split of UltraSinger has no truth here.
+
+Included in v1.0.106:
+
+- **A lane that starts no longer takes the round of another lane** (3
+  November, log check: on BarWin10 31 rounds fell over at the end since 1
+  November, "liep hier vast (het proces stopte abrupt)", each time just
+  after its extra lane started and said "Oude testcode van deze helper
+  opgeruimd: 1"). `run_code.tidy_local` took every folder in the helper's
+  `code` folder that the queue has no copy of - also `.round_<pid>_<ns>`,
+  the working folder of the round its cpu lane was doing; the round could
+  not write `answer.json.tmp`. With v1.0.105 such a crash shuts a computer
+  out of that kind for the test. Folders whose name begins with a dot
+  (working folders of rounds, copies being made) are no copies now and go
+  only after `ROUND_LEFTOVER_S` (two days).
+- **A busy log no longer ends the look at the web site**
+  (`relay.download_tree(..., skip_busy=True)` for `logs/helpers`): a log
+  held on the laptop (WinError 5, three times on 2 and 3 November) is left
+  for the next minute instead of ending the whole look with "web site for
+  helpers not reachable". Answers are still fetched whole or not at all.
+- **The window reads the helpers beside itself** (the watch showed 5-36 s
+  in `active_workers` / `_tidy_leftovers`, `stopped_after_update` and
+  `stopped_workers` after the update): `gui.gather_helpers` (no Qt) runs in
+  a thread of its own (`MainWindow._look_helpers`, one look at a time) and
+  `_show_helpers` draws the newest answer; `_log_silent_helpers` takes what
+  it found. The board read the whole test history once per test every few
+  seconds (`test_history._load`): it is kept while the file stays the same
+  (a write reads it anew).
+
+Included in v1.0.105:
+
+- **A computer on which a round crashed or failed is shut out of that kind for the test**
+  (`Queue.exclude/excluded/is_excluded/clear_excluded`, folder `excluded/`,
+  one file per test, computer and kind; every lane of the computer counts).
+  `_work` writes it when a round crashes or its answer is `failed`; a slow
+  or hanging round does not (the owner, 2 November). `take` refuses those rounds; `_run_jobs` clears them when the test
+  ends. One hung round is enough (the owner, 2 November).
+- **No computer left, the test stops** (`stranded`, looked at every
+  `STRAND_LOOK_S` in `_run_jobs`): a kind of round that waits while every
+  computer that could do it is shut out of it (or stopped, or gone) ends the
+  test through `early["why"]` / `StoppedEarly`, text `queue_stopped_no_helper`.
+  Only where a shut-out exists: helpers that are just not there yet are not
+  this.
+- **Models one after another** (`separation._separate_one_by_one`): an
+  ensemble (`a+b`) on a computer with under `ONE_BY_ONE_BELOW_GB` (12) of
+  memory makes each model in its own process and joins them with
+  `stem_blend`. The blends of the test rounds already did this.
+- **Helper install**: an update of a helper whose environment stands needs
+  1 GB (not 3) and is skipped, with the helper started again as it was, when
+  there is less (`:skip_update`); a lock counts as running only when it or
+  `logs\install_helper.log` moved in the last 20 minutes (`helper_start.bat`,
+  `install_helper.bat`, `helper._installing`) - no process id, a batch file
+  cannot give it reliably; `Queue.stopped_after_update` feeds a chip "waits
+  for restart after update (n min)" and a log line after 30 minutes.
+  A helper that skips its update tries again after every round (it sees the
+  newer version again); that costs a restart, not a round.
+
+- **The helper window's block shows the round's progress** (the owner, 2
+  November; only the helper program, not the main window):
+  `helper_window.lane_chip_text` gives "45% - 3 min left", past the estimate
+  "99% - running over (+12 min)", without an estimate "busy for n min"; never
+  above 99% while the round runs. The lane's name is the tooltip. (Before:
+  "cpu 45% 3 min", which read as the processor's load.) The main window's
+  chips are unchanged.
+
+- **An installation can be planned** (the owner, 2 November): `install.json`
+  takes `when` with `after_tests` (codes), `from` ("2026-11-04 06:00",
+  local time) and `when_idle`; every one set must hold (`self_update.when_of`,
+  `waiting_on`). Until then `Waiter.look` says `"planned"`: the program goes
+  on as usual (`INSTALL_WAITING` stays off); when it holds, the old way
+  begins (no new own rounds, own round done, install). A test counts as done
+  when it is no longer in `tests_running.json` (`test_panel.running_codes`).
+  No `when`: as before. The window has "Update plannen..."
+  (`modules/update_plan_dialog.py`) with the running tests as boxes, a
+  moment, "when nothing runs" and "cancel the planned update"
+  (`self_update.cancel`). Kept watch on: a run goes on through an update with
+  the version it began with (`run_code.run_version`), and helpers on either
+  version take its rounds (`too_new`) - guarded in `tests/test_v10105.py`.
+
+- **The window no longer stands still on the hourly look at new discs and
+  videos** (2 November: `gui_watchdog` showed "Het venster reageert al 1103 s
+  niet" in `cdg_watch.tick` -> `karafun_check.new_videos` -> `rglob` of the
+  videos folder on an unreachable storage; every hour at :39 it had already
+  stood still a few seconds). `cdg_watch.scan` (folder work, no state) runs in
+  a thread (`cdg_watch_scan`), the window's thread only collects the answer
+  every 3 s (`decide`, `act`); one look at a time. Then (the owner: new
+  files only come when Claude takes them out of `new`) the hourly timer, the
+  setting (`config/cdg_watch.json`, its checkbox and texts) and `look` were
+  removed: the program looks once two minutes after the start and when
+  `config/new_files.flag` appears (checked every 5 minutes, a local file; the
+  program removes it). Standing rule of the owner: remove what is superfluous
+  rather than keep it - build again instead of scanning for leftovers later.
+  Not looked at: the private watchers (`registry.watchers` of `remote_start`
+  and `relay`).
+
+- **At home the rounds for web helpers go on the storage directly** (the
+  owner, 3 November: "Thuis direct naar de opslag ... Dat scheelt drukte op
+  de slappe webserver"). Before, `relay.Publisher` sent every round with its
+  files and code, the program for helpers and the small files through HTTP
+  to the web site, which wrote them on its network storage (`KT_DATA`).
+  Now `storage_folder` derives that folder as the laptop reaches it from the
+  server settings it already has (`server.nas` + `server.data` under
+  `server.mount`: `//10.0.0.242/g` + `/kt_relay`), and `Storage` writes
+  there with the relay's paths: under a `.tmp` name first (the relay does not
+  show those), then in place with the time of its source, the record of the
+  round last. `Publisher.outlet` picks per look: at home (`not away(config)`)
+  and the storage there -> the storage; not at home -> the web site as
+  before; at home and the storage away -> nothing is sent, the rounds stay
+  here and are tried again a minute later (not through the web site: it
+  works on the same storage; the owner). Claims, answers, deletes and keys
+  stay with the web site (the PHP keeps those). The server mounts the share
+  as `www` with `file_mode=0664` (`server_setup.sh.in`), so what the laptop
+  writes there the web site can replace and remove. Helpers at home already
+  work on the storage directly; reading answers directly was left out (the
+  owner). Log: `log_relay_direct`, `log_relay_storage_held/_back`.
+- **A test carried on takes over the answers it already had** (the owner, 3
+  November: a test must be stoppable between rounds without beginning
+  again; he is not happy that an update had to wait so long - the code of a
+  test should stand apart from the program's version). The code of a round
+  has travelled with its run since v1.0.32 and a run is carried on after a
+  restart, but every answer leaves the queue when it comes (`take_answer`)
+  and only lived on in the test's memory: a carried-on run published every
+  round again. 1.5.21 (run #92) had 4421 answers that a restart of v1.0.103
+  would have done again (some 65 hours), which is why the update waited.
+  Now `keep_for_analysis` marks whether a round handed files
+  (`files`, from `out/<id>`), and `_run_jobs` of a resumed run reads its
+  analysis file (`kept_answers`) and hands the answers without files to
+  `on_answer` again (`"replayed": True`) instead of publishing those rounds
+  (fed rounds too); rounds with files (separations, CD readings) are done
+  again, since their files are gone once used. Answers kept before v1.0.105
+  carry no mark: those of `REPLAY_UNMARKED` (`video_read`, 1.5.21) count.
+  Log `log_run_replayed`. So a stop, a restart or an update costs only the
+  rounds being worked on.
+- **Documentation**: the README row of 1.0.105 stands above 1.0.104 again
+  and no longer speaks of an hourly look; the manuals say the same.
+
+Included in v1.0.104:
+
+- **Work of tests in a process of its own** (`modules/apart.py`, switched on
+  by the window like `ISOLATE_OWN_ROUNDS`): `apart.run_function("module:name",
+  context, report, cancelled)` writes a job, the child (`python -m
+  modules.apart job.json`) rebuilds the read-only context, calls the function
+  with a reporter and answers on a last protocol line (marked `\x1e`);
+  cancelling ends the tree. 1.5.2 (`check_all_projects` ->
+  `_check_all_projects_here`) and K.1's `lyrics_along` (`_lyrics_job`) use it.
+- **K.1 keeps its judgement per video** (`read_print`, `kept_read`,
+  `keep_read`): file size/time, `READ_VERSION` and the reader's corrections;
+  a video with a kept judgement AND a kept finishing gets no copy and no
+  round (`skip_kept`).
+- **Helpers in the window** (the owner: not all show): `updating` helpers
+  show (the chip text was there, the filter hid them); `Queue.silent_workers`
+  and `_log_silent_helpers` log who went quiet (minutes) and who registered
+  but never spoke. Registration: `Queue.register_helper/registered_helpers`
+  (`kt_work/helpers`), `tools/helper.register_helper` (installer's last
+  step, `--installed`), `Publisher.mirror_registrations`, the site accepts
+  writes under `kt_work/helpers/`.
+- **Helper:** button "try again now" (`retry_now.flag`, ends `_wait`);
+  `update_from_web` and `--web-update` (the installation from the web site when
+  the share's installer cannot be reached; `helper_start.bat` calls it when
+  `relay.json` exists).
+- **Web site:** `note_seen` (key last used), `duplicate_keys`, `dedupe_keys`
+  with a confirmation; `server_setup.sh.in` mounts with `soft,echo_interval=10`.
+- **Unknown pieces** (`modules/unknown_pieces.py`): `Table.apply` puts the
+  unknown glyphs of a reading in `song["unknown_pieces"]` (shape, letter only
+  when there is one hole and as many characters as glyphs, how: lyrics,
+  other, open - never a word); `cdg_survey.keep_finished` adds them to the
+  ledger `cdg_text/unknown_pieces/ledger.json`; `analyse` says general (same
+  letter on 3+ discs, 80%), single, mixed or open; `apply_general` votes for
+  general ones at the start of the final pass; pictures of the open ones.
+  K.1's `learn_pairs` logs general (2+ songs) against once.
+- **Counterpart timing** (`counterparts.adopt_timing`): at 100 %, only
+  without hand timing, the disc's word timing (lead off, on the project's
+  clock through the DTW map) becomes `timing_original.json`; the old file
+  stays in the history; 1.5.27's report names the projects.
+- **A project from a 100 % song** (`modules/from_hundred.py`,
+  `from_hundred_dialog.py`, button "Van een liedje op 100 procent..."): karaoke track,
+  `timing_original.json`, parody on the song's lines in `timing_auto.json`,
+  `karaoke_text.txt`; nothing existing is overwritten; hand timing never.
+- **Not at 100 % to the storage:** `tools/media_to_storage.py` (plan by
+  default; copy, size check, original to `_to_delete`; not while tests run).
+- Tests: `tests/test_v10104.py`.
+
+Included in v1.0.103:
+
+- **C.3's learning in a process of its own** (the owner, 2 November: the
+  tasks on the program's computer apart; the window hung for hours while
+  C.3 learned): `cdg_survey.final_pass` collects the discs that still
+  teach something and `learn_apart` hands them, with their lyrics, to
+  `python -m modules.cdg_learn_child job.json`; it keeps the table every
+  500 discs and prints "<done> <total>", which the program shows on the
+  board and in the log; the program loads the table afterwards. Switched
+  on by the window (`LEARN_APART`), like the own rounds.
+- Not in this version (still open, see volgende_build.md): 1.5.2 and
+  K.1's finishing step in the program itself, unknown pieces kept for
+  analysis, the unfinished videos and discs to Pav's storage, duplicate
+  keys and signing in at installation, a project from a 100% song.
+
+Included in v1.0.102:
+
+- **The program's own rounds in a process of their own**
+  (`ISOLATE_OWN_ROUNDS`, switched on by the window) and the program at
+  ABOVE_NORMAL priority (`gui.raise_priority`); heavy rounds
+  (`HEAVY_HERE_PREFIXES`) are left to the helpers while at least two are
+  there (`_helpers_there`). The work the tests do in the program itself
+  (C.3's learning, 1.5.2, K.1's finishing) is still in its process - next.
+- **Where the window hangs** (`modules/gui_watchdog.py`): a beat a second;
+  after 5 s without one the log gets the stack of the window's thread,
+  every 30 s while it lasts.
+- **Buttons whole**: as wide as their text, the status on a line below.
+- **Tried again**: the store three times 5 s apart (`REACH_TRIES`); a web
+  helper says the cause (`relay_cause`: key refused, server error, off,
+  no connection) and tries again after 1 minute twice before 10.
+- **The web server's storage watched** (`server_setup.sh.in` 7b): every
+  2 minutes through /etc/cron.d a write in the data folder, else mounted
+  again; `kt-relay-check` known to SME Server's configuration;
+  `index.php` says "storage not mounted or not writable".
+- **Idle extra lanes end** (`idle_exit_s`, `EXTRA_IDLE_EXIT_S` 300 s).
+- **A block per lane in the helper's window** (`lane_chip_text`): share
+  done and time left.
+- Also in this version (built in v1.0.101's source, not delivered then):
+  K.1's sheets read straight from the share, extra lanes look for work
+  every 45 s, every stop counts for the extra lanes.
+
+Included in v1.0.101:
+
+- **Less network on the program's laptop** (the owner, 31 October): a
+  finishing round of K.1 lets ffmpeg read the few frames of its sheet
+  straight from the share instead of copying every whole video to the
+  helper (5874 videos); extra lanes look for work every 45 s
+  (`EXTRA_IDLE_S`) instead of 15.
+- **Every stop counts for the extra lanes**: while "stop", "stop after
+  current" or "stop before" is asked, no extra lane is added and those
+  there end after their round.
+- **K.1 finishes with the new code after an update** (31 October: after
+  installing v1.0.100, K.1 carried on with its finishing run on the code
+  of 1.0.99): an open finishing run of older code is given up
+  (`karafun_check._fresh_finishing`); what was finished is kept per video.
+- **One model load at a time** (31 October, 1.5.22: "Cannot copy out
+  of meta tensor" and on every later song "Tensor on device meta"): while
+  WhisperX loads its aligner, new layers are made empty for a moment, and
+  the MMS model built meanwhile in another thread stayed empty. Both
+  loads go through `word_alignment._LOAD_LOCK`; an empty MMS model is
+  made again, and WhisperX's is loaded once more.
+
+Included in v1.0.100:
+
+- **K.1's finishing on the helpers, for real** (31 October: 13 videos a
+  minute - no faster than the program alone; one round done four times):
+  `NO_TWIN_CLASSES` (`vid:finish`, `cdg:finish`) are never twinned; the
+  program puts each video's lyrics from its own cache in the round
+  (`lyrics_along`, 8 at a time; a helper fetching them took 20-30 s a
+  video); every page of a sheet (`sheet_pages`: `<n>_1.png`, ...) is
+  kept and placed as `<video>_nakijken_<n>.png` (v1.0.99 lost them); a
+  round answered twice counts once in the bars.
+- **One owner per claim**: after the rename a lane makes `<id>.owner`
+  exclusively; two lanes of one computer both "won" the rename.
+- **Orphaned claims back sooner** (`ORPHAN_S` 180 s): silent while its
+  worker says it waits or does another round (after the restart of the
+  network on 31 October six rounds of K.1 waited 30 minutes).
+- **Old .tmp files leave the queue** after an hour (`TMP_LEFTOVER_S`).
+- **Renamed discs keep their reading** (`cdg_text.adopt_renamed`: same
+  size and time, the reading of a disc that is gone); 30 October 2338
+  renamed discs were read again.
+- **The window**: the blocks of tests and helpers wrap (`FlowLayout`)
+  instead of being cut off; done green, running yellow, waiting grey
+  (`_CHIP_WAITING`), nothing else; extra lanes only while they work; the
+  status line says which tests run now; both rows of buttons in one grid
+  with the same names.
+- **Extra lanes**: their stop is not announced nor listed as a neat
+  stop; none while a lane of the computer does a heavy round
+  (`heavy_busy`: Pav's rounds of E.9 stopped abruptly beside four extra
+  lanes); the load is measured by the computer's own lane only, and only
+  while there is work.
+
+Included in v1.0.99:
+
+- **Extra lanes** (the owner: take up to 100% when it can be done
+  nicely; measured in v1.0.98, switched on now): `modules/extra_lanes.py`
+  - `decide` starts one lane at a time while the processor stayed under
+  60% (5 samples a minute apart), 2500 MB is free and more light rounds
+  wait than extras run; lets the newest go above 92% or under 1200 MB
+  free; at most 4 (and cores - 1). Light: `cdg:finish`, `cdg:read` and
+  every kind measured under 30% in at least 30 samples
+  (`load_by_class.json`). Extra lanes run BELOW_NORMAL without the card
+  and stop after their round through `extra_stop_{lane}.flag`.
+- **Load in the log every 10 minutes** (`LOG_EVERY_S` 600), so the
+  effect of the extra lanes can be seen per computer.
+- **Progress of finishing steps** (`test_board.Phase`): K.1's finishing
+  loop has a block, the top bar and a log line every 200 videos.
+- **Forecast at the end of a test**: a round past its own time counted
+  as almost done, so the forecast fell to a minute while rounds were
+  open; now it counts at least 5 minutes or a quarter of its time.
+- **C.3 learns only what is new**: `Table.fully_learned` skips a disc
+  whose reading, intro and near-glyph parts were learned at this stamp.
+- **The right lyrics**: `lyrics_fetch.performer` takes the singer in
+  brackets ("8 Mile (Eminem)"); a film or collection name alone is no
+  artist to ask. K.1: lyrics that fit for less than 15% are tried again
+  with the other variants, otherwise the video goes on without lyrics.
+- **1.5.27 lead**: `signed_errors`/`disc_lead` (at least 5 words within
+  1 s), `hand_sung`/`auto_sung` against the sung moment.
+- **C.8**: a disc where the voice is heard on less than 15% is not
+  counted (no voice track).
+- **E.9 redesign**: the hand timing is of the owner's own text, not the
+  original words; truth is now `truth.json` of 20 CD discs of the C.8
+  set and `hand_original.json` of own songs; `compare` adds the best
+  constant shift; schufo's `torch.stft` patched.
+- **K.1 finishes on the helpers and keeps it** (the owner: the finishing
+  over the helpers too; keep and recycle since the big store): K.1's
+  finishing of 30 October took the program alone 8.5 hours at 11 videos
+  a minute, every video again. Now `karafun_check.finish_on_helpers`
+  hands out rounds of 10 videos (`karafun_finish`, class `vid:finish`,
+  light - extra lanes take them); each video's outcome and sheet are kept
+  in the store (`kt_data/karafun/finished`, `fingerprint` of the reading,
+  the names and `FINISH_VERSION`), so a video with the same reading is not
+  finished again; the program only moves and writes afterwards.
+- **E.10 murmel-flash** (`modules/murmel_trial.py`): murmel-flash against
+  Whisper large-v3 on the Demucs vocals of the own songs (original words)
+  and 20 CDs; word error rate, words heard, starts within 0.3 s. Installed
+  with `pip --target --no-deps` plus only what the program lacks (never
+  torch/numpy); gated weights - "no access" until the owner has access
+  and `hf auth login` on MainPC and Pav.
+- **E.6/E.7 with the lead off**: `video_on_original.compare` adds the
+  median difference and the share within 0.3 s with it taken off (shown
+  in brackets).
+- **PyTorch below 2.9 in the installers** (torchaudio 2.9 removed
+  `forced_align`/`MMS_FA`; WhisperX pins torch 2.8): a new computer no
+  longer gets a torchaudio without the aligner.
+- **Package updates** (the owner: install what is useful, everywhere):
+  `requirements.txt` asks librosa 1.0 (pyin about 4x faster for the note
+  onsets; onsets, chroma, beats, MFCC, DTW and resampling identical to
+  0.11 on a trial, one pyin frame of 345 voiced differently), pillow 13
+  (security fixes, faster conversions), numpy 2.5.4 and ctranslate2
+  4.8.4 (overflow guards); every computer takes them at its next
+  installation. Held back: torch 2.15/torchaudio 2.11 (torchaudio 2.9
+  removed `forced_align` and `MMS_FA`, and WhisperX pins its torch),
+  PyAV 19 (breaks faster-whisper, see v1.0.33) and PySide6 6.12 (no gain
+  found). The full suite passed with the new versions.
+
+Included in v1.0.98:
+
+- **Tests no longer fall over together** (29 October 11:09: E.8, 1.5.22
+  and E.9 at once): `work_queue._tell_watchers` removed the same dead
+  bar from several test threads; now under a lock.
+- **C.3 towards 100%** (C.3 of 29 October: 10060 discs, 94.5% exact,
+  109390 words to check - 53076 with an unknown glyph, 34627 with a glyph
+  of two possible letters, 21676 read but unconfirmed):
+  - `cdg_glyphs.is_read` took every word with "?" for unread; in an
+    exact word a trailing "?" is the disc's question mark (10682 words,
+    1066 discs only for that).
+  - `counts_as_read`/`is_screen_text`: count-ins ("321"), bar counts,
+    "instrumental", the maker's name and web address are no sung words
+    (3540 words).
+  - `cdg_text._respell`: a word not read exactly that stands where the
+    found lyrics line has a word it looks like (`POSITION_ALIKE` 0.6) is
+    that word (`filled="position"`, confirmed by the lyrics); the last
+    pass counts the words read after the comparison.
+  - The learning of the last pass (14 hours on 28-29 October) logs its
+    progress every 500 discs, keeps the glyph table (so a stop does not
+    begin it anew) and lets the window have its turn after every disc.
+- **C.8 measures against the sung moment** (on all 13 discs measured the
+  colouring ran 0.12-0.41 s ahead of the voice, median 0.26 s): the
+  disc's timing moved by its own lead (`lines_sung`, `words_sung`, `lead`);
+  on 13 discs 60/64% of lines/words within 0.3 s became 85/86%. C.8
+  gives the language of the lyrics; WhisperX aligns a language without an
+  aligner as English (`word_alignment.FALLBACK_LANGUAGE`; Whisper took Ray
+  Charles for Somali).
+- **K.1 towards 100%** (K.1 of 29 October: 3659 videos, 92.3% of
+  881305 words confirmed, 90.6% timed, 0 at 100%; to check 68154
+  unconfirmed words - 29938 of them in the 162 videos without lyrics,
+  where even "the" stood unconfirmed - and 63737 without a colour front,
+  "Music", "Publishing", the title): the word list of the language of
+  what the video shows when there are no lyrics; lines without a colour
+  front before the first sung line, after the last, or of the credits
+  (`is_credits`) are the screens around the song, not counted; a video
+  may miss a tenth of the lyrics' lines (`MISSING_SHARE`, as for the
+  CDs), and one whose song no site has is complete when every word is
+  confirmed and timed.
+- **The board of tests** (the owner): `modules/test_board.py` - a block
+  per test and process: yellow running (count, share, time left), green
+  done, grey waiting, and "everything ready at" with "±" estimates (an
+  unknown test counts `DEFAULT_S` 3 hours); "ready at" only when one thing
+  runs, else "takes another". The grey chips of the old work slots are
+  not shown any more.
+- **The load measured** (the owner: they can work harder):
+  `modules/load_watch.py` - processor, memory and card of the whole
+  computer every 10 s, a log line a minute, in the status of every worker
+  (shown behind the helper in the window) and per kind of round mean and
+  peak in `load_by_class.json`. The next build uses it to add rounds.
+
+Included in v1.0.97:
+
+- **The program's "stop after current" is for the program alone** (the
+  owner, 28 October: MainPC needed a reboot; the helpers should wait
+  for work). `work_queue.request_pause()`/`pausing()`: `run_jobs`
+  takes no own round any more and, with none running, raises `Paused`
+  (a BaseException, so no `except Exception` of a test takes it); the
+  rounds stay in the queue, the run stays open. The window ends the
+  test without a report, keeps `tests_running.json`, starts no next
+  test, and the tests go on at the next start. "Program + helpers: stop
+  after current" tells the helpers and pauses the program the same way
+  (before, the tests ended with what they had - C.8 "done" with 0 of 60
+  measured and gone from the tests to resume).
+- **A test asked again while it runs** (K.1 for the 612 new KaraFun
+  videos was thrown away): `test_panel.ask_again` writes it in
+  `tests_running.json` (`again`), `done_running` returns True for it and
+  the window starts it once more; kept over a restart
+  (`remember_running(again=)`).
+- **No run holds every computer** (C.8: no round in 10 hours while 3000
+  rounds of K.1, priority 3, waited; C.3's last pass kept MainPC from
+  own rounds, as wanted): `fair_order` puts the rounds of a run with
+  `FAIR_SHARE` (60 percent) of the computers on it after the rounds of
+  the other runs (`Queue.claimed_runs`).
+- **An older helper does not keep the program from its rounds**:
+  `_can_take` leaves a round of a newer test to helpers of that version
+  (B778), so `helper_could_take` no longer counts them.
+- **1.5.27 reads a counterpart without lines itself**
+  (`counterparts.read_now`): Escape still had 0 lines because the test
+  waited for C.3.
+- **C.8 prepares faster**: `cdg_truth.read_disc` takes what C.3 kept of
+  the disc (`kept_reading`) before reading it anew (C.8 read its 60
+  discs for 1 h 45 on MainPC before its first round went out).
+
+Included in v1.0.96:
+
+- **Discs without lines** (C.3: 70 discs read to zero lines, Escape the
+  counterpart of the owner's project). Those discs draw their text in
+  one go with "tile block" instructions over a picture that is already
+  there, not with XOR. `cdg.read(data, redraw=True)` also takes a block
+  that is drawn anew over the same shape as a change of the line;
+  `read_song` tries it when the normal read finds nothing (Escape: 0 →
+  91 lines). `cdg_text.is_kept` no longer counts a kept file with no
+  lines as done, so C.3 reads those discs again.
+- **The language from the lyrics** (1.5.22 reported "?" for every own
+  song): `jamendo_trial.lyrics_language` takes the language of the
+  lyrics when no language was chosen, for the report and for Whisper.
+- **Why B800 changed nothing**: `_starts_on_voice` counts per song how
+  many lines it looked at, had no candidate, were too small to move and
+  were moved, in the log (`log_voice_start_why`).
+- **A round for more than one computer**: `for` may hold a list
+  ("MainPC,Pav"); `addressed_to(job, worker, here=False)` for the lists
+  that are not about this computer.
+- **A new address of the main program is taken at once** (the owner:
+  EDE had its own local path as the main program's address; he set
+  `\\10.0.0.18\Tools\karaoketool`, but it was not picked up soon
+  enough and he restarted the helper). The lane's switch watch reads
+  `share.txt` at every check; a changed address ends the lane after its
+  round (at once while waiting) and the start takes the new one
+  (`helper_share_changed` in the window).
+- **No good connection: the place AND the web site** (the owner: EDE
+  stood still meanwhile; after every round look at the main program's
+  place first, without a round both every 5 minutes, the place first).
+  `helper._live(share)`: a share counts only when a round waits or is
+  taken there, or another computer said something there in the last
+  `LIVE_S` (10 minutes). `session` tries the web site for a found share
+  where nothing happens, and serves the share after all when the web
+  site does not answer. The lanes' switch watch counts a share only
+  when it is reachable AND live: a lane on the web site goes back after
+  its round when the place has work (looked at every 30 s), a lane on a
+  quiet place goes to the web site after `SWITCH_S` (5 minutes).
+- **E.9, other singing aligners** (the owner: try every aligner that is
+  allowed, only on MainPC and Pav, with how much they take). New
+  `modules/aligners.py`: LyricsAlignment-MTL (Baseline, MTL, MTL_BDR),
+  lyrics-aligner (Schulze-Forster, g2p_en instead of the CMU web
+  service) and LyricsAlignment-Multilingual (phonemizer + eSpeak NG, on
+  the Demucs voice) are installed on the helper in
+  `%LOCALAPPDATA%\KaraokeToolAligners` (code from GitHub, missing
+  packages with `pip --target` behind the program's own), each run by a
+  runner of our own in a process of its own that reports its peak
+  memory and GPU memory. The truth is the hand timing; the aligners get
+  its words as their text, so word n is word n. SOFA and AutoLyrixAlign
+  are only reported (no English/Dutch model; Linux and Kaldi).
+
+Included in v1.0.95:
+
+- **Discs towards 100%** (the owner: solve the small remains and let the
+  program do it from then on). A sample of 700 discs of C.3 (27
+  October) left 2140 words not read exactly, ~750 with a glyph standing
+  for other letters ("everytbhing", "drllft"), 543 held words with dots,
+  290 with punctuation stuck to them, 167 censored, ~1270 other.
+  `text_check.forms` now finds held words, stutters, quoted words and
+  British/American spelling; `confirmed` takes a censored word as the
+  lyrics' word; `joined_pairs` adds two lyrics words written as one;
+  `split_in_words` splits a word written without its spaces into the
+  lyrics' words; a word of glyphs known for long (`TYPO_VOTES`) that is
+  one letter from exactly one lyrics word is the disc's own typo
+  ("disc_typo"). `Table.learn_near` (in the last pass's learning) votes
+  for the letters a glyph must stand for when exactly one glyph of a
+  word keeps it from a lyrics word - disc after disc that puts the
+  glyph right. `lyrics_fetch.fetch_reference` asks the other ways a song
+  can be called (`search_variants`) when no site had it; the old body is
+  `fetch_one`.
+- **Helpers in sight** (the owner: not every active helper was shown).
+  BarWin10 said nothing for minutes while it looked for a round among
+  2000 over the network, EDE (through the web site) for two hours during
+  a long round. `work_queue.work` now has a keeper that says the last
+  status again every 45 s (`Queue.refresh_status`; through the web site
+  too). Leftover `.tmp` statuses and `.alive` beats without their round
+  older than a day are tidied.
+- **A helper that stopped neatly goes from the window** (the owner), and
+  says so once in the log.
+- **"Remove after stopping"** (the owner): the helper's remove button is
+  a tick that goes with "stop now", "stop after this round" and "stop
+  before"; it stays over an update.
+- **The laptop first** (the owner: EDE was in the laptop's network but
+  worked through the web site, which was off). Every helper looks for
+  the laptop first, also one installed from the web site; the laptop
+  tells its shares in `laptop.json` (`own_shares` from `net share`),
+  which a helper of the web site learns (`remember_laptop`); a lane on
+  the web site goes over to the laptop after its round when it can reach
+  it.
+
+Included in v1.0.94:
+
+- **Quiet logs.** The first 1.5.27 (27 October, 00:21) wrote 35,000
+  lines of numba's compiler at DEBUG into `logs/2026-10-27.log` (4.4 MB
+  in two minutes): the root logger writes everything at DEBUG and
+  librosa's chroma compiles through numba. `logger.QUIET` keeps numba,
+  llvmlite, matplotlib, PIL, urllib3, h5py and fsspec at WARNING.
+- 1.5.27's first run: Walking On Sunshine finished to 100% at once;
+  hand timing within 0.3 s of the disc: Lied_K 86%,
+  Lied_J 83%, Lied_Q 78% (the second Jailhouse disc 63%),
+  Walking On Sunshine 37%, Black Or White 34%, Copacabana 29%; Escape
+  has no lines read yet.
+
+Included in v1.0.93:
+
+- **Counterparts** (the owner: a project's song as a karaoke CD or a
+  KaraFun video is its counterpart - "daar hebben we mijn timing en de
+  cd versie(s)" - and those come first). `counterparts.find` matches
+  every project's credits (`pipeline.song_names`) to the discs and
+  KaraFun videos, also when a disc has artist and title the other way
+  round ("Jailhouse Rock - Presley, Elvis"); `config/counterparts.json`
+  links what the names do not show (Lied_L: "Home to Bel-Air" is
+  "The Fresh Prince of Bel Air"). On 26 October: 7 projects with a disc,
+  one with a KaraFun video. C.3's last pass takes their discs first
+  (`final_pass(first=)`), and 1.5.27 finishes a disc that was only read
+  at once, then lays the project's karaoke on the disc's music (chroma
+  and dynamic time warping, two recordings of one song) and holds the
+  line starts of `timing.json` and `timing_auto.json` against the
+  disc's. Measured by hand that evening: Lied_Q 78% within 0.3 s
+  (median 0.21 s), Lied_J 83% (0.20 s), Copacabana 29% (0.38 s).
+- **An intro and an outro without a logo** (the owner: artists, title
+  and the singers' legend; and the outro, so the song does not end
+  abruptly). `render_video(intro=)`, on by default; without a logo the
+  title, credit and legend stand in the middle and the outro shows the
+  artist too. The measuring renders of E.1 keep `intro=False` when their
+  style has no intro. C.4's videos made our way (no logo) get the intro
+  now as well.
+
+Included in v1.0.92:
+
+- **E.8, the voice as the original minus the karaoke** (next step of
+  better listening). `difference.find_lag` lays the karaoke on the
+  original (onset envelopes, then the samples), `voice_by_difference`
+  fits the karaoke's level per frequency on the quiet quarter of the
+  frames and takes it off with a soft mask (the original's phase kept).
+  The round (`difference_round`) makes this voice and the Demucs voice of
+  the original and lets Whisper hear both; the report gives per song the
+  lag, how much energy is left and the share of the lyrics' words heard
+  in order on each. On a synthetic song the lag came within 10 ms and the
+  error of the voice fell to under half of the original's.
+- **A newer reader looks again only where it was unsure** (the owner:
+  look again only where letters were not recognised). `video_lyrics.
+  sight_again` reads with the given reader only the stretches with
+  readings below `SURE` (0.9), keeps the sure ones; `read_video(again=)`
+  uses it on the kept sightings, and K.1's "measure again" sends the
+  newest reader (`rapid3`, where installed) with every round.
+- **1.2: a hand link with a gap** (open since September): linking a
+  lyrics word to found words 1, 2 and 4 put found word 3 far to the
+  right (`top_col` `[0, 1, 2, 7, 3]`); `_relayout` now gives every found
+  word inside a group its column in order.
+- Checked: the intro of Lied_A - it comes from `logo.*` in the
+  project's input; the project has `logo.png` now (no logo, no intro,
+  since v1.0.28).
+
+Included in v1.0.91:
+
+- **C.8, listening against the karaoke CDs with vocals** (the first step
+  of better listening and transcription: the discs with vocals as a
+  truth set). 543 discs "(with vocals)" have their music beside them; a
+  disc's word highlight is a hand timing on that very music, so no map is
+  needed (C.1 has to lay a disc on an original first, and only 20
+  originals exist). `cdg_vocals` keeps a fixed set of 60 (discs read
+  completely first, then spread over the alphabet) in `c8_set.json`,
+  makes their karaoke through E.7's rounds (`alone_round`) and measures
+  with C.1's `measure` against `truth(song, identity)`; a disc whose
+  heard words lie on another tempo than 1 (another recording) is left
+  out. It also counts the share of the disc's words Whisper heard.
+- **1.5.22 against the original's word timing** (v1.0.87 made it
+  possible to time the original's words apart): `own_folder` writes
+  `hand_original.json` from `timing_original.json` (on the original's
+  clock, `o_start`/`o_end`), the round pairs the made lines with it too
+  (`"original"` in the answer), and the report adds a table. A song
+  without it keeps its key (no new measurement for nothing).
+- **Only where letters were not recognised** (the owner: when letters of
+  a CD or a KaraFun video were not recognised, look again only there,
+  not the whole file; once in a final state everything can be done
+  again). The picture of a disc is read once (`cdg_text`, per reader
+  version) and of a video once (its tracks), so looking again is
+  already only the recognition; now C.3's last pass also leaves a disc
+  that was finished completely before as it is, unless "measure again"
+  is ticked.
+- Checked: the renaming points of 24 October (Aqua - Barbie Girl,
+  Ariana Grande, Adele Brits 2011 live, Alexandra Burke) were all done on
+  26 October.
+
+Included in v1.0.90:
+
+- **The time buttons go round** (the owner): `QTimeEdit.setWrapping`
+  in `stop_before.ask` - up past 23 is 0, down past 0 is 23, the minutes
+  likewise.
+- **Stop before survives an update** (the owner: "Het stop voor signaal
+  moet een programma update overleven"). The program kept the moment in
+  memory only and a helper wiped `stop_before.json` at every start; a
+  helper whose lanes ended for an update with a moment set even closed
+  instead of updating. Now `stop_before.remember`/`remembered` keep the
+  program's moment (and "everyone") in `logs/stop_before_program.json`,
+  put back on the buttons after the start; `clear_flags(keep_before=True)`
+  at a helper's start keeps a moment still to come, and `serve` updates
+  when the moment has not come yet.
+- **What the program does** (the owner: "MainPC laat niet zien waar die
+  mee bezig is ... Ook als het alleen maar verdeel taken zijn"). On 26
+  October it made K.1's copies of 600 new videos for over an hour while
+  its chip said only "Geen eigen ronde". `work_queue.set_doing`/
+  `doing_now` per thread: `_run_jobs` says how many rounds are done and
+  out, `finishing_here(test)` names the test, K.1 counts its copies; the
+  line beside the bar, the program's chip and its status file
+  (`"doing"`) show it. K.1 now hands out its rounds through `feed` while
+  a thread makes the copies.
+- **A neat stop is reported** (the owner: helpers have to report that
+  they stopped neatly, so they are not missed). `serve` writes a
+  "stopped" status per lane with `why` (stop, finish, before, update,
+  switch, ended) and `stopped_at`, also through the web site;
+  `Queue.stopped_workers` gives them for twelve hours and the window
+  shows a grey chip; `helpers_alive`/`helpers_idle` no longer count a
+  stopped helper. The program writes one too when it closes for "stop
+  before".
+- **Rounds of a web helper that left** (the owner: with no web helpers
+  the rounds on the web site must not be forgotten): `Publisher.
+  return_orphans` puts a round claimed by a web helper that stopped or
+  fell silent back here after three minutes and marks it on the relay,
+  instead of waiting for the relay's half hour.
+- `docs/hernoeming_B299_B300.md` (finished) left the docs.
+
+Included in v1.0.89:
+
+- **The program idle during C.3's last pass** (the owner: MainPC had
+  done nothing for a while while a helper waited). `finish_on_helpers`
+  ran inside `finishing_here`, so `resting()` held back every own round,
+  also those of K.1 and the 1.5 tests (1816 K.1 rounds waited). The
+  hand-out now runs inside `work_queue.handing_out()`, which lifts the
+  rest for that thread while it only waits for the helpers.
+- **Old helper statuses** (the Pav worker that was switched off): a
+  status file older than `STALE_WORKER_S` (seven days) is removed by
+  `active_workers`; Pav-gpu.json and Pav-cpu.json were moved to
+  `_to_delete\stale_workers_20261026` by hand.
+- **Tab 2 in one row**: 2.5 Open video, 2.6 Verzamelen en kopiëren,
+  2.7 Karaoke-CD's naar video's (the owner could not find the last one
+  at the bottom of the tab).
+- **Per customer on the storage** (the owner: "Het moet per 'klant'
+  bijgehouden worden ... doe maar op de opslag"). Without an output
+  folder a profile's videos go to `KaraokeTool_klanten/<name>` beside
+  `KT_overflow`; `write_catalog` keeps `catalogus.json`/`.csv` with the
+  facts of every video that is there (artist, title, version, language,
+  duet, duration, source, quality), the start for lists and a player.
+
+Included in v1.0.88:
+
+- **C.3's last pass after a restart** (the owner: "Het cdg niet kunnen
+  vinden is ook bij lokale helpers"). Every restart of 26 October (the
+  updates to 1.0.85, 86 and 87) began the last pass anew, and
+  `finish_on_helpers` emptied the shared `files/cdg_finish/c3` first -
+  while the rounds of the pass before still waited in line. Every helper
+  that took one read "No such file" for each of its twenty discs (EDE
+  280 times, PAV 82, Probook 60 that day); 531 such rounds of v1.0.86
+  still waited beside the 532 of v1.0.87 and were set aside by hand.
+  Now `withdraw_finish_rounds` takes the waiting rounds of an earlier
+  pass out of the line and removes their files (not those of a round a
+  worker is on), and every pass has a folder of its own
+  (`cdg_finish/c3/<moment>`); the folder goes when the pass is done.
+
+Included in v1.0.87:
+
+- **The original's own word timing** (the owner: "Appart kunnen opslaan
+  van de woord timing van de originele tekst (voor testen en eventueel
+  maken van een karaoke versie van het origineel) en de woord timing van
+  de eigen-karaoke tekst"). The editor's original lane had words only
+  for show, spread evenly over the sentence; now `original_view_cells`
+  draws the words an original carries (`words`), and in the word view
+  `TimingCanvas._move_original_word` moves or stretches one between its
+  neighbours, on the original's clock (the karaoke lines stay). Moving
+  a whole original sentence takes its words along. **Save original word
+  timing** writes `settings/timing_original.json`
+  (`pipeline.save_original_word_timing`: the karaoke clock of the editor
+  and the render, and `o_start`/`o_end` on the recording's own clock for
+  tests; the previous version kept by `history`). The editor puts the
+  kept words back (`attach_original_words`, by line number and text),
+  and a video with the original lyrics uses them
+  (`_render_timed_lines`). The hand timing of Doet_50_nou_pijn stays
+  the karaoke text's.
+- **K.1 keeps only the sound** (the owner: "niet de video bewaren in de
+  read directory ... alleen onthouden dat die al is geweest met hash en
+  kwaliteit ... alleen het geluid van de video in mp3 formaat"):
+  `move_complete` writes the mp3, the text and the timing, keeps the
+  video's facts in `karafun_read/read.json` (`video_facts`: name, size,
+  sha256, picture and sound) and moves the video to
+  `_to_delete/karafun_read_videos`; a video of a size the ledger knows
+  is hashed and, when it is the same file, set aside without reading
+  (`known_video`). C.4 takes the mp3 and its timing as the KaraFun
+  source.
+- **Priorities** (the owner: "Karafun video omzetten prio na cdg" and
+  "geen hoge cdg prio meer, alleen nog voorrang"): K.1's rounds carry
+  priority 3, after the CDs' 5; `PRIORITY_KINDS` is empty, so the CD
+  rounds no longer keep slower computers from other tests.
+- **No limit on a round here** (the owner: "Dat een test taak ronde
+  langer dan de 15 minuten loopt is geen probleem, voor de update"):
+  v1.0.86's `too_long_here` is gone.
+- **The new folder**: 310 KaraFun videos - 87 placed, 187 the same as
+  one there, 50 with a CD version (CD before KaraFun), 6 smaller than
+  the one there, 1 larger (replaced).
+
+Included in v1.0.86:
+
+- **Updates after the current round** (the owner: "Helper updates niet
+  direct, wel gewoon na huidige taak laten zodat geen tijd verloren gaat"
+  and "De update na huidige taak ook voor hoofdprogramma"): the v1.0.85
+  stops in the middle of a round are gone again, for the helpers and for
+  this program.
+- **A quarter of an hour at most** ("zorg dat alle tests in stukken van
+  maximaal 15 minuten worden gedeeld"): `work_queue.too_long_here` - this
+  program takes no round expected to take it longer than
+  `MAX_OWN_ROUND_S` (900 s) while a helper is there, so an update waits
+  at most that long. In the speeds of 26 October only one kind went over:
+  `jam:baseline` on the laptop (81 minutes; 8 on the fastest helper).
+  The work a test does here between rounds does not hold an update
+  back: C.3's last pass and C.7 keep what they did as they go.
+- **No test begun twice** (the owner: "Het gebeurt vaker dat een gelopen
+  test weer begint"): `tests_running.json` was only removed when the
+  whole run ended, so every restart began every test of the run again
+  (C.7 three times on 26 October). `test_panel.done_running` takes a
+  finished test off, `add_running` puts on a test put in line during the
+  run (those were lost at a restart).
+- **C.3's last pass through the web helpers**: the helper on EDE showed
+  "No such file" for every disc - the readings were named in a list in
+  the payload and the publisher only sent the paths at its top. Paths in
+  lists and dicts are sent now, the round names its folder and the hand
+  labels, and a round that finished nothing is a failure (done again
+  elsewhere) instead of an answer without discs.
+- **The web helpers** (the owner: "Weblinks wel prioriteit geven op
+  rekenwerk met weinig netwerk verkeer"): the publisher sends the waiting
+  rounds with the fewest bytes per second of work first
+  (`Publisher.weight`, `choose`), and no more than `WEB_AHEAD` and two per
+  web helper at a time (`room`) - before, every waiting round went up.
+- **C.7 goes on where it was**: `song_tags.Done` keeps every file done
+  with its size and time.
+- **The server script**: a missing user is asked, a credentials file
+  without a user is made again, cifs-utils is installed when missing,
+  the journal is shown when the mount fails, the page is checked at
+  `/<ibay>/<folder>/` unless the ibay is Primary (the 403 of 26 October),
+  Primary is never made, and Primary is the default ibay.
+
+Included in v1.0.85:
+
+- **Switching web sites** (the owner: "Ook de mogelijkheid om van site te
+  wisselen. Groenzwartereiger.nl is nu niet bereikbaar vanwege ip change
+  na server upgrade ... Site wordt tolot.net/karaoketool"). The program:
+  `relay.json` keeps `sites` (per name the address, keys, home folder
+  and server side) and `site` (the one in use, whose settings stay at
+  the top so every reader stays as it was); `known_sites`, `use_site`,
+  `switch_site`. The settings show a list of sites and **New site...**;
+  switching writes at once and offers the helper key to the helpers of
+  the share; the program's own publisher follows at its next start.
+- **The helper switches too** (the owner: "En dus ook in de helper de
+  mogelijkheid om site en interne hoofdprogramma ip te wisselen").
+  `helper_settings.sites` - the site in use, the kept ones and those of
+  the backups an installation left; `write_web` keeps the old one among
+  them. `known_shares`/`write_share` keep every address of the main
+  program (`shares.json`); the window offers them in a list. The
+  helper's session reads `share.txt` at every look, so a new address
+  counts within a minute while it looks for the laptop.
+- **Installing over a helper** (the owner: "Client herinstallatie terwijl
+  het er al staat zou nieuw instellingen mee moeten nemen en oude als
+  backup houden"): the installer the site gives copies `relay.json` to
+  `relay.json.backup_<moment>` before it writes the new one.
+- **Stopping in between for an update** (the owner: "Tests zo maken dat
+  ze tussendoor te stoppen zijn. Zodat nieuwe updates niet hoeven te
+  wachten tot een hele test of proces af is"). The program: while an
+  installation waits (`INSTALL_WAITING`), its own round is given back to
+  the queue (not counted as a try) and left running in the background
+  until the program closes. A helper: every `UPDATE_LOOK_S` during a
+  round its beat asks whether a newer helper waits; then the round's
+  processes are stopped (`on_lost`), the round goes back and the worker
+  returns `"update"`. C.3's last pass keeps what it finished as it goes
+  (`FinalProgress`, `cdg_text/final_pass_<code>.json`, saved every
+  minute, dropped when the pass is complete or older than 14 days), so
+  after the restart it goes on with the discs not done yet.
+
+Included in v1.0.84:
+
+- **The tests of 23-25 October.** C.3: 4805 new discs, 4795 read,
+  92.8% of the words read exactly; 26% of the discs at 100% read, 309
+  read completely and moved (334 in `karaokecd_read`). Its last pass ran
+  39 hours and was stopped at the owner's moment; 161 of its rounds of
+  twenty discs ran on the laptop while the helpers did 1.5.25, C.6 and
+  K.1 - `helper_could_take` only asks for a helper that waits. C.6: 223
+  discs, 15 at 100%. 1.5.25: 76.2% of the lines within 0.3 s (69.0% on
+  v1.0.79). K.1: 776 videos, none at 100%; 88.3% of the words confirmed,
+  90.2% timed; 22154 words unconfirmed and 13783 lines without a front
+  are what stands between them and 100% (for later; the owner: first the
+  CDs).
+- **C.3's last pass on the helpers only** (the owner earlier: "Maak iets
+  dat het hoofdprogramma uitsluit van taken als nog rest dingen (zoals
+  nu bij c.3) gedaan moeten worden"). `run_jobs(helpers_only=True)`:
+  this computer takes no round while any helper is there
+  (`work_queue.helpers_alive`), busy or not; only when none is there,
+  or when they all wait and cannot take it.
+- **Karaoke CDs to videos per person** (the owner: "voor verschillende
+  mensen wat maken. Ieder met zijn eigen instellingen zoals achtergrond.
+  Ook moet worden bijgehouden wat er al voor die mensen is omgezet, wat
+  de bron was ... Een update knop ... Ook een 'rework' optie").
+  `cdg_videos`: profiles in `config/cdg_video_profiles.json`
+  (background, font, the four letter colours, quality, smoothing,
+  folder; `settings_for` lays them over the video settings); a ledger
+  per profile (`made.json` in its folder: per song the video, the
+  source, the look key, when); `best_sources` per song (`song_key`:
+  case, `in'`, `&` and punctuation do not count, brackets do): our way
+  from a disc read completely (`own`) beats a KaraFun video read
+  completely (`karafun`, `karafun_read`) beats straight from the disc
+  (`cdg`); `plan` for update (new, better, gone), rework (also another
+  look) and chosen songs. The window shows per person what was made and
+  from what, and what waits. A KaraFun source copies no disc to the
+  helper, only its timing and music.
+- **The intro per disc** (the owner: "Houd per cdg liedje bij tot waar
+  de intro logo e.d. lopen zodat de eigen intro er overheen gezet wordt
+  bij de video's"): the render returns `intro_end`, `first` and `last`;
+  they are kept in `cdg_text/intro.json`; an entry with `"fixed": true`
+  is passed to the render as it is (`cdg_render.render(intro_end=)`).
+- **C.7, the song tags** (the owner: "Cdg teksten en de mp3's hebben
+  vaak tags. Haal degene weg die niets met de artiest/titel/versie te
+  maken hebben. Maak het uniform"): `song_tags` - artist, title and
+  version from the file name (brackets after the artist and at the end
+  of the title are the version), every other tag and the picture out,
+  the sound copied (`-c copy`); a file with exactly these tags is not
+  touched. A sample of 150 files had album 102 times ("Karaoke
+  Diversen" 68), genre 97, comment 95, artist only 38. The readings
+  (`cdg_text/*.json`, `karaokecd_read/*.json`) get the same three
+  fields. `cdg_truth.search_names` leaves "(with vocals)" out of the
+  search for lyrics.
+- **The manual in one language** (the owner: "Als ik de taal op nl heb
+  staan moet de hele handleiding Nederlands. Op 'en' wil een volledige
+  Engelse handleiding. Handleiding is ook niet bijgewerkt. Dat moet voor
+  alles dat wordt gebouwd gebeuren"). `docs/manual.md` (English with
+  Dutch button names) became `docs/manual_en.md` and
+  `docs/manual_nl.md`, brought up to date: the test panel as a table of
+  the tests there are now, the helpers, the karaoke CDs and KaraFun
+  videos, Karaoke CDs to videos. `gui.manual_text` picks the language and
+  adds a chapter per installed private part. A rule of the work from now
+  on: every build updates both.
+- **The private parts as plug-ins** (the owner: "Per prive onderdeel een
+  aparte subdir. Ook een aparte zip bij oplevering. Echt behandelen als
+  plugin"). `private/<part>/__init__.py` with `plugin.json` (titles,
+  `needs`) and `manual_nl.md`/`manual_en.md`; the names to import stay
+  (`private.relay` is the folder now; `web_relay` lives in it).
+  `plugins._load` loads folders only, skips a part whose needs are not
+  installed (`missing`), and moves the old flat files aside at the first
+  start (`tidy_old_layout`, into `_to_delete`). Delivery: a zip per part
+  (`KaraokeTool_private_<part>_v<version>.zip`) besides the one with all
+  of them; the updater takes `--private` more than once, and an update
+  from the program brings only the parts that are installed
+  (`self_update.installed_part_zips`).
+- **The server script** (the owner: "bij de instellingen van de
+  webserver bij server bestanden ook een bash script ... specifiek op een
+  sme server (ondertussen 11) ... en maak het reboot bestendig"):
+  `relay.server_script` fills `server_setup.sh.in` from the settings
+  (new: ibay, folder, mount point, CIFS share and user): a systemd mount
+  with a credentials file, the folders for `www`, the ibay with PHP 8.1+
+  (`PHPVersion`) and `PHPBaseDir`, `AllowOverride` through
+  `templates-custom`, the web files from a kept copy, and
+  `kt-relay-check.service` that does it at every start; `--check` only
+  looks. Its messages go through `t()` (`relay_sh_*`). `.user.ini`
+  carries PHP's limits.
+- **The helper's settings** (the owner: "Helper heeft een kleine settings
+  knop met submenu nodig"): `helper_settings` behind a ⚙ button in the
+  helper's window - the main program's address (`share.txt`) and, with
+  the web site part, its address and key with **Sign in** (asks the site
+  with `ping`).
+- **The files on the owner's computer** (by hand, not by the program):
+  991 names made right after the owner's lists (with vocals, backing
+  vocals, "The" at the end of an artist and to the front of a title,
+  swapped first names), 125 duplicates out (9 the same disc), 30 artists
+  with first names swapped back where the right name was elsewhere in
+  the collection.
+
+Included in v1.0.83:
+
+- **C.3's final pass on the helpers.** On 22 October it did about four
+  discs a minute on the laptop alone (finishing every disc: filling and
+  confirming every word, searching other lyrics on the internet) - a day
+  for 6282 discs, the helpers idle. `finish` is split into
+  `finish_song` (anywhere) and `keep_finished` (here); `final_pass`
+  learns here (saying "disc N of M", the share and when it is done,
+  `_where`), then `finish_on_helpers` puts the discs out as rounds of
+  `FINISH_BATCH` (20): the table of the final pass and the readings go
+  along, each helper fetches the lyrics itself and sends back every disc
+  finished (`run_finish_round`, kind `cdg_finish`, priority like the
+  readings); the program keeps them. It takes such a round itself only
+  when no helper waits that could: `work_queue.resting` no longer counts
+  the asking thread.
+- **The CDs to videos from a button** (the owner: "dus ook alles wat
+  naar de 100% goed map was gegaan en die op onze manier gemaakt kunnen
+  worden. Haal het bij test weg, en zet het als (laatste) knop op tab2";
+  "Het video maken ook via helpers natuurlijk ... Laat me ook een
+  uitvoer map aangeven"; earlier: "Ik moet het wel kunnen instellen met
+  bijvoorbeeld de achtergrond. Ook een tijdsindicatie, kwaliteit
+  instellingen om het sneller/beter te laten gaan").
+  "Karaoke CDs to videos..." is the last button on the video tab; C.4
+  left the test panel (`experiments.background_actions`) and runs like
+  a test - beside the tests that run (first in line), or at once. The
+  discs of `karaokecd_read` (with their `.timing.json`) are in the list,
+  made our way (`cdg_videos.timed_lines`, `video.render_video`: our
+  letters, our sweep, the singers); the others straight from the disc.
+  The window has the output folder (`order["out"]`), the quality
+  (`QUALITY`: fast 960x540/25, normal 1280x720/50, best 1920x1080/50 with
+  a slower encoder; `Look.preset`, `render_video(preset=)`) and about
+  how long it takes and when it is done (`estimate_s`: measured per
+  quality where there is, `MAKING_PER_MINUTE` otherwise, over the
+  computers there are). Every video is a round for the helpers.
+
+Included in v1.0.82:
+
+- **No rounds here while a test finishes its own work** (the owner:
+  "Maak iets dat het hoofdprogramma uitsluit van taken als nog rest
+  dingen (zoals nu bij c.3) gedaan moeten worden. Wel dan tests
+  doorzetten naar helpers (eerst 1.5.25, dan de rest)"). C.3/C.5/C.6
+  (after their rounds: the final pass, the sheets, the moves) and K.1
+  (its pictures) run that part in `work_queue.finishing_here()`; while
+  one does (`work_queue.resting`), this program takes no round of any
+  test, inline or in its lanes. On 22 October C.3's final pass and K.1's pictures held the
+  laptop for hours after the rounds.
+- **Tests added during a run** (the owner: "ook de mogelijkheid om
+  tijdens een test te wisselen (als we een nieuwe ronde c.3 gaan doen
+  bijvoorbeeld, er komen weer veel cdg bestanden en karafun video's aan
+  binnenkort)"). `start.json` while tests run no longer waits: its tests
+  go in line of the run that goes on (`GUI.add_tests_by_code`,
+  `cdg_watch.ask(code, first)`) - after those that wait, in their order,
+  or with `"first": true` ahead of them, beginning beside what runs
+  (`cdg_watch.is_first`); `start.done.json` says `added`. A test after
+  the others begins as before: when computers stand idle.
+
+Included in v1.0.81:
+
+- **Hand out more, do less** (the owner: "Erg veel wachttijd weer,
+  helpers krijgen niets of niet veel. Misschien moet met dit soort taken
+  het hoofdprogramma meer doen in het verdelen en minder zelf doen. Als
+  er andere oorzaken zijn door grote opslag ofzo, daar wat beter mee om
+  laten gaan"). On 22 October at 10:31 seventeen answers of C.3 waited
+  up to six minutes for the laptop while no round waited for the
+  helpers: C.3 hands out new rounds as answers are handled, and handling
+  one (learning, filling, confirming, comparing, keeping) took the laptop
+  5-10 s, beside rounds of its own and K.1.
+  - `cdg_survey.keep_reading`: an answer is learned from and kept as
+    read; `finish` comes once, in the final pass (which did it again
+    anyway). The table and the overview are kept every
+    `ROUNDS_SAVE_EVERY` (100) discs.
+  - `work_queue.helper_could_take`: the program takes no round of its own
+    (inline or in its lanes) while a helper waits that has what a
+    waiting round needs - its own round held up the answers and the
+    next rounds of the test.
+  - `cdg_text.is_kept`: which discs to read is told from the first 4 KB
+    of the kept files (the disc's stamp and the reader's version come
+    first) instead of 1.5 GB of readings (16 minutes at the start of
+    C.3, the helpers waiting).
+  - An answer of another run (`run`) or other code (`version`) is left to
+    that run while it is open (C.3 and C.6 both read discs, and each
+    took the other's answers), set aside when it is over
+    (`log_stale_answer`): on 22 October C.3 took five failed answers of
+    the run before as its first rounds and stopped.
+  - Twins only at the end of a test (the owner: "Alleen op het einde
+    testen door anderen laten overpakken. Volgens mij gebeurd het nu ook
+    tussendoor omdat er niet genoeg werk is voor iedereen"). A run that
+    still puts out rounds keeps a mark in `kt_work/feeding`
+    (`Queue.mark_feeding`, fresh for `FEEDING_FRESH_S`); while one is
+    there, a worker without work waits instead of doing a round another
+    is on (`Queue.still_feeding`).
+
+Included in v1.0.80:
+
+- **CD rounds per test.** On 22 October C.3 stopped early: "12 rondes
+  achter elkaar gaven niets bruikbaars terug (FileNotFoundError)". C.3
+  and C.6 read the same discs at the same time under one job name
+  (`cdg|version|disc`): the test that was done with a disc removed its
+  copy while the other still needed it, and C.6's end cleared copies of
+  C.3 not out yet. Now `cdg|code|version|disc`, copies in
+  `files/cdg/<code>/`, and each test clears only its own.
+- **B800 freer** (1.5.22 on 22 October: "Regelbegin op de inzet van de
+  stem" +0 / -0). The new start may lie past the end of the first
+  syllable, up to the next one (the first syllable gets at least
+  `VOICE_WORD_LEAST_S`); `VOICE_MARGIN` 0.08 (was 0.15).
+- **K.1 after its first run** (100 videos, 0 at 100 %; 93.8 % of the
+  words confirmed, 82.4 % timed; `no_time` 4092 of 5847 rows to check):
+  1668 lines had no colour front, 765 of them the line shown before or
+  after it is sung (its text in a sung line) - those are left out
+  (`echoes`); the others say `no_front`. 207 sung lines had fewer
+  measured words than words (mostly one or two): `_word_times` matches
+  the measured ones by their letters and gives the others a time between
+  them by their letters (`estimated`).
+- **The mp3 of a KaraFun video at 100 %** (the owner: "ook de mp3 maken
+  van de video, met zo min mogelijk verlies. En bij de rest zetten").
+  `make_mp3`: the sound taken over unchanged when it is mp3, else
+  `MP3_RATE` (320 kbps) with its own sample rate and channels; checked
+  against the video's length (1 s); made before the video moves - when
+  it fails, the video stays. Videos in `karafun_read` without one get it
+  at the next K.1.
+- **K.2**: the videos indexed once by the words of their titles
+  (`prepare`); 1086 songs against 10,500 videos took 78 s here, now
+  0.01 s. `karafun_channels` is a setting of `youtube.json` (default
+  `@karafunnl`, `@karafun`, the owner's channel), kept when the YouTube
+  settings are saved; the kept video list is used only for the same
+  channels.
+
+Included in v1.0.79:
+
+- **K.1, the KaraFun videos towards 100 %** (the owner: "Ook een begin
+  maken van tests om de karafun video's 100% te krijgen").
+  `modules/karafun_check.py`: the KaraFun videos (a `karafun` folder of
+  the videos, or made by KaraFun by `video_makers`) are read with the
+  rounds of 1.5.21 (`video_trial.run_round`; a video measured before is
+  only judged again). `check`: every word put right by the lyrics when
+  read almost right (`text_check.fix_words`), confirmed
+  (`text_check.confirmed`) and timed (a colour front); complete when
+  every line of the lyrics is found, every word confirmed and timed.
+  `karafun_check/overzicht.csv`, `nakijken.csv` (video, line, time, read,
+  now, why: unconfirmed, no_time, lines_missing, no_lyrics) and per video
+  `<name>_nakijken_<n>.png`: the lines to check cut out of the video, with
+  what was read under each. Pairs the lyrics put right in two songs go
+  into the reader's corrections (`learn_pairs`, `video_learning`
+  state). A complete video gets `.txt` and `.timing.json` and moves to
+  `karafun_read`; `checked.json` keeps what was looked at.
+- `cdg_watch` also looks for KaraFun videos K.1 never looked at and puts
+  K.1 first (`FIRST_CODES`).
+- **K.2 (private), the Dutch KaraFun songs with YouTube links** (the
+  owner: "een excel met links naar die liedjes op youtube. Alleen
+  Nederlandse liedjes (die we nog niet hebben). Anders via het programma
+  een query doen met de youtube sleutel"). `private/karafun_links.py`:
+  the Dutch songs of the KaraFun list not here yet (title and a word of
+  the artist in a name of a video, disc, original or project); the
+  videos of the KaraFun channels (`karafun_channels` in `youtube.json`,
+  else `@karafun`) through their upload list - 1 unit per 50 videos, kept
+  a week - instead of a search per song (100 units, eleven days for a
+  thousand songs); `karafun_nederlands.xlsx` with a direct link or a
+  search link. `openpyxl` joins the requirements.
+
+Included in v1.0.78:
+
+- **100 % = every word read and confirmed** (the owner: "100% bij alles
+  gelezen. Gecheckt tegen internet tekst of woordenboeken (als die ook
+  dingen zoals thinkin') snappen"). `cdg_glyphs.is_read`: a word is read
+  when it is exact or filled, has no "?" and is confirmed
+  (`text_check.confirmed`): in the lyrics, in the word list, read on
+  other discs at least `SEEN_LEAST` (3) times, or a sound. A disc is
+  `complete` when every word is read; `nakijken.csv` lists the others
+  (`why`: unknown, twin, unconfirmed). Overview: `confirmed_words`,
+  `checked_words`.
+- **Word lists with the forms of their words.** The npm dictionaries
+  hold Hunspell stems with affix flags; only the stems were used
+  ("walk", not "walked"). `language_packs.expand` applies the prefix
+  and suffix rules of `index.aff` (fetched beside `index.dic`; `FLAG
+  long`/`num` too), at most `MAX_FORMS` (1.5 million) forms, kept as
+  `<lang>.forms`. English: 48 262 stems, 121 275 forms; Dutch 173 370 and
+  393 744.
+- **Sung forms** (`modules/text_check.py`, shared): g dropped
+  (thinkin'), sung words (`SUNG`: 'cause, gonna, ya, 'em, lil', 'til,
+  n'...), contractions (`ENDINGS`), letters held (sooo, ooooh), sounds
+  (`SOUNDS`: oh, yeah, na-na-na...), words with hyphens part by part.
+- **The lessons go to the karaoke videos** (the owner: "Geleerde lessen
+  gaan ook door naar de dingen van bijvoorbeeld karafun"):
+  `video_on_original.song_texts` puts a word the text reader got almost
+  right (one letter changed, added, left out or two swapped) right by
+  the lyrics (`text_check.fix_words`), when exactly one word of the
+  lyrics is that near and the word itself is confirmed by nothing.
+- **New CDs by themselves** (the owner: "Ik hoop er nog meer te krijgen,
+  dus de automatisering moet wel blijven"). `modules/cdg_watch.py`: two
+  minutes after the start and every hour, discs in `karaokecd` without a
+  reading start C.3 - at once when nothing runs, else first in line of
+  the run (`ask`/`take_asked`), beside what runs while fewer than
+  `MAX_TESTS_AT_ONCE` tests have rounds out. A disc that cannot be read
+  does not start it again. Setting "Read new karaoke CDs by themselves"
+  (`config/cdg_watch.json`), on by default.
+- **Slow computers wait for the CD rounds.** `Smart.waits_for_priority`:
+  while a run of CD rounds (`PRIORITY_KINDS`) has rounds out, a computer
+  `SLOW_FACTOR` slower than another that is there leaves every other
+  round - also one of a kind it never did (21 October: BarWin10 and
+  MiniPC3 took E.7 rounds in a moment no CD round waited; 26 CD rounds
+  waited for them after).
+
+Included in v1.0.77:
+
+- **Words filled beyond the glyphs** (the owner: "Probeer het ook buiten
+  de tekenreeks op te vangen. Door vergelijking met internet teksten en
+  woordenboeken"). `Table._fill`: a word with glyphs that are not
+  certain becomes a pattern - its certain glyphs, a class for a shape two
+  characters share, and for an unknown glyph as many characters as its
+  width holds (`FILL_LOW`/`FILL_HIGH` of the disc's usual character
+  width) - and is filled when exactly one word fits: from the song's
+  lyrics first (`filled: "lyrics"`; the unknown glyph gets a vote), then
+  the exact words of the other discs (`"discs"`), then the language's
+  word list (`"lexicon"`). At least `FILL_LEAST` (2) certain letters;
+  capitals stay capitals; two fitting words: nothing, to be checked.
+  Words still open get `why` (`unknown` or `twin`).
+- **What to check** (the owner: "duidelijk aangeven waar iets niet wordt
+  herkend"; "Bij twijfel moet er worden nagekeken"): `cdg_done.
+  write_review` writes `controle/nakijken.csv` (C.3) or
+  `nakijken_c5.csv`/`nakijken_c6.csv`: file, line, time, word and why -
+  every word not exact and not filled from the lyrics. The overview has
+  `filled_lyrics`, `filled_other`, `open_words`, `done_share` and
+  `complete`.
+- **Done discs out of the tests** (the owner: "Dingen die op 100% staan,
+  de txt maken en timing.json en verplaatsen naar tools/karaokecd_read
+  en uit de testlijst halen"; "Bestaande video's gaan niet mee"). A disc
+  is complete when every word is exact or filled from its lyrics.
+  `cdg_done.move_complete` writes `<name>.timing.json` (lines, words,
+  syllables with their times) and moves the disc, its music and its
+  `.json`/`.txt` to `karaokecd_read` beside the videos folder, never
+  over something there; `verplaatst.csv` keeps the list.
+- **C.6**: as C.5 with five discs per font (`representatives(per_font)`),
+  sheets named `<font>_<n>`, and per disc `<font>_nakijken_<k>.png` with
+  the lines that hold a word to check.
+- `restjes.csv` holds only glyphs not known; the shapes two characters
+  share (decided by their word, 311 000 times over the discs on 21
+  October) are in `tweelingen.csv`.
+
+Included in v1.0.76:
+
+- **Idle computers get the next test** (the owner: "Er staan er nu 2
+  niets te doen. Zouden die niet taken krijgen buiten de zware om?").
+  On 21 October BarWin10 and MiniPC3 (8 GB) waited beside 17 rounds of
+  1.5.25 that ask for 12 GB: they did not leave those rounds as too big,
+  they could not take them, so v1.0.75 did not count them; and C.5, only
+  finishing its pictures here, filled one of the two places.
+  `spare_waiting` now also names a waiting worker that cannot take any
+  waiting round (meant for it or for anyone); `tests_with_rounds` counts
+  only tests whose open run has rounds waiting or worked on;
+  `MAX_TESTS_AT_ONCE` is 3 (the next in line may be big as well: 1.5.22
+  after 1.5.25, then E.7 comes); after a test begun this way the program
+  waits `SPARE_PAUSE_S` (5 min) so its rounds are out and taken first.
+
+Included in v1.0.75:
+
+Phase 1 of the owner's way to 100 percent: one song per font brought to
+100 percent, then a larger set, then everything again for what is left.
+On 21 October, after C.3 had read all 6330 discs, 87.2 percent of the
+words were exact; of 165,855 letters in 150 discs 90.2 percent were
+learned, 2.6 percent put together from known glyphs, 4.2 percent a bar
+that is "I" or "l", 1.8 percent with votes that disagree, 1.1 percent
+with no vote at all. The discs fall in 46 fonts; the largest 10 cover
+92 percent of them.
+
+- **Characters checked by hand** (`cdg_glyphs.load_labels`,
+  `glyph_labels.json` beside the table, kept apart from it because the
+  program writes the table): a checked character wins over every vote,
+  "I|l" marks a shape two characters share. A word of checked glyphs
+  only is `verified`; the overview counts them (`verified_words`).
+- **More to learn from** (`Table.learn`, every part once per disc:
+  `ocr`, `lyrics`, `intro`):
+  - a word the reader was not sure of teaches its one unknown glyph,
+    when every other glyph of it is certain and is what the reader read
+    (`_one_unknown`, words of two glyphs or more);
+  - the lyrics are learned also when they came after the reading - C.3
+    fetched them for 81 percent of the discs only after reading them;
+    the final pass (`cdg_survey.final_pass`) first lets every disc learn
+    from its lyrics and title screen, then reads every disc;
+  - the title screen (`cdg.intro_glyphs`, bands of the screens before
+    the first sung line) shows artist and title in the disc's font; a
+    band whose words have the lengths of the file name's words votes for
+    their letters, in the case the glyph's height allows.
+- **Certain in more ways** (`Table.choice`): 20 votes or more with 60
+  percent of them; a shape one or two pixels from exactly one known glyph
+  (`Table.nearest`); the mark of the letter with its outline
+  (`cut_line(..., text)`, the 6th field of a glyph; `glyph_choice`) when
+  the fill was cut wrongly. Two characters that keep 80 percent of the
+  votes between them are for the word to decide (the lyrics).
+- **Words**: a word gap per font (`Table.gaps`, from where the reader
+  split words, `gap_from`); a bar is "I" alone or before an apostrophe
+  and "l" after a small letter (`_by_place`); of several fitting words
+  one five times as common wins; syllables ("to-mor-row", "to- mor-
+  row", a word broken over two lines) become one word with
+  `syllables` (`_join_broken`, only when the joined word is known).
+- **What is not sung**: directions ("SPEAK:", "Instrumental", "x2") are
+  marked `kind: instruction` and left out of the comparison with the
+  lyrics; backing vocals (in brackets, or letters a quarter smaller) are
+  marked. The comparison counts its differences: `diff_spelling`,
+  `diff_word`, `adlib_lines`, `instruction_lines`, `backing_lines`.
+- **The legend** is read from its glyphs (`legend_glyphs`) when every
+  glyph is certain.
+- **Other lyrics**: a disc still below 70 percent after every site's
+  text is looked up by its first exactly read lines
+  (`lyrics_fetch.search_by_text`, Genius' search) and held against what
+  is found (`lyrics_site` "search: ...").
+- **Tesseract** reads in every installed language of `cdg.LANGUAGES`.
+- **Language data fetched when a language turns up** (the owner;
+  `modules/language_packs.py`): every disc gets its language
+  (langdetect, among the languages there is data for; `language` in the
+  overview, `cdg_text/languages.json`). The word list of that language
+  (the Hunspell stems of the `dictionary-<lang>` packages) is fetched
+  once into `models/dictionaries` and decides shared shapes like the
+  lyrics do; the exact words are kept per language as well
+  (`Table.lang_words`). A language three discs have gets its Tesseract
+  data (`tessdata_fast`) in `models/tessdata`, the English data copied
+  beside it; Tesseract is then pointed there (`tesseract_options`), on
+  this computer and - through the rounds' `languages` - on every helper.
+  A fetch that fails waits a day.
+- **Our own intro on CD videos** (the owner): the intro stands until
+  the disc wipes its title screen to draw the lyrics (`Reading.clears`,
+  `cdg_render.intro_until`). In Summer Of '69 the Sunfly title screen
+  stood from our intro's end (3.0 s) to the wipe at 4.3 s.
+- **CD videos: the text in the middle** (the owner; the letters stay the
+  disc's until a disc is read 100 percent): the band of rows the sung
+  lines use over the whole song is moved, once per song, to the middle
+  of the picture (`cdg_render.centre_shift`, `shifted`); Sunfly draws
+  its lyrics low on the screen (Summer Of '69: rows 86-200, moved up 36).
+  A test renders a disc and checks that the first wipe in the video falls
+  on the disc's moment within one frame, with our intro and the move.
+- **Memory only told when it goes wrong** (the owner): measured as
+  before, but logged only above half the computer's memory.
+- **ffmpeg seen at once after its installation**: winget changes the PATH
+  of new windows only, so an ffmpeg installed by the helper or by
+  `KaraokeToolGUI.bat` was seen after a restart. The batch files now add
+  winget's folder to their own PATH, and `ffmpeg.find_executable` looks
+  in winget's links and packages and in the PATH as the registry has it
+  now - found so, the folder is added to the program's PATH for the tools
+  it starts.
+- **What was on a helper's computer before**: `installed_by_helper.txt`
+  also notes `present python` / `present ffmpeg`; those stay when the
+  helper goes. A helper that noted nothing ("unknown") had installed both
+  (the owner: so far only his own computers) - they go, as before. The
+  Visual C++ runtime stays.
+- **The web site for helpers in the settings** (the owner; private
+  part, `relay.build_group`): on/off at once (`relay.set_enabled`: the
+  publisher pauses or goes on, the helpers of the share are told through
+  `relay_helper.json` with `"enabled"` and stop or start going through
+  it; `read_config` gives nothing for a switched-off `relay.json`);
+  address, key ("New key", "Copy key", "Open the site"), home folder,
+  helper key; the server's data and store folders, the waits
+  (`KT_STALE_S`, `KT_WORKER_FRESH_S`, now settable in `config.php`) and
+  whether it answers at all (`KT_ENABLED`). "Make the server files..."
+  writes `index.php`, `.htaccess` and `config.php` (only the hash of the
+  key goes to the server). "Keep the keys" writes
+  `config/relay_backups/relay_keys_<moment>.json` with this computer's
+  keys and the helpers' keys the relay knows (new action `keys`, main
+  key only); "Put the keys back" adds the missing ones to the relay
+  again. "Guide" opens `private/web_relay/README.md`, rewritten as the
+  guide to set up the server, also again after an upgrade.
+- **Lyrics sites never used are gone** (the owner): Letras and AZLyrics
+  (both off in his settings; Letras answers 403, AZLyrics a page without
+  lyrics) - their entries, finders and parser. And the lyrics are now
+  fetched from the sites the owner chose: `fetch_reference` without
+  `sources` asks `lyrics_sites.active_sources()` - C.3 asked the
+  program's first three, AZLyrics among them, and not LRCLIB or
+  Songtexte.com. Songs fetched before are asked at the sites they missed
+  the next time they are needed.
+- `READER_VERSION` 4: the discs are read again where a test asks for it.
+- **C.5** (`modules/cdg_fonts.py`): the font of every disc, per font the
+  disc with the most words that is no duet, read again; in
+  `cdg_text/controle` per font a sheet of every shape with its number and
+  character (blue checked, green learned, orange put together or nearly
+  known, purple one of two, red unknown) and its .csv with the keys,
+  pictures of the lines with the character under every glyph (12 lines a
+  picture), and `restjes.csv`/`.png`: the glyphs not known over all
+  discs, the most frequent first. The overview has a `font` column.
+- **Tests sooner** (the owner: "kijk of de test sneller kan"). A round
+  of 1.5.16 made 18 variants (Pav 72 min a song, MiniPC3 6.8 h); it now
+  makes `ROUND_VARIANTS` - all models, without two aligners, voice start -
+  and 1.5.26 (`full`) adds the leave-one-out variants. The separation and
+  the transcription come from the store when the same audio was done
+  before (their recipe is audio and model, not the program version);
+  `steps` per round (separate, whisper, coupling, timing, variants) shows
+  in the report where the time goes (a separation of seconds came from
+  the store).
+  1.5.25 runs 1.5.16 on a quick set: 5 songs per language, chosen once
+  (`quick_set.json`) from the spread of the last results.
+- **Big rounds not for slow computers** (the owner: "grote taken (die
+  pakken de trage pc's niet op) - kleine taken (trage pc's beginnen
+  meteen aan deze ..."). `Smart.too_big`: a round of at least `BIG_S`
+  (20 min) that this computer does more than `SLOW_FACTOR` (2.5) times
+  slower than another one that is there is left - also when meant for
+  it and after waiting; the computer takes small rounds. A computer that
+  only found such rounds says so in its status (`leaving`), and the GUI
+  starts the next test for it (`spare_waiting`, at most
+  `MAX_TESTS_AT_ONCE` 2 tests at once). Priority work (C.3) still comes
+  first.
+- **The time of a round from the rounds of now** (the owner: "Tijd
+  voor iedere ronde opnieuw berekenen, history alleen gebruiken voor
+  initiele weergave"). 1.5.22 rounds took about 1.5 times the
+  expectation: Pav's estimate was the mean of 65 rounds of all versions
+  (29 min) while its rounds now take 42-67 min. `note_speed` also keeps
+  the last rounds with their version (`speeds_recent.json`);
+  `read_speeds()` counts per class only the newest version with rounds,
+  per worker its last `RECENT_ROUNDS` (3); a worker without one is
+  estimated from the others. The rounds of all time (`history=True`)
+  only count until a round of the newest version is done.
+- **The store no longer holds up a round** (the owner: "1.5.22 schiet
+  niet op. Ik zie ook weinig gebeuren qua processor"). After every
+  result kept, `_after_adding` tidied and wrote `index.json`/`index.md`,
+  reading every `meta.json` of the store over the network; with a piece
+  per line span the store is large. On 21 October a 12 s slice took
+  Whisper 20 s and then 13 minutes went by; one own round of 1.5.22 had
+  12 such pauses of 6-34 minutes. Now `index_if_due` does both in a
+  thread of its own, at most every `INDEX_EVERY_S` (30 min); the
+  program's store keeper looks every 5 minutes.
+- **B800** (off at first, not in "all models"): a line's first syllable
+  is moved onto the rise of the voice nearest to it (0.3 s back, up to
+  1 s on), never before the previous line's end, and only when the voice
+  rises clearly and the move is at least 0.1 s. 1.5.16 on v1.0.74: 158
+  of the near misses were early, 43 late.
+- First and second words: the report counts per line how far the first
+  and the second word lie from the hand timing, to see whether a wrong
+  line start carries on.
+
+Included in v1.0.74:
+
+- **C.3 slowed down to one disc per 90 seconds.** From about 28 discs a
+  minute at the start, C.3 went down to one per 90 s after some 2780
+  discs, with 70 answers waiting. `Table.explain` tried every unknown
+  piece as known glyphs side by side - also a logo or a big title of
+  192x288 pixels, which took 43 s - and forgot every outcome at the next
+  disc (the cache was cleared at every `learn`), so the more glyphs were
+  known, the longer every disc took. Now:
+  - a piece taller than the tallest known glyph or wider than
+    `MAX_PARTS` of the widest is not tried;
+  - a glyph must fill the piece's first column exactly (a dot or a comma
+    fitted the start of nearly anything, so the search branched without
+    end);
+  - a try stops after `MAX_TRIES` comparisons;
+  - what was found is kept; a piece that was not explained is tried again
+    only when the known glyphs grew by `RETRY_GROWTH` (10 percent).
+
+Included in v1.0.73:
+
+- **C.3 keeps every disc at once.** The readings came in, but C.3 wrote
+  `cdg_text` only when all 5687 discs were done; until then they stood
+  in memory, and every restart of 20 October threw them away (the folder
+  still held the 63 discs of C.2 from 13:00). Now every answer is kept
+  as it comes (`cdg_survey.finish`), the glyph table and the overview
+  every `SAVE_EVERY` discs, and a disc kept is not read again. An open
+  run of older code is given up (`log_cdg_run_renewed`) - C.3 kept
+  reading with the code of 1.0.69 it began with - and its waiting rounds
+  are taken back.
+- **The time estimate counts the rounds still to come.** The forecast
+  only knew the rounds in the queue; with portions (1.0.70) that is at
+  most 60 of thousands, so C.3 said "4 min". `forecast` now says how many
+  rounds it counted, and `Steps` takes the rest at the same pace.
+- **The text read by the exact shape of the letters**
+  (`modules/cdg_glyphs.py`). A CD+G font draws every letter with the same
+  pixels, so a letter only has to be known once:
+  - the round cuts every sung line into glyphs (pieces that touch, also
+    on a corner; a dot or accent joined to what is under it), each kept
+    as its pixels and its height above the baseline (`cut_line`); the
+    words of the text reader get their place (`x0`, `x1`).
+    `READER_VERSION` 3, so every disc is read once more;
+  - the program keeps `cdg_text/glyphs.json`: a word the reader read
+    with confidence 90 or more and with as many characters as it has
+    glyphs votes for them; a word the lyrics corrected votes twice. A
+    glyph is certain from 3 votes of which 75 percent agree. A bar that
+    is "I" as well as "l" (`TWINS`) is decided by the word: the lyrics
+    of the disc or the words read exactly before;
+  - two letters that touch are one piece; it is read when it is exactly
+    the pixels of known glyphs side by side (`Table.explain`);
+  - an exact word takes its text from the glyphs and the lyrics no longer
+    respell it (except a clean version, as the owner wants); the score
+    is the share of exact words, measured against the disc itself.
+  - At the end every disc is read once more with all glyphs known by
+    then. Measured on the 15 discs here, without lyrics: 89.0 percent of
+    the words exact (the 15 discs share few fonts; two fonts were seen
+    on one disc only). Where the glyphs and a confident reader differ,
+    the glyph was right (the reader took "h" for "n" and "f" for "t").
+- **Another version of the lyrics.** A disc that fits the lyrics the
+  sites agreed on for less than 70 percent is held against every site's
+  own text (`lyrics_fetch.site_versions`); still below: status
+  `other_song`.
+- Overview columns: `exact_share`, `exact_words`, `glyph_words`,
+  `unknown_glyphs`, `lyrics_site`. The report has the spread of the
+  exact share.
+
+Included in v1.0.72:
+
+- **The memory leak of 20 October.** The memory log of v1.0.71 named it:
+  everything held was made by `relay.release_zip` (`relay.py:947`),
+  through `glob` and `pathlib`. At every start the program packs itself
+  for the helpers on the web site when the site has another version.
+  `Path.rglob("*")` listed the whole program folder and threw the
+  left-out folders away only afterwards - and `helper\kt_code\<copy>`
+  (the code copy of a resumed run, made at 12:36) holds junctions back to
+  the program's folders, `helper` among them. On Windows `pathlib` and
+  `os.walk` follow a junction as a folder, so the list went
+  `helper\kt_code\<copy>\helper\kt_code\...` without end: about 600 MB
+  per two minutes, up to 31 of 32 GB. The site has stood at 1.0.66 since
+  12:02, so the helpers through the web site got no new program either.
+  Now `filesystem.walk_files(root, skip)` walks with `os.scandir`, does
+  not enter a skipped folder and never follows a link or junction
+  (`filesystem.is_link`). Used by `release_zip` and `upload_tree`;
+  `helper._newest_in` and the GitHub export skip junctions as well.
+
+Included in v1.0.71:
+
+- **Waiting jobs read once per change.** With C.3's 5610 rounds waiting
+  the helpers got nothing: the cache of waiting jobs was emptied whenever
+  it held 5000, so every look read every job again - over the share, by
+  every helper, and in the program every 5 seconds for the forecast,
+  which did not use the cache at all. Now the folder is looked at once
+  (`waiting_files`, `os.scandir`: on Windows the times come with the
+  listing), the cache holds up to 50 000 and forgets the jobs that are
+  gone, and the forecast and the "leave it to a faster one" sum use it.
+- **The memory tracer names the part of the program.** v1.0.70 showed
+  where the memory was made ("glob.py", "pathlib": 1 GB of path names
+  held) but not which part of the program held the lists. The tracer
+  now runs from 1 GB (it costs time) eight frames deep, and the log
+  names the line that made it and the line of the program that called
+  it ("glob.py:456 <- work_queue.py:...").
+
+Included in v1.0.70:
+
+- **The memory watch measures on Windows.** v1.0.69 logged nothing: the
+  handle of the own process and the sizes went to Windows without their
+  types (64 bits). Now with them; the program's memory goes into the log
+  every 2 minutes from the start, with what Python's own objects hold of
+  it (the tracer runs from the start) - far less means the memory sits
+  below Python (numpy, a library in C, the network). From 2 GB the places
+  in the code that hold the most are logged. The owner saw 24 GB again
+  within 15 minutes of starting C.3.
+- **The CD tests in portions.** C.3 put all 5663 rounds out at once and
+  copied 9.6 GB of discs for them (the disk at 54 MB/s); the bound that
+  was meant (60 ahead) only bounded the copying ahead of the feed, and
+  the feed took everything. Now at most 60 rounds of a C.2/C.3 run (12
+  of C.4) are out at once; the next go out as answers come in. The
+  owner: big series in smaller portions from now on.
+- **The text reader on the program's computer.** The start installs it
+  when it is missing - but the start only installs when
+  `requirements.txt` changed since the last good installation, and it
+  was back to what it was: `SETUP_LEVEL` 3 makes the start install once
+  more.
+- **Lyrics looked up without version tags.** "(Seeb Remix)", "(Clean
+  Version)", "(Radio Edit)", "(Duet)", "(Eurovision 2012)" behind an
+  artist and the like go before the lyrics are looked up
+  (`cdg_truth.search_names`); the intro shows the full name, as on the
+  disc.
+- **Clean versions spelled as the lyrics.** The owner: when a clean text
+  comes from an explicit song, it may go back to the explicit words. A
+  clean disc (`is_clean`) takes the word of the lyrics in a matching line
+  also where it is another word; the reader's own is kept under `read`;
+  the overview has a column "clean".
+
+Included in v1.0.69:
+
+- **The program's own memory.** On 20 October the program grew to 23.8
+  GB during a test (its own round runs in a process of its own, so it
+  was the program itself) until the window hung; nothing in the log said
+  what held it. `modules/memory_watch.py`: every 5 minutes the memory the
+  program committed goes into the log; from 2 GB Python's allocation
+  tracer runs and from 4 GB the places in the code that hold the most
+  are logged (every 15 minutes at most); above half of the computer's
+  memory the program takes no rounds of its own (`MEMORY_HIGH`) until it
+  is under 40 % again - the helpers go on. Where it sat is the next
+  thing to look at in the log.
+- **Install after the own round.** "Update after current..." in the
+  program's row (or `install.json` in the command folder, written from
+  elsewhere, `modules/self_update.py`): the newest
+  `KaraokeTool_v*.zip` beside the program folder, newer than the one
+  running, with its private zip. The program takes no new rounds of its
+  own (`INSTALL_WAITING`), finishes its round, starts
+  `tools/self_update.py` and closes; that waits until it is gone,
+  checks the zips (SHA-256, whole), puts the files in place by the rules
+  every installation used (config, cache, venv, kt_data, kt_work, logs,
+  input, output, models, bin never), keeps what it replaces in
+  `_to_delete\update_backup_*` and puts it back when something fails,
+  and starts `KaraokeToolGUI.bat`; the tests go on in their order. The
+  log is `logs\self_update.log`.
+- **The meter for a new kind of round.** The owner: the first computer
+  that finishes a new kind of round gives its time, scaled to every
+  other computer, and every next one makes it better. `estimate` already
+  scaled by one speed index; now every other computer's time is scaled
+  by how the two compare on the kinds both did (`relative_speed`, else
+  through their indexes, else as long), and the median of those is
+  taken; a computer with no history counts as average instead of
+  "unknown". A round that began before anything of its kind was known
+  gets its end time as soon as one is (`expected_left`, in the
+  forecast, the helpers' chips and the own round at the end of the bar).
+  The card against the processor is not told apart yet beyond each lane
+  being a worker of its own (the owner: later).
+- **Web helpers in the program.** A helper through the web site was busy
+  and the program did not show it: the copies of their statuses were
+  written once per sync, after the rounds were sent - minutes on a slow
+  line - and counted as gone after two minutes. They are written at the
+  start, every five rounds sent and at the end (`mirror_workers`), and
+  count as long as the relay keeps them (10 minutes).
+
+Included in v1.0.68:
+
+- **Tests go on in the order they ran.** After a restart the program put
+  the interrupted tests in the order of the test panel: C.2, started
+  first, came after 1.5.16, 1.5.22 and E.7 - hours later. They now go on
+  in the order they were started (`_resume_tests`).
+- **The letters made smooth before they are read.** The reader of a
+  karaoke CD read the blocky letters as they are, enlarged four times;
+  now they are blurred at that size and cut again (`cdg._picture`,
+  `SMOOTH_RADIUS`). Measured on four discs with their lyrics: with
+  Tesseract 86.5 -> 91.8 % of the words in lines found in the lyrics and
+  38 % fewer words in doubt; with RapidOCR (what the computers here have)
+  86.3 -> 87.0 %. The reader version went to 2, so C.2/C.3 read every
+  disc again; which reader read a disc no longer counts as another
+  version.
+- **C.4 - karaoke CDs straight into videos** (`modules/cdg_render.py`,
+  `modules/cdg_videos.py`). The owner saw the trial on Islands In The
+  Stream: right timing, a different look, "not very wrong", letters a
+  bit wobbly (ffmpeg's xBR). The disc's own picture is drawn frame by
+  frame and only its colours are ours: the background goes (our picture
+  or colour shows), the waiting colour becomes "before" or the singer's
+  colour, the sung colour our singing colour, the rest keeps its own.
+  Two ways to enlarge: "smooth" (default) blurs the shape of the letters
+  at full size, cuts it with a soft edge and puts a black rim of its own
+  round them - made once per screen, every frame only colours it in, so
+  it runs at about real time on two cores; "xbr" as in the trial. Before
+  the first lines our own intro (title, artist, legend). In the test
+  panel C.4 has "Choose...": some discs (search on artist, title or
+  code) or all, a background from the store or none, 25 or 50 frames a
+  second, the way to enlarge; kept in `karaokecd\cdg_videos\order.json`.
+  One round per disc on the helpers (disc, music, background and font go
+  along); the video goes to `karaokecd\cdg_videos`, one that is there is
+  not made again; no project.
+
+Included in v1.0.67:
+
+- **The store at home for helpers through the web site.** MiniPC2 (a
+  helper through the web site) made a Roformer separation again that the
+  store at home had long had - and was stopped after 45 minutes as "not
+  given a turn". Since v1.0.63 a helper through the relay had no store at
+  all (`result_store.configure(None)`), on the thought that a slow line
+  made computing cheaper than fetching; the owner: a slow line is for
+  checks and retries, not a reason to compute what is already there. The
+  relay's server mounts the same network storage, so `index.php` now
+  serves the store under `store/` (`KT_STORE`, default `KT_overflow`
+  beside `KT_DATA`): read for every key, and a helper may add to
+  `separations/`, `transcriptions/` and `pieces/` - never over a file
+  that is there. The helper keeps a copy in `relay/store` beside itself;
+  `result_store` asks the relay (`KT_STORE_REMOTE`, the private
+  `relay.StoreRemote`) when its copy does not have a result, fetches the
+  folder (SHA-256 checked, in pieces, `meta.json` last so a half folder
+  is never taken for whole, `used.txt` stays where it is) and sends what
+  it made (again `meta.json` last; a file sent before an interruption is
+  not sent again).
+- **How far the own round is.** At the end of the running bar: "Own
+  round: <song> - 65%, ~4 min left" from the time it runs against what
+  that kind of round takes on this computer (the forecast's numbers);
+  past it "longer than expected (+3 min)"; never timed "running 12 min";
+  without an own round, when the first helper is done
+  (`work_queue.round_progress`, `gui.own_round_text`).
+- **The program reads text too.** C.2 began with 294 rounds that need
+  the text reader, and the laptop stood idle ("MainPC-program" not
+  yellow) while only Pav, on the new version, read discs: the reader
+  (`rapidocr-onnxruntime`) was only installed on the helpers. The program's
+  start (`KaraokeToolGUI.bat`) now installs it when it is missing - not
+  through `requirements.txt`: there it was pinned at `>=1.3`, which has
+  no version for Python 3.13 (1.2.3 is the newest that installs), and a
+  failure there stopped the whole start. Now a failure is a note.
+- **Stop buttons for the program, and for the program with every
+  helper.** The bottom of the window has two rows, named: "Program:"
+  (stop, stop after current, stop before - as they were) and "Program +
+  helpers:" with the same three for everyone, also the helpers through
+  the web site. The program writes `helpers_command.json` in the queue
+  (`Queue.tell_helpers`; taken back is command `""`, never a removed
+  file, as the web site would keep that), the relay carries it like the
+  other small files, and every lane looks every 15 s (a helper through
+  the web site fetches it every minute, also while a round runs) and
+  sets what its own window would set: the stop-now flag, the
+  stop-after-current flag or the stop-before moment
+  (`helper.apply_command`); a command taken back takes back what it set.
+  Stop now asks first. A command written before a lane began does not
+  count.
+- **Web helpers stay on when the work is done.** The test panel's "stop
+  the helpers when all is in" no longer reaches a helper through the web
+  site (`RelayQueue.helpers_asked_to_stop`): it waits for the next work;
+  only the owner's own stop ends it.
+- **The icon on the taskbar.** The owner saw the plain window icon for
+  the program. The icon is now built from every picture there is (the
+  .ico and the PNGs, for a Windows without the .ico reader of Qt), in
+  the program and the helper window, and the program logs once whether
+  it came out empty.
+
+Included in v1.0.66:
+
+- **Duets: who sings what.** The karaoke text gets singer tags: `[A]`,
+  `[B]`, `[AB]` (also `[A+B]`, `[A&B]`, and `[all]`, `[alle]`,
+  `[samen]`, `[both]`, `[beide]` for every singer the text knows) alone
+  on a line hold for the lines below, at the start of a line for that
+  line only, `[-]` ends them; `[A=Bryn]` alone on a line names a
+  singer. Capitals only, so a lower-case word in brackets stays text.
+  `TextLine.singer` / `TimedLine.singer` carry it; the timing file does
+  not - the render takes it from the text every time
+  (`karaoke_text.singers`, the `singers` option of `render_video`, set
+  by `pipeline.video_render_inputs` for the karaoke text), so changing a
+  tag needs no new timing.
+- **Duets in the video.** A line still to come waits in the colour of its
+  singer (A light blue, B pink, C orange, D lilac, E turquoise, F pale
+  yellow, together gold - far from the green of singing, the grey of
+  the past and the red of the crowd) with a badge (`A`, `B`, `A+B`) a
+  size smaller just left of it, also while it is sung; once sung it
+  greys as always and the badge goes. The intro shows the legend under
+  the credit (`A Bryn   B Nessa   A+B together`, in their colours, on
+  more rows when it is wide). Everything goes through the drawing calls,
+  so the frame cache sees it.
+- **The CD+G reader** (`modules/cdg.py`). One pass over the packets:
+  tiles, XOR tiles, presets and colour tables. An XOR counts as singing
+  only when every pixel it touches was text and stays text (titles drawn
+  with XOR and effects do not); a line is the band of text rows around
+  it, known by its mask, its top and an epoch per row that a redraw
+  raises, and keeps the moment each pixel column lit up. The words come
+  from Tesseract (word boxes) or, without it, the program's RapidOCR
+  (the line as a whole, the words placed on the gaps of four columns or
+  more between them, `word_boxes`/`spread_words`). The singer of a line
+  is the colour it waited in (what was there before the wipe, without
+  the sung colour and the outline). The legend: the screens before the
+  first sung line (every second and at every clear, for the first 90
+  s), each colour read where it covers most; a name like TOGETHER/BOTH
+  makes that colour "everybody". Measured on the discs here: Islands In
+  The Stream (SF278-16) Bryn/Nessa/Tom/Together, 14/16/5/78 lines;
+  Shallow Lady Gaga/Bradley Cooper/Both; The Fighter and Strip That Down
+  "male/female vocal"; older discs (True Love, Endless Love) have colours
+  but no legend - then the letters go in the order of the song.
+  `correct` puts the spelling of real lyrics over what was read; the
+  times stay the disc's.
+- **`tools/cdg_video.py`**: a video of our own from a disc track, with the
+  program's look, on the disc's backing track; no project is made (the
+  video and what was read go to `cdg_videos` beside the `.cdg`).
+- **C.1 - karaoke CDs as the truth** (`modules/cdg_truth.py`, an
+  experiment). For every original in `originelen` that has a disc in
+  `karaokecd` the program makes the karaoke the normal way (E.7's round,
+  on the helpers, in a scratch folder), and its line and word starts are
+  held against the disc's. The disc is laid on the original with the
+  words Whisper heard there (E.7's straight line), corrected near every
+  moment by the median shift of the pairs within 20 s (a band that
+  drifts). The words are paired over the whole song, the nearest copy
+  within 8 s whose neighbour agrees too - a disc breaks its lines where
+  the screen ends, so lines are not paired as lines. Karaoke videos of
+  the song are measured against the same truth. E.7's rounds now also
+  give their word starts. A dry run on the E.7 rounds of 15 Oct (line
+  starts only): Dancing Queen 92% within 0.3 s, Angels 84%, Back To
+  Black 82%, Go Your Own Way 80%, Push The Button 80%, Radar Love 67%,
+  Smokie 62% (its disc runs at x0.912).
+- **C.2/C.3 - the karaoke CDs read and compared** (`modules/cdg_survey.py`,
+  `modules/cdg_text.py`, experiments). The owner: first only read and
+  compare, render once a minimum share can be chosen, and keep it apart
+  from his projects. C.2 takes a sample of 300 (every "(Duet)", every
+  disc of C.1, the rest drawn at random, always the same draw), C.3
+  all. One round per disc on the helpers (`cdg_read`, needs the text
+  reader; only the `.cdg` goes along, copied at most 60 ahead and gone
+  once answered), with priority 5 - before the rounds of the other tests,
+  after a helper check. Here the lyrics are fetched (the cache first)
+  and every line of the disc is looked for anywhere in them
+  (`partial_ratio_alignment`): match, repeat (found where an earlier line
+  was - a chorus once more), close (65-85, read badly) or extra (only on
+  the disc: outro, ad-lib, spoken); lyrics lines no disc line covers are
+  missing, except a chorus the lyrics write out again. "x2" marks go.
+  Matching lines take the spelling of the lyrics (the reader's word kept
+  under `read`), the times stay the disc's. Kept in `karaokecd\cdg_text`:
+  per disc a `.json` (everything, with the size/time of the disc and the
+  reader version, so a disc is read once) and a `.txt` karaoke text with
+  singer tags - a `.txt` the owner changed is never written over -, and
+  `overview.csv` (`;` and a BOM, for Dutch Excel). The report: the spread
+  of the share of words in found lines (95/90/80/60) for all, duets, old
+  (SF001-099) and newer discs, totals and the fifteen lowest - numbers
+  and file names only. Dry run on five discs of C.1 with the cached
+  lyrics: Back To Black 90%, Angels 86%, Dancing Queen 84%, Go Your Own
+  Way 83%, Radar Love 62% (13 lines only on the disc: another version).
+- **Backgrounds without a song.** "Add..." beside "Choose..." puts one or
+  more pictures in the central store without putting one on a song;
+  without a chosen song "Choose..." does the same instead of an error,
+  and "Use this one" is off (`pipeline.add_backgrounds`).
+- **Helpers with a card: always one mixed lane.** The owner: never a
+  card lane and a processor lane side by side, also not for a big card
+  and not when "gpu,cpu" is asked for (`choose_lanes`).
+
 Included in v1.0.65:
 
 - **What goes over the relay is checked and comes in pieces.** Every

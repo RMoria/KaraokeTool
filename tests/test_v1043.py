@@ -55,17 +55,17 @@ def test_links_and_data_beside_the_program_are_not_walked(tmp_path) -> None:
     assert not helper.share_ready(str(share), "4.0.1")
 
 
-def test_sites_that_refuse_the_program_start_off_and_can_be_switched_on(
-        tmp_path) -> None:
+def test_sites_can_be_switched_off_and_on(tmp_path) -> None:
     _private()
     file = tmp_path / "sites.json"
     active = ls.active_sources(ls.load(file))
+    # v1.0.75: Letras and AZLyrics are gone (never used)
     assert "letras" not in active and "azlyrics" not in active
     assert "lrclib" in active and "songtexte" in active
     ls.save({"order": [], "off": ["genius"], "on": ["letras"],
              "custom": []}, file)
     active = ls.active_sources(ls.load(file))
-    assert "letras" in active and "genius" not in active
+    assert "letras" not in active and "genius" not in active
 
 
 def test_trying_a_site_names_the_page_it_got(monkeypatch) -> None:

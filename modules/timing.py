@@ -100,6 +100,12 @@ class TimedLine:
     #: its copies along. Not stored in the timing file - it is known
     #: again every time the coupling is made.
     made: bool = False
+    #: v1.0.66: who sings this line in a duet (``"A"``, ``"B"``,
+    #: ``"AB"``), from the karaoke text. Not stored in the timing file -
+    #: the render takes it from the text every time (``singers`` of
+    #: :func:`modules.video.render_video`), so a tag changed in the text
+    #: needs no new timing.
+    singer: str = ""
 
     @property
     def start(self) -> float:
@@ -1181,18 +1187,27 @@ def original_view_cells(originals: Sequence[dict], mode: str,
             width = (o["end"] - o["start"]) / n
             rows = list(o.get("rows") or [])
             crowd = bool(o.get("crowd"))
+            # v1.0.87: the words timed by hand (the original's own word
+            # timing), else spread evenly
+            timed = o.get("words") if isinstance(o.get("words"), list) and \
+                len(o["words"]) == len(words) else None
             for k, w in enumerate(words):
                 begin = o["start"] + k * width
+                end = begin + width
+                if timed is not None:
+                    begin = float(timed[k]["start"])
+                    end = float(timed[k]["end"])
                 if mode == "words":
                     cells.append({"text": w, "start": begin,
-                                  "end": begin + width, "rows": rows,
-                                  "crowd": crowd, "group": (oi,)})
+                                  "end": end, "rows": rows,
+                                  "crowd": crowd, "group": (oi,),
+                                  "original": oi, "word": k})
                     continue
                 # B585: the syllable view splits the original words too,
                 # evenly, so the line under a word says something here
                 # as well.
                 parts = split_syllables(w) or [w]
-                step = width / len(parts)
+                step = (end - begin) / len(parts)
                 for p, part in enumerate(parts):
                     cells.append({"text": part,
                                   "start": begin + p * step,

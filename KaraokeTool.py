@@ -114,10 +114,6 @@ def main() -> int:
     # what really worked on it (see modules/cuda.py).
     from modules import cuda as _cuda
     _cuda.use_card_file(paths.config_dir / "cuda.json")
-    # v1.0.20: how long the long steps took before, to say how long
-    # they still take.
-    from modules import step_times as _step_times
-    _step_times.use_file(paths.config_dir / "step_times.json")
     # v1.0.11: the language BEFORE the first log line. The settings are
     # loaded properly further down, but by then the start of the log has
     # been written, and it would always have been Dutch. Only the one
@@ -245,9 +241,30 @@ def main() -> int:
     return exit_code
 
 
+def leave(code: int) -> None:
+    """v1.0.107 (3 November: the program did not close for an update - at
+    the end Python waited for the threads of a test that was still
+    copying videos, and the update gave up after three minutes): what
+    closes the program runs (the atexit hooks, the logs), then it ends
+    at once. The tests go on at the next start, where they were."""
+    import atexit
+
+    try:
+        atexit._run_exitfuncs()
+    except Exception:  # noqa: BLE001 - closing, whatever happens
+        pass
+    try:
+        logging.shutdown()
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001
+        pass
+    os._exit(int(code or 0))
+
+
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        leave(main())
     except KeyboardInterrupt:
         print("\n" + t("console_interrupted"))
         sys.exit(130)
