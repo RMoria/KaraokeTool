@@ -23,6 +23,9 @@ WAITING, RUNNING, DONE = "waiting", "running", "done"
 DEFAULT_S = 3 * 3600.0
 #: A block of a test that is done stays this long.
 DONE_SHOWN_S = 6 * 3600.0
+#: v1.0.197 (the owner, 2 December: M.2 stood there long after it was
+#: done): an action (M.*) goes this soon after it is done.
+ACTION_SHOWN_S = 600.0
 
 _LOCK = threading.Lock()
 _BOARD: dict[str, dict] = {}
@@ -123,8 +126,9 @@ def snapshot(now: float | None = None) -> list[dict]:
     now = time.time() if now is None else now
     with _LOCK:
         for code in [code for code, entry in _BOARD.items()
-                     if entry["state"] == DONE
-                     and now - entry["at"] > DONE_SHOWN_S]:
+                     if entry["state"] == DONE and now - entry["at"] > (
+                         ACTION_SHOWN_S if str(code).startswith(
+                             ACTION_PREFIX) else DONE_SHOWN_S)]:
             _BOARD.pop(code, None)
         return [dict(entry) for entry in
                 sorted(_BOARD.values(), key=lambda e: e["order"])]

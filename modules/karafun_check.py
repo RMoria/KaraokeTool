@@ -63,13 +63,47 @@ def is_karafun(key: str, makers: dict | None = None) -> bool:
         (makers or {}).get(key, "")).lower()
 
 
-def karafun_videos(videos_folder: Path, makers: dict | None = None
-                   ) -> list[Path]:
-    """The KaraFun videos: in a folder named so, or made by KaraFun."""
+def listing(videos_folder: str) -> dict:
+    """v1.0.201: a task for the computer of the storage - the keys of
+    every video in the videos folder (nothing opened)."""
+    from . import test_board, video_trial
+
+    test_board.running(CODE, phase=t("k_listing"))
+    folder = Path(videos_folder)
+    return {"keys": [video_trial.video_key(folder, video)
+                     for video in video_trial.list_videos(folder)]}
+
+
+def _listed(context, videos_folder: Path, code: str, cancelled
+            ) -> list[Path]:
+    """The videos of the folder, listed by the computer of the storage
+    (v1.0.201, the owner 2 December: much read of the storage for
+    KaraFun only by Pav); by the program itself when it has none."""
+    from . import storage_host, test_board, video_trial
+
+    test_board.running(code, phase=t("k_listing"))
+    got = storage_host.ask(context, "k_listing",
+                           {"videos_folder": str(videos_folder)},
+                           cancelled, code)
+    keys = (got or {}).get("keys") if got else None
+    if keys is None:
+        return video_trial.list_videos(videos_folder)
+    folder = Path(videos_folder)
+    return [folder / key for key in keys]
+
+
+def karafun_videos(videos_folder: Path, makers: dict | None = None,
+                   context=None, code: str = CODE,
+                   cancelled=lambda: False) -> list[Path]:
+    """The KaraFun videos: in a folder named so, or made by KaraFun
+    (v1.0.201: with ``context`` the listing is made by the computer of
+    the storage)."""
     from . import video_trial
 
     out = []
-    for video in video_trial.list_videos(videos_folder):
+    every = _listed(context, videos_folder, code, cancelled) \
+        if context is not None else video_trial.list_videos(videos_folder)
+    for video in every:
         key = video_trial.video_key(videos_folder, video)
         parts = [part.lower() for part in Path(key).parts[:-1]]
         if is_karafun(key, makers) and FOLDER not in parts:
@@ -103,6 +137,9 @@ def new_videos(videos_folder: Path, makers: dict | None = None
 #: v1.0.160: a line without a colour front is the echo of a sung line
 #: with the same words only within this many seconds of it.
 ECHO_NEAR_S = 6.0
+#: v1.0.199: a word confirmed by the readers has at least this many
+#: letters (one or two letters are read alike too easily).
+READERS_LEAST = 3
 
 
 def check(read, reference, lexicon=frozenset(), off=(), vote: bool = True,
@@ -247,8 +284,17 @@ def check(read, reference, lexicon=frozenset(), off=(), vote: bool = True,
                 wipe_timed += 1
             line_timed += int(by_line)
         out_words = []
+        # v1.0.199 (the owner: KaraFun reliably to 100 %): a word K.1 read
+        # that another reader (PARSeq or RapidOCR, K.6) read as well at
+        # this line is confirmed by the readers - two readers that do not
+        # share their faults agree on what the screen shows
+        agreed = set(((readers or {}).get(f"{float(line.appear):.1f}")
+                      or ())) if isinstance(readers, dict) else set()
         for index, (was, now) in enumerate(zip(olds, fixed)):
             source = text_check.confirmed(now, lyric_set, lexicon)
+            if not source and len(text_check.plain(now)) >= READERS_LEAST \
+                    and text_check.plain(now) in agreed:
+                source = "readers"
             has_time = times[index] is not None
             word = {"text": now}
             if has_time:
@@ -508,7 +554,7 @@ def by_cd(lines: list, cd: list) -> int:
     return added
 
 
-def cd_index(videos_folder: Path) -> dict:
+def cd_index(videos_folder: Path, wanted: set | None = None) -> dict:
     """v1.0.166: the karaoke CDs by song (``counterpart_check``'s key of
     artist and title): ``{key: [line [[plain word, read], ...]]}`` - the
     ones at 100 % (every word read) and the readings of the others (their
@@ -519,6 +565,11 @@ def cd_index(videos_folder: Path) -> dict:
     discs_folder = Path(videos_folder) / cdg_truth.CD_FOLDER
     out: dict[str, list] = {}
 
+    def needed(stem: str) -> bool:
+        # v1.0.199: only the songs asked for (the readings of 90,000 CDs
+        # were read for 7,800 videos)
+        return wanted is None or counterpart_check._names(stem)[0] in wanted
+
     def add(stem: str, lines: list) -> None:
         if any(lines):
             out.setdefault(counterpart_check._names(stem)[0], []).extend(
@@ -526,6 +577,8 @@ def cd_index(videos_folder: Path) -> dict:
 
     done = read_folder(Path(videos_folder)).parent / "karaokecd_read"
     for path in sorted(done.glob("*.timing.json")) if done.is_dir() else []:
+        if not needed(path.name[:-len(".timing.json")]):
+            continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -537,6 +590,8 @@ def cd_index(videos_folder: Path) -> dict:
             for line in data.get("lines") or [] if isinstance(line, dict)])
     place = cdg_text.folder_of(discs_folder)
     for path in sorted(place.glob("*.json")) if place.is_dir() else []:
+        if not needed(path.stem):
+            continue
         try:
             song = json.loads(path.read_text(encoding="utf-8")).get(
                 "song") or {}
@@ -549,6 +604,17 @@ def cd_index(videos_folder: Path) -> dict:
             for line in song.get("lines") or []
             if line.get("kind") != "instruction"])
     return out
+
+
+def cd_lines(videos_folder: str, stems: list) -> dict:
+    """v1.0.199 (the owner: what is read much of the storage, by Pav): a
+    task for the computer of the storage - :func:`cd_index` of the songs
+    of ``stems``."""
+    from . import counterpart_check, test_board
+
+    test_board.running(CODE, phase=t("k1_cd_lines"))
+    wanted = {counterpart_check._names(stem)[0] for stem in stems}
+    return {"cds": cd_index(Path(videos_folder), wanted)}
 
 
 def readers_dir(queue) -> Path:
@@ -1335,7 +1401,7 @@ FINISH_BATCH = 10
 #: screen.
 #: v1.0.164: "8" - lines without colour timed by the line; the rule of
 #: the room for lines of the lyrics the video leaves out, always.
-FINISH_VERSION = "8"
+FINISH_VERSION = "9"
 #: v1.0.128: the program version of FINISH_VERSION "4" - a finishing run
 #: begun before it is not carried on.
 FINISH_SINCE = "1.0.164"
@@ -1817,7 +1883,7 @@ def run(context, report, cancelled, only: Sequence[str] | None = None,
         makers = video_makers.load(queue)
     except Exception:  # noqa: BLE001 - the makers are a help
         makers = {}
-    videos = karafun_videos(folder, makers)
+    videos = karafun_videos(folder, makers, context, code, cancelled)
     # v1.0.87: a video finished before (the same file again) is not read
     # again; it goes aside
     ledger = read_ledger(folder)
@@ -1860,8 +1926,21 @@ def run(context, report, cancelled, only: Sequence[str] | None = None,
     learned = video_learning_state(queue)
     read_prints: dict[str, str] = {}
 
-    # v1.0.166: the karaoke CDs of the same songs, for the comparison
-    cds = cd_index(folder)
+    # v1.0.166: the karaoke CDs of the same songs, for the comparison;
+    # v1.0.199: those of these videos only, read by the computer of the
+    # storage when there is one
+    from . import storage_host
+
+    stems = sorted({Path(video).stem for video in videos})
+    got = storage_host.ask(context, "k1_cd_lines",
+                           {"videos_folder": str(folder), "stems": stems},
+                           cancelled, code)
+    cds = (got or {}).get("cds") if got else None
+    if cds is None:
+        from . import counterpart_check
+
+        cds = cd_index(folder, {counterpart_check._names(stem)[0]
+                                for stem in stems})
 
     def cd_of(artist: str, title: str) -> list:
         from . import counterpart_check
@@ -2066,6 +2145,7 @@ def run(context, report, cancelled, only: Sequence[str] | None = None,
 
     def keep(key: str, found: dict, pages: Sequence[Path]) -> None:
         found["fingerprint"] = prints.get(key, "")
+        found["key"] = key                  # v1.0.199: for K.13
         finished[key] = found
         keep_finish(queue, key, found, pages)
         for old in sheet_pages(place / f"{Path(key).stem}_nakijken.png"):
@@ -2130,11 +2210,62 @@ def run(context, report, cancelled, only: Sequence[str] | None = None,
                per_video(review))
         (place / CHECKED).write_text(json.dumps(checked, indent=1),
                                      encoding="utf-8")
+        # v1.0.199: per video in the register, with what holds it from
+        # 100 % (modules.song_db, place "karafun")
+        register(context, rows, review)
         return report_text(rows, moved, len(review), place)
 
 
 PER_VIDEO_COLUMNS = ("video", "open", "differs", "unconfirmed", "no_front",
                      "no_time", "first", "times", "other")
+
+
+#: v1.0.199: what holds a video from 100 %, the first that applies.
+BLOCKERS = ("no_lyrics", "coverage", "differs", "unconfirmed", "no_front",
+            "no_time")
+
+
+def blockers(row: dict, open_words: dict | None) -> dict:
+    """What holds one video from 100 %: counts by kind, and the first
+    (``reason``)."""
+    out = {key: int((open_words or {}).get(key) or 0) for key in (
+        "differs", "unconfirmed", "no_front", "no_time")}
+    if not int(row.get("reference_lines") or 0):
+        out["no_lyrics"] = 1
+    elif float(row.get("coverage") or 0) < 100.0:
+        out["coverage"] = 1
+    reason = "" if row.get("complete") == "yes" else next(
+        (key for key in BLOCKERS if out.get(key)), "other")
+    return {"reason": reason, "counts": {k: v for k, v in out.items() if v}}
+
+
+def register(context, rows: list, review: list) -> int:
+    """The videos of a run in the register; how many."""
+    from . import song_db
+
+    opened = {row["video"]: row for row in per_video(review)}
+    out = {}
+    for row in rows:
+        name = str(row.get("video") or "")
+        if not name:
+            continue
+        found = blockers(row, opened.get(name))
+        out[name] = {"reason": found["reason"],
+                     "complete": row.get("complete") or "",
+                     "blockers": json.dumps(found["counts"]),
+                     "read_at": time.time()}
+    try:
+        db = song_db.connect(song_db.path_of(context.paths.config_dir))
+        try:
+            song_db.put(db, song_db.KARAFUN, out)
+            logger.info(t("log_k1_register"), len(out), ", ".join(
+                f"{key or 'complete'}: {count}" for key, count in sorted(
+                    song_db.reasons(db, song_db.KARAFUN).items())))
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 - the register, never the test
+        logger.exception(t("log_db_tick_failed"), "K.1", "-")
+    return len(out)
 
 
 def per_video(review: list) -> list[dict]:

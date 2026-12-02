@@ -22,7 +22,7 @@ def test_the_second_order_takes_words_answered_once_from_any_folder(
     (base / "answers_copilot" / "cd_a.json").write_text(json.dumps(
         {"answers": {"1": {"choice": "x"}}}), encoding="utf-8")
     assert ow.second_order(tmp_path) == ["cd_a.json"]
-    assert "write_second_order(tools)" in inspect.getsource(
+    assert "second_order_later(tools)" in inspect.getsource(
         __import__("modules.cdg_survey", fromlist=["x"]).settle_answers)
 
 

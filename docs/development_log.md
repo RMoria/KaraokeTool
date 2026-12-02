@@ -5242,6 +5242,93 @@ What of the list is NOT in it, and why:
   pause lasts about two. Changing either without measuring is guessing;
   the yardstick (1.5.5/1.5.10) can say what it does.
 
+Included in v1.0.201:
+
+- **M.3 clears up (the owner, 2 December: "Laat het vervolgens door het programma zelf doen. Als het een command krijgt en die is volledig uitgevoerd, moet die worden weggehaald").** A command carried out (start, stop, install, after_update, restart, close, no_resume) is taken away (`housekeeping.done_with`) instead of renamed to `*.taken.<time>.json`; the 250 receipts of before go. Everything else goes aside to `_to_delete\clear_up_<date>` beside the program folder: update zips older than the 2 newest versions (and their private zips), logs not written for 30 days, `c11_voorbereid.json` (old name) and folders `_parked_*` in the queue after 7 days. At every start and then once a day, on the board as M.3.
+- **K.6 no longer lists the storage.** Its videos come from the register (the KaraFun videos K.1 has, not at 100 %); only while the register has none, the listing is made - as for K.1 and the other K now - by the computer of the storage (task `k_listing`), with its phase on the board.
+- Tests: `tests/test_v10201.py`.
+
+Included in v1.0.200:
+
+- **KaraFun letters learned better (letter C of v1.0.167 rebuilt).** The 1.0.167 version only collected a mean picture per letter (lower case, every font together) and never read with it. Now: case kept; a table per font (by letter height); per piece its shape plus its height and foot against the line, so o/O and p/P stay apart; word breaks by wider gaps; per letter sure or not (close to the learned one and clearly closer than to any other; letters drawn alike such as l and I go by the letter before them). K.6 reads each line it learns from with the table too and counts how often it was right (glyph_right / glyph_read, `_measure` in `glyphs2.json`); once right 99 % over 500 words or more, the table is a third reader for K.1 beside PARSeq and RapidOCR (`glyph_read` in keep_readers).
+- **K.13** chooses nothing (and fixes no empty set) while K.1 has no finished video with its key yet.
+- Tests: `tests/test_v10200.py`.
+
+Included in v1.0.199:
+
+- KaraFun towards 100 % (the owner, 2 December):
+  - A word K.1 read that a second reader (PARSeq or RapidOCR, K.6) read alike at that line is confirmed by the readers (3 letters or more). `FINISH_VERSION` 9: the videos are finished again (kept readings stay).
+  - The CD lines for the comparison only of the songs of the videos, gathered by the computer of the storage (`k1_cd_lines`); before, every reading of 90,000 CDs was read.
+  - Per video in the register (place `karafun`): what holds it from 100 % first (no lyrics, coverage, differs, unconfirmed, no front, no time) and the counts (`blockers`); said in the log after every K.1.
+  - K.13 - the fixed yardstick of KaraFun (`karafun_yardstick`): 200 videos K.1 finished at 100 % with every word confirmed and timed by the video itself, fixed once (`config\vaste_set_karafun.txt`); every run measures K.1's kept finish against them (`measures_k13.csv`).
+- C:/Muziek in the program's folder: K.8 finds the golden set in `nakijken\gouden_set`; the private zips are also found in `updates\private_backups`; the GitHub export leaves out `beheer`, `archief`, `nakijken`, `updates`, `web` and `data`.
+
+Included in v1.0.198:
+
+- The register of the discs (`song_db`, the owner, 2 December: doubles and the rest only when there is something new; a list on which what happened is ticked off; the songs' data in a database): one SQLite file beside the settings (`data\kt_songs.db`), a row per disc and place - size, time, double of, read or why not, complete, language, when the interim pass went over it. C.11 compares only the listing of the collection with it (and not even that when the folder did not change); only what is new or changed is looked at, by the computer of the storage (`c11_listing`, `c11_check`; the first time everything, once). A reading kept or failed is ticked off at once; the interim pass takes what was read from it and ticks off what it found. Gone: the daily recount (`c11_voorbereid.json`), the look of the interim pass on the storage (`c11t_list`), `to_read`. C.13 takes the complete discs from it.
+- A copy of the register at every close of the program (also for an update) and every hour: `kt_media\_backup` on the storage (and one per weekday), else beside the file.
+- An update waits for work that may not be broken off (`update_hold`: a task on the computer of the storage, the register being brought up to date), at most 2 hours.
+- A task for the computer of the storage waits for it while it is there and busy (`BUSY_WAIT_S`, an hour); only when it is away does the program do it itself (2 December: Pav did a round of the interim pass and the laptop listed the collection for hours).
+- `commands\status.json` says what runs: every test and action with its phase and count, what an update waits for, and whether one waits.
+
+Included in v1.0.197:
+
+- Memory (2 December: C.11 grew to 23 GB and fell): a run carried on no longer reads every answer of its analysis file into memory; `KeptAnswers` keeps where each answer stands and reads one when it is asked for. Readings, lyrics and tasks of the storage are slim in the analysis file (`SLIM_KINDS`: that it came, how long, whether it worked) and are not taken over (their test keeps them).
+- A child that ended itself because it heard nothing of the program (`ORPHAN_EXIT`, `ChildOrphaned`) begins again, up to 3 times; the interim pass C.11T takes a pause without a fault.
+- The helper as a framework (the owner): the program decides the order of the waiting rounds (`round_order`, `order.json` every 15 s, `light`/`heavy`); a helper takes the first it can (`work_queue.program_order`), without a fresh order it decides itself. New rules of handing out are made in `round_order.order`. The helper's fingerprint leaves out what only the program runs of `work_queue.py` and the comments (`tests/test_helper_files.PROGRAM_ONLY`). HELPER_VERSION 1.0.197.
+- The board: an action (M.*) goes 10 minutes after it is done; M.2 shows only when it looks for updates (`tool_updates.due`).
+- C.13 finds the reading beside a finished disc and that of a second disc of the song, and fills a set that came out smaller than 200 up once (`_choice.json`); what was in it stays.
+
+Included in v1.0.196:
+
+- C.13 - the fixed yardstick of CDs (`cdg_yardstick`, the owner, 2 December: the songs that fit their downloaded lyrics fully, with very reliable timing, fixed to hold new ideas against). Chosen once, by the computer of the storage when there is one (`c13_choose`): complete, `match_share` 100 with lyrics lines, no doubtful or filled word (every time the disc's own colour change), 8 lines or more, no duet; Dutch then English first, makers in turn (no maker over 15 percent); 200 songs. From `karaokecd_read` and the collection's discs C.11T found complete. The names in `config\vaste_set_cd.txt`, the lines and word times as they were in `vaste_set_cd\` beside the control files; nothing changes them. Every run measures the kept readings now against them: lines and words right, word starts within 0.05/0.1/0.3 s, the median (`measure_c13.csv` per song, `measures_c13.csv` per run with the version).
+
+Included in v1.0.195:
+
+- C.3/C.11: a reading is kept the moment its answer comes (`keep_reading` in `on_answer`); the learning beside it no longer holds it in memory. Learning more than `LEARN_BEHIND_MAX` (200) readings behind lets them go (said in the log; the last pass learns them). On 1 December the C.11 process held 10 GB.
+- Runs sharing a place in the line share the lanes, not the rounds: the turns count from the rounds each run has claimed now (`Queue.busy_by_run`, `weight_order(busy=...)`). With turns per round, 20 lanes did the interim pass (15 minutes a round) and 6 the reading (1-2 minutes).
+
+Included in v1.0.194:
+
+- The list of the second reviewers (`open_words.second_order`) is made beside the work, at most once an hour (`second_order_later`): on 1 December C.11T stood half an hour in it, handing out nothing.
+- The look of the interim pass C.11T (which discs were read, which are complete) is a task for the computer of the storage (`c11t_list`, `cd_collection.interim_list`); `final_pass(prepared=...)` takes what it found. Without it the program looks itself, as before.
+- Why discs are to be read (again): `cdg_text.kept_reason` (never read, unreadable, no lines, size/time differ, old reader), counted by the start of C.11 and said in the log (`say_reasons`). The reading says at every portion how many were read and failed, and the most frequent reasons.
+
+Included in v1.0.193:
+
+- The interim pass C.11T no longer begins with a trial of two rounds (`run_jobs`: no Trial when `SEQ_AS` is set). It had no finished run in the history, so after every restart it was a new test: 2 rounds out, 326 taken back.
+
+Included in v1.0.192:
+
+- A quiet test says where it is in the log only after a minute of silence (867 lines on 30 November).
+- A helper that cannot reach the store is named with the place it looked itself (`store_at` in its status); on 1 December BarWin10 was named with the program's store while it had lost the laptop.
+
+Included in v1.0.191:
+
+- Runs sharing a place in the line take turns (`work_queue.weight_order`): the interim pass C.11T and the reading of C.11 hand out alternately. On 1 December C.11T had 2 helpers against 18 for reading and lyrics (the lighter rounds went first), some 30 hours for its first pass.
+
+Included in v1.0.190:
+
+- C.11's last pass apart from the reading (the owner, 1 December): an interim pass C.11T at the start of C.11 (beginning with what was read) and every 5 portions, in a process of its own beside the reading (`cd_collection.Interim`, `test_child.run` with a target). It goes over the discs read since the one before with the glyph table as learned while reading (`final_pass(learn_first=False)`: nothing learned anew, the table not written), its rounds in the line as those of the reading (`work_queue.SEQ_AS`). Kept in `c11_interim.json` (done, complete, passes); the rows in `c11t.csv` in the control folder.
+- At the end of C.11: the last pass learned anew (with the lyrics kept) over every disc of the collection read that is not complete (`cd_collection.last_pass`). `cdg_survey.run(last_pass=False)` reads only. The reading no longer writes the languages (the interim pass does).
+
+Included in v1.0.189:
+
+- C.3/C.11: a reading that comes back is kept and its glyphs learned by a thread of its own (`learn_all`); the log line of 1.0.187 showed the handing out stood still in `cdg_glyphs` for 10 and 30 minutes on 30 November. On a stop the readings left are kept, not learned.
+
+Included in v1.0.188:
+
+- The where of a quiet test goes in the log once and then every 5 minutes (1.0.187 wrote it at every change of place: a waiting loop moves every half second).
+- C.3/C.11 have 200 reading rounds ready instead of 60 (`cdg_survey.AHEAD`, as K.1).
+
+Included in v1.0.187:
+
+- C.11 keeps its list of what is still to be read (`c11_voorbereid.json` in the queue: the portion before, the one going, the rest). A next start goes on from it in seconds; after 24 hours the collection is listed anew (on Pav, with the kept hashes some 9 minutes).
+- The computer of the storage says how far a task is (`storage_progress/<round>.json`, every 15 s); the board shows "bij Pav: ..." with the count.
+- The answers of lyrics rounds are kept by a thread of their own: on 30 November the handing out stood still for ten minutes. Lyrics rounds go to the helpers also when only lyrics are missing (`lyrics_fetch.is_cached`).
+- The web site takes no rounds that a helper at home waiting now would take: two per web helper lane there at most (`Publisher.PER_LANE`, `idle_home`). On 30 November 24 rounds of C.11 went there while nine computers at home waited.
+- A test that is silent for 20 s says in the log where it is (at once, on every other place and every 5 minutes, with the frames); a copy of a disc taking over 30 s is said.
+
 Included in v1.0.186:
 
 - The GitHub export stopped on 15 files that named the owner's laptop. `tools/github_export.py` has `MACHINES`: the laptop becomes MainPC in the public copy, with the case of the original (test_v10186).

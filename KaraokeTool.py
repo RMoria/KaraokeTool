@@ -237,6 +237,15 @@ def main() -> int:
     if final_config.cache.clear:
         clean_cache(final_paths.cache_root)  # the whole cache root (B110)
     clean_logs(final_paths.logs_dir)
+    # v1.0.198 (the owner: a backup of the register at every close, also
+    # for an update)
+    try:
+        from modules import song_db
+
+        song_db.backup(song_db.path_of(paths.config_dir),
+                       song_db.backup_folder(context))
+    except Exception:  # noqa: BLE001 - closing, whatever happens
+        logger.exception(t("log_db_backup_failed"), "-", "-")
     logger.info(t("log_app_closed"))
     return exit_code
 

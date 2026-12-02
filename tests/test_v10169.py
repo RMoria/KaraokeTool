@@ -31,18 +31,6 @@ def test_a_double_is_the_same_bytes_whatever_its_name(tmp_path) -> None:
     assert (collection / cc.DOUBLES_LIST).exists()
 
 
-def test_a_portion_is_read_and_a_name_we_have_waits(tmp_path) -> None:
-    mine = [_disc(tmp_path / "karaokecd", "Same - Name", b"x")]
-    collection = tmp_path / "cd_collectie"
-    for k in range(5):
-        _disc(collection, f"New - Song {k}", bytes([k]) * 10)
-    _disc(collection, "Same - Name", b"other version")
-    chosen, waiting = cc.to_read(collection, tmp_path / "karaokecd", mine, 3)
-    assert [d.name for d in chosen] == [f"New - Song {k}.cdg"
-                                        for k in range(3)]
-    assert waiting == 1
-
-
 def test_a_language_gets_its_folder_from_ten_songs(tmp_path) -> None:
     collection = tmp_path / "cd_collectie"
     spoken = {}

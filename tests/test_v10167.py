@@ -93,10 +93,11 @@ def test_c_a_line_cut_in_its_letters_teaches_them(tmp_path) -> None:
     assert karafun_glyphs.segments(band) == [(2, 10), (14, 22), (26, 34)]
     assert karafun_glyphs.samples(band, "ab") is None
     cut = karafun_glyphs.samples(band, "abc")
-    assert [letter for letter, _bits in cut] == ["a", "b", "c"]
+    # v1.0.200: [font, letter, bits]
+    assert [letter for _font, letter, *_rest in cut] == ["a", "b", "c"]
     assert karafun_glyphs.learn(tmp_path, cut) == 3
     table = karafun_glyphs.load(tmp_path)
-    assert table["a"]["n"] == 1
+    assert table[cut[0][0]]["a"]["n"] == 1
     assert karafun_glyphs.read(table, band) is None     # too few yet
 
 

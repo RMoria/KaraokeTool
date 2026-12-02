@@ -59,7 +59,8 @@ def newest_zip(folder: Path, current: str) -> tuple[Path, str] | None:
 
 
 def private_zip(folder: Path, version: str) -> Path | None:
-    for place in (Path(folder) / "private_backups", Path(folder)):
+    for place in (Path(folder) / "private_backups", Path(folder),
+                  Path(folder) / "updates" / "private_backups"):
         candidate = place / f"KaraokeTool_private_v{version}.zip"
         if candidate.is_file():
             return candidate
@@ -69,7 +70,8 @@ def private_zip(folder: Path, version: str) -> Path | None:
 def part_zips(folder: Path, version: str) -> list[Path]:
     """v1.0.84: the zips of the private parts, one per part
     (``KaraokeTool_private_<part>_v<version>.zip``)."""
-    for place in (Path(folder) / "private_backups", Path(folder)):
+    for place in (Path(folder) / "private_backups", Path(folder),
+                  Path(folder) / "updates" / "private_backups"):
         found = sorted(place.glob(f"KaraokeTool_private_*_v{version}.zip"))
         if found:
             return found
@@ -129,22 +131,18 @@ def read_request(commands: Path, current: str) -> dict | None:
         return None
     if version_key(order.get("version", "")) <= version_key(current) \
             or not Path(order["zip"]).is_file():
-        try:
-            path.replace(path.with_name(
-                f"install.refused.{int(time.time())}.json"))
-        except OSError:
-            pass
+        from .housekeeping import done_with
+
+        done_with(path)
         logger.warning(t("log_update_refused"), order.get("version", "?"))
         return None
     return order
 
 
 def take(commands: Path) -> None:
-    path = Path(commands) / COMMAND
-    try:
-        path.replace(path.with_name(f"install.taken.{int(time.time())}.json"))
-    except OSError:
-        pass
+    from .housekeeping import done_with
+
+    done_with(Path(commands) / COMMAND)
 
 
 def updater_command(order: dict, pid: int, language: str = "nl",
@@ -263,8 +261,7 @@ def start_after_update(commands: Path, current: str) -> bool:
              "scope": order.get("scope") or "all",
              "remeasure": bool(order.get("remeasure"))}),
             encoding="utf-8")
-        source.replace(commands / f"after_update.taken.{int(time.time())}"
-                                  ".json")
+        source.unlink()
     except OSError:
         return False
     logger.info(t("log_update_tests_after"),
@@ -293,6 +290,7 @@ class Waiter:
     planned_for: list = []
     _met = False
     _told: tuple = ()
+    _held_since: float | None = None
 
     def look(self, busy: bool, running_codes=(), tests_busy: bool = False,
              now: float | None = None) -> str:
@@ -332,6 +330,25 @@ class Waiter:
             self._met, self.planned_for = True, []
             work_queue.INSTALL_WAITING = True
             logger.info(t("log_update_waiting"), self.order["version"])
+        # v1.0.198 (the owner: at an installation nothing may be broken
+        # off again): work that says it is not to be broken off is waited
+        # for (modules.update_hold), at most update_hold.MAX_S
+        from . import update_hold
+
+        held = update_hold.holding(self.commands, now)
+        moment = time.time() if now is None else now
+        if held:
+            if self._held_since is None:
+                self._held_since = moment
+            if moment - self._held_since < update_hold.MAX_S:
+                self.planned_for = held
+                if tuple(held) != self._told:
+                    self._told = tuple(held)
+                    logger.info(t("log_update_waits_for"),
+                                self.order["version"], ", ".join(held))
+                return "planned"
+        else:
+            self._held_since = None
         return "waiting" if busy else "go"
 
     def go(self, pid: int, language: str) -> bool:

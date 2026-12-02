@@ -790,4 +790,5 @@ def test_the_mark_of_files_is_written_with_every_answer() -> None:
 
     source = inspect.getsource(work_queue._run_jobs)
     assert "files=_has_files(queue.out_dir(" in source
-    assert "replay = kept_answers(kept_at) if resumed else {}" in source
+    # v1.0.197: from their place in the file
+    assert "replay = KeptAnswers(kept_at if resumed else None)" in source

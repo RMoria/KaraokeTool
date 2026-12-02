@@ -895,8 +895,11 @@ def start_keeper(queue, legacy: Path | None = None,
                     name = str(status.get("worker", ""))
                     if status.get("store") is False and name not in away:
                         away.add(name)
+                        # v1.0.192 (1 December: BarWin10 was named with
+                        # the program's store; it had lost the laptop):
+                        # the place the helper itself looked
                         logger.warning(t("log_store_away_worker"), name,
-                                       root())
+                                       status.get("store_at") or root())
                     elif status.get("store") and name in away:
                         away.discard(name)
             except Exception:  # noqa: BLE001 - keeping, never failing

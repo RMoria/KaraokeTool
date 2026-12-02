@@ -35,7 +35,14 @@ logger = logging.getLogger(__name__)
 CODE_ALL = "C.3"
 JOB_KIND = "cdg_read"
 #: Copies of discs made ahead of the helpers, at most.
-AHEAD = 60
+#: v1.0.188 (the owner, 30 November: more ready for the helpers - ten
+#: computers at home and the web helpers drew from 60): as K.1.
+AHEAD = 200
+#: v1.0.195: the readings waiting to be learned at most; more are let go
+#: (the last pass learns them).
+LEARN_BEHIND_MAX = 200
+#: v1.0.187: a disc whose copy takes longer than this (s) is said.
+COPY_SLOW_S = 30.0
 #: v1.0.170: lyrics asked at once, and said every so many.
 FETCH_AT_ONCE = 4
 #: v1.0.185 (the owner: the helpers stood idle while the program fetched
@@ -103,10 +110,15 @@ def run_all(context, report, cancelled) -> str:
 
 def run(context, report, cancelled,
         chosen: Sequence[Path] | None = None, code: str = "",
-        fonts: bool = True, more=None) -> str:
+        fonts: bool = True, more=None, last_pass: bool = True,
+        on_kept=None, on_failed=None) -> str:
     """v1.0.182: ``more()`` gives the next discs to read (the next
     portion, C.11) while the last of these go out - the line never runs
-    dry between portions; the last pass is done once, after all."""
+    dry between portions; the last pass is done once, after all.
+    v1.0.190: ``last_pass`` False - only the reading (C.11 has a last
+    pass of its own, over every disc of the collection read). v1.0.198:
+    ``on_kept(disc)`` / ``on_failed(disc)`` - a reading kept, or not got
+    (C.11 ticks it off in its register)."""
     from . import __version__, cdg, cdg_glyphs, cdg_text, cdg_truth
     from . import language_packs, lyrics_fetch, test_panel
     from . import video_on_original as vo
@@ -181,6 +193,38 @@ def run(context, report, cancelled,
     lyric_jobs: "queues.Queue" = queues.Queue()
     fetch_done = threading.Event()
     by_round: dict[str, list] = {}
+    # v1.0.187 (the owner: the helpers may help fetch the lyrics as
+    # well): rounds also when nothing is to be read and only lyrics are
+    # missing
+    rounds_on = bool(to_read) or any(
+        not lyrics_fetch.is_cached(*cdg_truth.search_names(disc))
+        for disc in discs)
+    # v1.0.187 (30 November: the handing out stood still for ten minutes
+    # while the answers of eight lyrics rounds were kept): those answers
+    # are kept by a thread of their own, the line goes on
+    lyric_answers: "queues.Queue" = queues.Queue()
+
+    def take_lyrics() -> None:
+        while True:
+            item = lyric_answers.get()
+            if item is None:
+                return
+            job_id, result = item
+            try:
+                keep_lyrics(result)
+                names = result.get("names") or {}
+                for disc in by_round.pop(job_id, ()):
+                    # from the cache now, under the name it was found by;
+                    # never asked here again (that held the line up)
+                    artist, title = names.get(disc.name) or \
+                        cdg_truth.search_names(disc)
+                    lyrics[disc.name] = lyrics_fetch.load_cached(artist,
+                                                                 title)
+            except Exception:  # noqa: BLE001 - one round, not the test
+                logger.exception(t("log_cdg_lyrics_keep_failed"), job_id)
+
+    lyrics_taker = threading.Thread(target=take_lyrics, daemon=True)
+    lyrics_taker.start()
 
     def fetch_all() -> None:
         # v1.0.182: portion after portion, until there are no more
@@ -233,7 +277,7 @@ def run(context, report, cancelled,
                 fetch_one(disc)
         if not new:
             return
-        if to_read:
+        if rounds_on:
             lyrics_out(new)
             return
         logger.info(t("log_cdg_lyrics_to_fetch"), code, len(new))
@@ -260,6 +304,11 @@ def run(context, report, cancelled,
         """v1.0.182: the next portion, put behind this one."""
         if more is None or cancelled():
             return False
+        # v1.0.194: how the reading goes, at every portion
+        why = Counter(str(text)[:60] for text in failed.values())
+        logger.info(t("log_cdg_portion_state"), code, len(rows), len(failed),
+                    "; ".join(f"{text} ({count})" for text, count
+                              in why.most_common(3)) or "-")
         found = [disc for disc in more() if disc.name not in by_name]
         if not found:
             return False
@@ -285,9 +334,14 @@ def run(context, report, cancelled,
             try:
                 place.mkdir(parents=True, exist_ok=True)
                 target = place / "disc.cdg"
+                began = time.monotonic()
                 if not target.exists() or \
                         target.stat().st_size != disc.stat().st_size:
                     shutil.copyfile(disc, target)
+                took = time.monotonic() - began
+                if took > COPY_SLOW_S:
+                    logger.warning(t("log_cdg_copy_slow"), disc.name,
+                                   round(took))
             except OSError:
                 logger.exception(t("log_cdg_copy_failed"), disc.name)
                 continue
@@ -343,15 +397,7 @@ def run(context, report, cancelled,
         portion["in"] += 1
         job = answer["job"]
         if job.get("kind") == LYRICS_KIND:
-            result = dict(answer.get("result") or {})
-            keep_lyrics(result)
-            names = result.get("names") or {}
-            for disc in by_round.pop(job["id"], ()):
-                # from the cache now, under the name it was found by;
-                # never asked here again (that held the line up)
-                artist, title = names.get(disc.name) or \
-                    cdg_truth.search_names(disc)
-                lyrics[disc.name] = lyrics_fetch.load_cached(artist, title)
+            lyric_answers.put((job["id"], dict(answer.get("result") or {})))
             return
         name = job["payload"]["name"]
         result = dict(answer.get("result") or {})
@@ -364,26 +410,65 @@ def run(context, report, cancelled,
             return
         if not result.get("song"):
             failed[name] = str(result.get("failed") or t("vo_no_round"))
+            if on_failed is not None:
+                on_failed(disc)
             return
-        # v1.0.73: kept at once - a stop or a crash loses nothing read
+        # v1.0.73: kept at once - a stop or a crash loses nothing read.
+        # v1.0.195 (the owner, 1 December: what is in memory must not get
+        # lost - the learning ran behind, and a reading was kept only once
+        # learned): kept here, at once; learned by a thread of its own
+        # (v1.0.189: the learning held the handing out up)
         song = result["song"]
-        reference = lyrics.get(name)
         try:
-            learn(table, disc, song, reference)
             # v1.0.81 (the owner: the program should hand out more and do
-            # less itself): only what was read is kept
-            # here - the rest (filling, confirming, comparing: 5-10 s a
-            # disc on the laptop, while the helpers waited for the next
-            # rounds) is done once in the final pass, which did it again
-            # anyway
+            # less itself): only what was read is kept here - the rest
+            # (filling, confirming, comparing) is done once in the final
+            # pass
             rows[name] = keep_reading(discs_folder, disc, song)
         except Exception:  # noqa: BLE001 - one disc, not the test
             logger.exception(t("log_cdg_copy_failed"), name)
             return
-        if len(rows) % ROUNDS_SAVE_EVERY == 0:
-            _keep_table(table, table_file)
-            save_languages(discs_folder, spoken)
-            cdg_text.write_overview(discs_folder, list(rows.values()))
+        if on_kept is not None:
+            on_kept(disc)
+        to_learn.put((name, disc, song))
+
+    to_learn: "queues.Queue" = queues.Queue()
+    behind_said = [0.0]
+
+    def learn_all() -> None:
+        learned_here = 0
+        while True:
+            item = to_learn.get()
+            if item is None:
+                return
+            name, disc, song = item
+            # v1.0.195: learning that runs too far behind lets discs go
+            # (the last pass learns them); on a stop nothing is learned
+            behind = to_learn.qsize()
+            if cancelled() or behind > LEARN_BEHIND_MAX:
+                if behind > LEARN_BEHIND_MAX and \
+                        time.monotonic() - behind_said[0] > 600:
+                    behind_said[0] = time.monotonic()
+                    logger.info(t("log_cdg_learning_behind"), code, behind)
+                continue
+            try:
+                learn(table, disc, song, lyrics.get(name))
+            except Exception:  # noqa: BLE001 - one disc, not the test
+                logger.exception(t("log_cdg_copy_failed"), name)
+                continue
+            learned_here += 1
+            if learned_here % ROUNDS_SAVE_EVERY == 0:
+                # (v1.0.190: the languages not - nothing new of them while
+                # reading, and an interim pass beside it writes them)
+                _keep_table(table, table_file)
+                try:
+                    cdg_text.write_overview(discs_folder,
+                                            list(dict(rows).values()))
+                except (OSError, RuntimeError):
+                    pass
+
+    learner = threading.Thread(target=learn_all, daemon=True)
+    learner.start()
 
     fetcher = threading.Thread(target=fetch_all, daemon=True)
     copier = threading.Thread(target=copy_all, daemon=True)
@@ -391,7 +476,7 @@ def run(context, report, cancelled,
     copier.start()
     handlers = {JOB_KIND: run_round, LYRICS_KIND: run_lyrics_round}
     try:
-        if to_read:
+        if rounds_on:
             work_queue.run_jobs(
                 queue, [], version, handlers, on_answer, cancelled,
                 local_accept=work_queue.accept_for(local_capabilities(),
@@ -402,6 +487,10 @@ def run(context, report, cancelled,
                 LYRICS_KIND or bool(
                     (answer.get("result") or {}).get("song")))
     finally:
+        lyric_answers.put(None)
+        lyrics_taker.join()
+        to_learn.put(None)
+        learner.join()
         while copier.is_alive():           # let a waiting put go on
             try:
                 made.get_nowait()
@@ -409,6 +498,11 @@ def run(context, report, cancelled,
                 pass
             copier.join(timeout=0.2)
         _keep_table(table, table_file)
+    if not last_pass:
+        to_fetch.put(None)
+        fetcher.join()
+        _clear_files(queue, f"cdg/{slug}")
+        return t("c11_read_only").format(read=len(rows), failed=len(failed))
     if more_left and not cancelled():
         from . import portions
 
@@ -533,7 +627,8 @@ def keep_lyrics(result: dict, cache: Path | None = None) -> int:
 
 def final_pass(discs_folder: Path, discs: Sequence[Path], table, lyrics,
                failed: dict, report, cancelled, queue=None, version: str = "",
-               code: str = "", first: set | frozenset = frozenset()
+               code: str = "", first: set | frozenset = frozenset(),
+               learn_first: bool = True, prepared: dict | None = None
                ) -> list[dict]:
     """Every disc once more with all that was learned: a glyph certain
     now was not yet when the first discs came in. v1.0.75: first every
@@ -541,7 +636,11 @@ def final_pass(discs_folder: Path, discs: Sequence[Path], table, lyrics,
     (fetched later than the reading, for most) and its title screen -
     then every disc is read from the glyphs and kept. v1.0.83: the second
     part as rounds for the helpers (``queue``), the learning with the
-    count of where it is."""
+    count of where it is. v1.0.190: ``learn_first`` False - the table as
+    it was learned while reading (the interim pass of C.11), nothing
+    learned or kept of it here. v1.0.194: ``prepared`` - ``{"ready":
+    [names], "complete": {name: numbers}}``, the look over the readings
+    done by the computer of the storage (with ``learn_first`` False)."""
     from . import cdg_glyphs, cdg_text, cdg_truth
 
     from . import test_panel
@@ -566,20 +665,30 @@ def final_pass(discs_folder: Path, discs: Sequence[Path], table, lyrics,
     # for a quarter of an hour before it went on): a pass that learned
     # already and is carried on does not learn again - the table kept it
     progress = FinalProgress(discs_folder, code)
-    learned = progress.learned()
-    if learned:
+    learned = progress.learned() or not learn_first
+    if learned and learn_first:
         logger.info(t("log_cdg_final_learned_kept"))
     # v1.0.120: the words read on the discs counted again from what the
     # discs hold now, once per disc - every pass added every disc's words
     # again, so a misreading seen on one disc soon counted as a known word
-    table.forget_words()
+    if learn_first:
+        table.forget_words()
     began = time.monotonic()
-    for number, disc in enumerate(discs):
+    if prepared is not None and not learn_first:
+        by_name = {disc.name: disc for disc in discs}
+        complete.update({name: dict(numbers) for name, numbers in
+                         (prepared.get("complete") or {}).items()
+                         if name in by_name})
+        ready = [by_name[name] for name in prepared.get("ready") or ()
+                 if name in by_name]
+    for number, disc in enumerate(discs if prepared is None or learn_first
+                                  else ()):
         if cancelled():
             break
         kept_song = cdg_text.load(discs_folder, disc)
         if kept_song and kept_song.get("song"):
-            table.remember_words(kept_song["song"])
+            if learn_first:
+                table.remember_words(kept_song["song"])
             # v1.0.91 (the owner: look again only where letters were not
             # recognised; the whole set once more can be asked with
             # "measure again"): a disc finished completely before keeps
@@ -612,19 +721,24 @@ def final_pass(discs_folder: Path, discs: Sequence[Path], table, lyrics,
                 code or "C.3", number, len(discs),
                 spent / number * (len(discs) - number) if number else None,
                 phase=t("board_learning"))
+        elif number % 200 == 0 and not learn_first:
+            from . import test_board
+
+            test_board.running(code or "C.3", number, len(discs),
+                               phase=t("board_looking"))
         # v1.0.98 (the owner, 28-29 October: the window hung, no progress
         # in the log, 14 hours of learning begun anew after a stop): the
         # window gets its turn after every disc, the log the progress and
         # the table what it learned every LEARN_SAVE_EVERY discs
         time.sleep(LEARN_YIELD_S)
-        if number and number % LEARN_SAVE_EVERY == 0:
+        if number and number % LEARN_SAVE_EVERY == 0 and not learned:
             logger.info(t("log_cdg_learning_at"), number, len(discs),
                         round((time.monotonic() - began) / number, 2))
             _keep_table(table, cdg_glyphs.table_path(
                 cdg_text.folder_of(discs_folder)))
     if to_learn:
         learn_apart(table, discs_folder, to_learn, report, cancelled, code)
-    if not learned and not cancelled():
+    if not learned and not cancelled():         # (learn_first only)
         _keep_table(table, cdg_glyphs.table_path(
             cdg_text.folder_of(discs_folder)))
         progress.mark_learned()
@@ -1476,7 +1590,8 @@ def settle_answers(discs_folder: Path, cancelled=lambda: False) -> dict:
         out["moved"] = len(cdg_done.move_complete(discs_folder, complete))
     if waiting:
         # what the second reviewers take next, without what was settled
-        open_words.write_second_order(tools)
+        # (v1.0.194: beside the work, at most once an hour)
+        open_words.second_order_later(tools)
     return out
 
 

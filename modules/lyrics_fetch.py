@@ -646,6 +646,12 @@ _ASKED_BEFORE = ("songteksten", "genius", "azlyrics")
 NOTHING_DAYS = 7.0
 
 
+def is_cached(artist: str, title: str, cache: Path | None = None) -> bool:
+    """v1.0.187: whether a song is kept, without reading it."""
+    return (_folder(artist, title, cache or CACHE_DIR) /
+            "reference.json").is_file()
+
+
 def load_cached(artist: str, title: str,
                 cache: Path | None = None) -> Reference | None:
     folder = _folder(artist, title, cache or CACHE_DIR)

@@ -437,15 +437,17 @@ def test_the_experiments_and_their_rounds_are_known() -> None:
     # v1.0.153: K.6 after K.5; v1.0.167: K.8 (the golden yardstick)
     # after K.6; v1.0.168: K.10 (the colour reader) after K.8;
     # v1.0.169: C.11 (the CD collection) after C.6; v1.0.182: C.12 (the
-    # CDs at 100 % read again) after C.11
-    assert codes[7:25] == ["C.1", "C.3", "C.5", "C.6", "C.11", "C.12",
-                           "K.1", "C.7", "C.8", "C.9", "C.10", "K.5", "K.6",
-                           "K.8", "K.10", "E.13", "E.14", "E.15"]
+    # CDs at 100 % read again) after C.11; v1.0.196: C.13 (the fixed
+    # yardstick of CDs) after C.12; v1.0.199: K.13 (of KaraFun) after K.8
+    assert codes[7:27] == ["C.1", "C.3", "C.5", "C.6", "C.11", "C.12",
+                           "C.13", "K.1", "C.7", "C.8", "C.9", "C.10", "K.5",
+                           "K.6", "K.8", "K.13", "K.10", "E.13", "E.14",
+                           "E.15"]
     # v1.0.143: W.1 went
     # v1.0.165: and K.7 (the originals) among the private ones;
     # v1.0.167: K.9 (the subtitles); v1.0.171: K.11 (film subtitles) and
     # K.12 (Dutch karaoke from YouTube)
-    assert sorted(codes[25:]) in ([], ["E.4", "K.11", "K.12", "K.3", "K.4",
+    assert sorted(codes[27:]) in ([], ["E.4", "K.11", "K.12", "K.3", "K.4",
                                        "K.7", "K.9"])
     from modules import experiments as ex
 

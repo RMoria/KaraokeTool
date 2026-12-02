@@ -55,6 +55,9 @@ def actions() -> tuple:
         # v1.0.182: the CDs at 100 % read again with the reader of now
         TestAction("C.12", "c12_name", "c12_hint",
                    True, _cdg_reread, on_request=True),
+        # v1.0.196: the fixed yardstick of CDs at 100 %
+        TestAction("C.13", "c13_name", "c13_hint",
+                   True, _cdg_yardstick, on_request=True),
         # v1.0.79: the KaraFun videos towards 100 %
         TestAction("K.1", "karafun_check_name", "karafun_check_hint",
                    True, _karafun_check, on_request=True),
@@ -79,6 +82,9 @@ def actions() -> tuple:
         # v1.0.167: the golden set as a fixed yardstick
         TestAction("K.8", "k8_name", "k8_hint",
                    True, _golden_measure, on_request=True),
+        # v1.0.199: the fixed yardstick of KaraFun videos at 100 %
+        TestAction("K.13", "k13_name", "k13_hint",
+                   True, _karafun_yardstick, on_request=True),
         # v1.0.168: the KaraFun lines by their colours
         TestAction("K.10", "k10_name", "k10_hint",
                    True, _karafun_colour, on_request=True),
@@ -138,6 +144,12 @@ def _cd_collection(context, report, cancelled) -> str:
     return cd_collection.run(context, report, cancelled)
 
 
+def _cdg_yardstick(context, report, cancelled) -> str:
+    from . import cdg_yardstick
+
+    return cdg_yardstick.run(context, report, cancelled)
+
+
 def _cdg_reread(context, report, cancelled) -> str:
     from . import cdg_reread
 
@@ -148,6 +160,12 @@ def _karafun_colour(context, report, cancelled) -> str:
     from . import karafun_colour_check
 
     return karafun_colour_check.run(context, report, cancelled)
+
+
+def _karafun_yardstick(context, report, cancelled) -> str:
+    from . import karafun_yardstick
+
+    return karafun_yardstick.run(context, report, cancelled)
 
 
 def _golden_measure(context, report, cancelled) -> str:

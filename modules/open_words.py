@@ -495,9 +495,37 @@ def learned(tools_folder: Path) -> dict:
     if kept is not None and now - kept[0] < LEARN_AGAIN_S:
         return kept[1]
     rules = rules_of(count_answers(tools_folder).get("pairs") or {})
-    write_second_order(tools_folder)
+    second_order_later(tools_folder)
     _RULES[where] = (now, rules)
     return rules
+
+
+#: v1.0.194 (1 December: the interim pass of C.11 stood half an hour in
+#: second_order - every open file and its answers read, every ten minutes,
+#: while it handed out nothing): the list of the second reviewers is made
+#: beside the work, once in this long at most.
+SECOND_ORDER_EVERY_S = 3600.0
+_LATER: dict = {}
+
+
+def second_order_later(tools_folder: Path,
+                       every_s: float = SECOND_ORDER_EVERY_S):
+    """:func:`write_second_order` in a thread of its own, when none runs
+    and the last began ``every_s`` ago or more; the thread (or ``None``)."""
+    import threading
+
+    where = str(home(tools_folder))
+    found = _LATER.get(where)
+    now = time.monotonic()
+    if found is not None and (found[1].is_alive() or
+                              now - found[0] < every_s):
+        return None
+    thread = threading.Thread(target=write_second_order,
+                              args=(tools_folder,), daemon=True,
+                              name="second-order")
+    _LATER[where] = (now, thread)
+    thread.start()
+    return thread
 
 
 def _names(folder: Path) -> set:

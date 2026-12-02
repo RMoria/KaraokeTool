@@ -95,30 +95,44 @@ def is_kept(discs_folder: Path, disc: Path, reader: str = "") -> bool:
     reader's version come first in it. C.3 read 1.5 GB of kept readings
     to know which discs to read (16 minutes at its start on 22 October,
     the helpers waiting)."""
+    return not kept_reason(discs_folder, disc, reader)
+
+
+#: v1.0.194: why a disc is to be read (again) - :func:`kept_reason`.
+NOT_READ, UNREADABLE, NO_LINES, OTHER_DISC, OLD_READER = \
+    "none", "unreadable", "no_lines", "stamp", "reader"
+
+
+def kept_reason(discs_folder: Path, disc: Path, reader: str = "") -> str:
+    """``""`` when ``disc`` was read and kept, else why not (v1.0.194, the
+    owner, 1 December: 4,500 discs handed out, 1,832 readings more)."""
     target, _text = paths(discs_folder, disc)
     try:
         with target.open("rb") as handle:
             head = handle.read(4096).decode("utf-8", "replace")
     except OSError:
-        return False
+        return NOT_READ
     size = re.search(r'"size":\s*(\d+)', head)
     mtime = re.search(r'"mtime":\s*([\d.]+)', head)
     version = re.search(r'"reader_version":\s*"([^"]*)"', head)
     if not (size and mtime and version):
-        return load(discs_folder, disc, reader) is not None
+        return "" if load(discs_folder, disc, reader) is not None \
+            else UNREADABLE
     # v1.0.96: a disc that read no line at all is read again (the reader
     # now also knows discs that sing by drawing their letters again)
     if re.search(r'"song":\s*\{\s*"lines":\s*\[\s*\]', head):
-        return False
+        return NO_LINES
     try:
         now = stamp(disc)
     except OSError:
-        return False
+        return NOT_READ
     if int(size.group(1)) != now["size"] or \
             abs(float(mtime.group(1)) - now["mtime"]) > 0.05:
-        return False
-    return not reader or version.group(1).split(":")[0] == \
-        str(reader).split(":")[0]
+        return OTHER_DISC
+    if reader and version.group(1).split(":")[0] != \
+            str(reader).split(":")[0]:
+        return OLD_READER
+    return ""
 
 
 def adopt_renamed(discs_folder: Path, discs) -> int:

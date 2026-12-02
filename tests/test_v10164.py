@@ -40,7 +40,7 @@ def test_a_line_without_colour_is_timed_by_the_line() -> None:
     assert found["numbers"]["line_timed"] == 1
     assert found["numbers"]["timed"] == found["numbers"]["words"]
     assert not [row for row in found["review"] if row[-1] == "no_front"]
-    assert karafun_check.FINISH_VERSION == "8"
+    assert karafun_check.FINISH_VERSION == "9"      # v1.0.199
 
 
 def test_the_room_rule_counts_also_with_words_open() -> None:

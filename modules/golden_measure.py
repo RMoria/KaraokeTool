@@ -164,11 +164,23 @@ def _share(part: int, whole: int) -> str:
     return f"{100 * part / whole:.1f}" if whole else "0.0"
 
 
+def folder_of(context, videos_folder) -> Path:
+    """v1.0.199 (the owner: everything in C:/Muziek/KaraokeTool):
+    ``nakijken\\gouden_set`` in the program's folder; else beside the
+    videos (as before)."""
+    for folder in (Path(context.paths.root) / "nakijken" / FOLDER,
+                   Path(videos_folder).parent / FOLDER,
+                   Path(context.paths.root).parent / FOLDER):
+        if folder.is_dir():
+            return folder
+    return Path(context.paths.root) / "nakijken" / FOLDER
+
+
 def run(context, report, cancelled) -> str:
     from . import __version__, video_trial
 
     videos_folder = video_trial.videos_folder(context)
-    folder = Path(videos_folder).parent / FOLDER
+    folder = folder_of(context, videos_folder)
     wanted = yardstick(folder)
     if not wanted:
         return t("k8_none").format(folder=folder)

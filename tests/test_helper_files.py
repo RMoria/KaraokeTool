@@ -28,6 +28,44 @@ FILES = ("tools/helper.py", "helper/install_helper.bat",
          "helper/keep_awake.ps1", "modules/tool_updates.py")
 
 
+#: v1.0.197 (the owner, 2 December: the helper is a framework everything
+#: runs under; it need not have a new version every time): what the
+#: program alone runs of these files does not count - handing out and
+#: taking in a test's rounds, keeping its answers. Comments do not count
+#: either (the code is compared, not the text).
+PROGRAM_ONLY = {
+    "modules/work_queue.py": {
+        "run_jobs", "_run_jobs", "SEQ_AS", "KeptAnswers", "_replayable",
+        "kept_answers", "keep_for_analysis", "SLIM_KINDS",
+        "REPLAY_UNMARKED", "_has_files", "analysis_file", "Trial",
+        "is_new_test"},
+}
+
+
+def _code_of(name: str, text: bytes) -> bytes:
+    """The code of a Python file without what only the program runs."""
+    import ast
+
+    skip = PROGRAM_ONLY.get(name, set())
+    tree = ast.parse(text.decode("utf-8"))
+    parts = []
+    for node in tree.body:
+        names = set()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                             ast.ClassDef)):
+            names = {node.name}
+        elif isinstance(node, ast.Assign):
+            names = {target.id for target in node.targets
+                     if isinstance(target, ast.Name)}
+        elif isinstance(node, ast.AnnAssign) and \
+                isinstance(node.target, ast.Name):
+            names = {node.target.id}
+        if names and names <= skip:
+            continue
+        parts.append(ast.unparse(node))
+    return "\n".join(parts).encode("utf-8")
+
+
 def fingerprint() -> str:
     digest = hashlib.sha256()
     for name in FILES:
@@ -37,6 +75,8 @@ def fingerprint() -> str:
         text = path.read_bytes()
         # the version lines themselves do not count
         text = re.sub(rb"[^\n]*HELPER_VERSION=[^\n]*\n", b"", text)
+        if name.endswith(".py"):
+            text = _code_of(name, text)
         digest.update(name.encode() + b"\0" + text)
     return digest.hexdigest()
 

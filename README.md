@@ -588,6 +588,21 @@ itself.
 | 1.0.68 | **Karaoke CDs straight into videos (C.4).** The picture of the disc drawn into a video in our colours (singer colours for a duet), on a background of choice, with our own intro and smooth letters - no text read, no project; chosen in the test panel (some discs or all). The reader of the discs reads smoothed letters (fewer reading errors); tests that were interrupted go on in the order they ran. |
 | 1.0.69 | **Install after the own round, the program's memory, a meter for new rounds.** "Update after current..." (or a command file): the program finishes its own round, installs the newest zip and starts again, with the tests going on; it logs its own memory, shows where it sits when it grows and takes no rounds of its own when it holds too much; the first finished round of a new kind sets the expected time for every computer; helpers through the web site stay visible in the program. |
 | 1.0.70 | **Memory measured on Windows, CD tests in portions.** The memory watch logs the program's memory from the start (and how much of it Python's own objects hold); C.2/C.3/C.4 never put more than a portion of rounds out at once; the start installs the text reader; lyrics of a disc are looked up without "(Remix)", "(Clean Version)" and the like, and clean discs are spelled as the lyrics. |
+| 1.0.201 | **The program clears up.** Commands taken away when done; old updates, logs and left-overs aside (M.3, daily). K.6 takes its videos from the register; the listing of the videos by Pav. |
+| 1.0.200 | **KaraFun letters as a reader.** Learned per font with case and place, read words sure or not, measured in K.6; trusted (99 % over 500 words) it is a third reader for K.1. K.13 no empty set. |
+| 1.0.199 | **KaraFun towards 100 %.** Readers that agree confirm a word; CD lines by Pav; what holds each video in the register; K.13 the fixed KaraFun yardstick. |
+| 1.0.198 | **The register.** A database of the discs; only what is new is looked at; copies at every close; updates wait for unfinished work; the status file says what runs. |
+| 1.0.197 | **Memory, framework, board.** Runs no longer hold all their answers; the program decides the order of the rounds for the helpers; actions leave the board; C.13 filled up. |
+| 1.0.196 | **C.13, the fixed yardstick of CDs.** 200 CDs at 100 percent against their lyrics with the disc's own timing, fixed; each version measured against them. |
+| 1.0.195 | **Readings kept at once; lanes shared.** A reading is saved when it comes in; C.11T and the reading each get half of the helpers. |
+| 1.0.194 | **Less on the laptop.** The reviewers' list beside the work; the look of C.11T on Pav; why discs are read again in the log. |
+| 1.0.193 | **C.11T without a trial.** The interim pass hands out all its rounds after a restart. |
+| 1.0.192 | **Fewer log lines, the right path.** A quiet test is logged after a minute; a helper away from the store is named with its own path. |
+| 1.0.191 | **Interim pass and reading take turns.** The helpers alternate between the rounds of C.11T and those of C.11. |
+| 1.0.190 | **C.11 finishes every 5 portions.** An interim pass beside the reading puts what was learned to use; at the end every disc not complete once more. |
+| 1.0.189 | **The handing out never waits for the learning.** C.11 learns the glyphs beside the line. |
+| 1.0.188 | **More ready for the helpers.** C.11 has 200 rounds ready; the log says where a quiet test is once every 5 minutes. |
+| 1.0.187 | **C.11 goes on after a restart.** The list of what is still to be read is kept; Pav shows its progress; lyrics answers no longer hold up the line. |
 | 1.0.186 | **GitHub export.** The laptop is called MainPC in the public copy. |
 | 1.0.185 | **Work for Pav and the helpers.** The computer of the storage does the start of C.11 on its own disk; the helpers fetch the lyrics. |
 | 1.0.184 | **C.11 begins quickly and says so.** The hashes of the discs are kept; the board shows each step of the start. |

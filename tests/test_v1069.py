@@ -158,10 +158,11 @@ def test_a_request_waits_for_the_own_round(tmp_path, monkeypatch) -> None:
     (commands / self_update.COMMAND).unlink()        # taken back
     assert waiter.look(busy=False) == ""
     assert work_queue.INSTALL_WAITING is False
-    # an older one is set aside
+    # an older one is refused and taken away (v1.0.201: no receipt)
     self_update.request(commands, archive, "1.0.10")
     assert self_update.Waiter(commands, "1.0.69").look(False) == ""
-    assert list(commands.glob("install.refused.*.json"))
+    assert not (commands / self_update.COMMAND).exists()
+    assert not list(commands.glob("install.*.json"))
 
 
 def _updater():

@@ -40,7 +40,8 @@ COLUMNS = ("file", "lines", "words", "both_right", "parseq_right",
            # v1.0.167: the colour measured (D), lines found in a stretch
            # without one (F), lines cut in their letters (C)
            "wipe_lines", "wipe_words", "wipe_close", "wipe_tried",
-           "wipe_timed", "extra_lines", "glyph_tried", "glyph_lines")
+           "wipe_timed", "extra_lines", "glyph_tried", "glyph_lines",
+           "glyph_right", "glyph_read")
 #: v1.0.167 (E): the readings of a reader - the picture, the strip at
 #: twice the size (B) and the strip once sung.
 SUFFIXES = ("", "_2x", "_sung")
@@ -192,6 +193,15 @@ def run_round(job: dict, queue, stop) -> dict:
 
     payload = job["payload"]
     began = time.monotonic()
+    # v1.0.200: the learned letters, when the run sent them
+    table = {}
+    if payload.get("glyphs"):
+        try:
+            table = json.loads((queue.root / payload["glyphs"]).read_text(
+                encoding="utf-8"))
+        except (OSError, ValueError):
+            table = {}
+    trust = karafun_glyphs.trusted(table)
     try:
         rapid = video_lyrics.make_ocr(SECOND)
         parseq = video_lyrics.make_ocr(FIRST)
@@ -257,13 +267,24 @@ def run_round(job: dict, queue, stop) -> dict:
             if band is not None:
                 found = both(band, got, "_2x")
                 # (C) a line read as it stands: its letters are samples
-                if any([_plain(w) for w in reading.text.split()] ==
-                       item["words"] for reading in found):
-                    cut = karafun_glyphs.samples(band, " ".join(
-                        item["words"]))
+                as_read = next((reading.text for reading in found
+                                if [_plain(w) for w in reading.text.split()]
+                                == item["words"]), None)
+                if as_read is not None:
+                    # v1.0.200: as it stands on the screen (its case), and
+                    # what the table makes of it, measured
+                    cut = karafun_glyphs.samples(band, as_read)
                     got["glyphs_tried"] = 1
                     if cut:
                         got["glyphs"] = cut
+                    if table:
+                        got["glyph_check"] = karafun_glyphs.check_line(
+                            table, band, as_read)
+                if trust:
+                    # a third reader, once it proved itself
+                    words = karafun_glyphs.read(table, band) or []
+                    got["glyph_read"] = [_plain(word) for word, sure
+                                         in words if sure and _plain(word)]
             # (E) once more when it is sung
             if item.get("sung") is not None:
                 band = strip(item["sung"], crop)
@@ -355,6 +376,9 @@ def judge(lines: list, read: dict) -> tuple[dict, list]:
         row["lines"] += 1
         row["glyph_tried"] += int(got.get("glyphs_tried") or 0)
         row["glyph_lines"] += int(bool(got.get("glyphs")))
+        checked = got.get("glyph_check") or [0, 0]
+        row["glyph_right"] += int(checked[0])
+        row["glyph_read"] += int(checked[1])
         wipe = got.get("wipe")
         if "wipe" in got and line.get("timing") == "line":
             row["wipe_tried"] += 1
@@ -406,18 +430,49 @@ def missed(lines: list, extra: list) -> list:
     return out
 
 
-def rest_videos(queue, videos_folder: Path, cancelled=lambda: False
-                ) -> dict:
+def _register_keys(context) -> list[str] | None:
+    """v1.0.201: the videos K.1 has in the register and not at 100 %
+    (``None`` when the register has no KaraFun videos yet)."""
+    from . import song_db
+
+    path = song_db.path_of(context.paths.config_dir)
+    if not path.exists():
+        return None
+    db = song_db.connect(path)
+    try:
+        if not song_db.names(db, song_db.KARAFUN):
+            return None
+        return song_db.names(db, song_db.KARAFUN, "complete!='yes'")
+    finally:
+        db.close()
+
+
+def rest_videos(queue, videos_folder: Path, cancelled=lambda: False,
+                context=None) -> dict:
     """v1.0.165: the KaraFun videos K.1 finished but not at 100 % that have
     a word other than the lyrics: ``{key: {"video", "lines", "wanted"}}``
-    - ``wanted`` the numbers of the lines with such a word."""
-    from . import karafun_check, video_trial
+    - ``wanted`` the numbers of the lines with such a word.
 
+    v1.0.201 (the owner, 2 December: K.6 waited minutes without a sign
+    while the laptop listed the storage): the videos from the register
+    (K.1 ticks them off), nothing listed; the listing by the computer of
+    the storage only while the register has none."""
+    from . import karafun_check, test_board, video_trial
+
+    keys = _register_keys(context) if context is not None else None
+    if keys is None:
+        keys = [video_trial.video_key(videos_folder, video)
+                for video in karafun_check.karafun_videos(
+                    videos_folder, context=context, code=CODE,
+                    cancelled=cancelled)]
     out = {}
-    for video in karafun_check.karafun_videos(videos_folder):
+    for number, key in enumerate(keys, 1):
         if cancelled():
             break
-        key = video_trial.video_key(videos_folder, video)
+        if number % 500 == 0:
+            test_board.running(CODE, done=number, total=len(keys),
+                               phase=t("k6_register"))
+        video = Path(videos_folder) / key
         try:
             found = json.loads(karafun_check._kept_path(queue, key)
                                .read_text(encoding="utf-8"))
@@ -466,6 +521,10 @@ def keep_readers(queue, key: str, lines: list, read: dict) -> None:
         least = 1 if readings <= 2 else 2
         agree = {word for word, count in zip(words, counts)
                  if count >= least}
+        # v1.0.200: the learned letters, once trusted, as a reader of
+        # their own
+        agree |= {word for word in words
+                  if word in set(got.get("glyph_read") or ())}
         # v1.0.168: the time the reading saw the line come (the colour
         # may have put it right since)
         at = f"{float(line.get('read_appear', line.get('appear')) or 0):.1f}"
@@ -522,7 +581,7 @@ def run(context, report, cancelled) -> str:
     # v1.0.165 (the owner: "Laat K.6 dan ook over de rest lopen"): the
     # videos K.1 has not at 100 %, only the lines with a word other than
     # the lyrics - what the readers read there decides that word
-    rest = rest_videos(queue, videos_folder, cancelled)
+    rest = rest_videos(queue, videos_folder, cancelled, context)
     if not videos and not rest:
         return t("k6_none")
     version = work_queue.run_version(queue, CODE, __version__,
@@ -532,6 +591,20 @@ def run(context, report, cancelled) -> str:
 
     mirror = Mirror.for_context(context)
     made: "queues.Queue" = queues.Queue(maxsize=AHEAD)
+    # v1.0.200: the learned letters go along with the rounds, to be
+    # measured (and, once trusted, to read)
+    from . import karafun_glyphs
+
+    glyph_place = karafun_check.readers_dir(queue).parent
+    glyph_copy = None
+    table = karafun_glyphs.load(glyph_place)
+    if karafun_glyphs.fonts(table):
+        glyph_copy = queue.files / "k6" / f"glyphs_{version}.json"
+        try:
+            glyph_copy.parent.mkdir(parents=True, exist_ok=True)
+            glyph_copy.write_text(json.dumps(table), encoding="utf-8")
+        except OSError:
+            glyph_copy = None
     by_name = {video.name: video for video in videos}
     by_name.update({key: item["video"] for key, item in rest.items()})
 
@@ -571,6 +644,9 @@ def run(context, report, cancelled) -> str:
                       "payload": mirror.tag(
                           {"name": name, "moments": looks,
                            "gaps": gaps(lines),
+                           **({"glyphs": glyph_copy.relative_to(
+                               queue.root).as_posix()} if glyph_copy
+                              else {}),
                            "video": target.relative_to(
                                queue.root).as_posix()}, "video", video)})
         made.put(None)
@@ -623,9 +699,13 @@ def run(context, report, cancelled) -> str:
         if lost:
             missing[name] = lost
         letters[0] += karafun_glyphs.learn(
-            karafun_check.readers_dir(queue).parent,
+            glyph_place,
             [pair for got in result["read"].values()
              if isinstance(got, dict) for pair in got.get("glyphs") or []])
+        checks = [got["glyph_check"] for got in result["read"].values()
+                  if isinstance(got, dict) and got.get("glyph_check")]
+        if checks:
+            karafun_glyphs.measure(glyph_place, checks)
         if name in rest:
             keep_readers(queue, name, lines_of(video, name), result["read"])
             rest_rows[name] = dict(row, file=name)
@@ -690,5 +770,16 @@ def more_text(rows: list, learned: int, place: Path) -> str:
         videos=sum(1 for row in rows if row.get("extra_lines")),
         tried=total["glyph_tried"], cut=total["glyph_lines"],
         learned=learned, letters=sum(
-            1 for entry in table.values()
-            if int(entry.get("n") or 0) >= karafun_glyphs.ENOUGH))
+            1 for name, letters in table.items()
+            if name != karafun_glyphs.MEASURE and isinstance(letters, dict)
+            for entry in letters.values()
+            if int(entry.get("n") or 0) >= karafun_glyphs.ENOUGH)) + \
+        "\n\n" + t("k6_glyphs").format(
+            fonts=karafun_glyphs.fonts(table),
+            right=total["glyph_right"], read=total["glyph_read"],
+            share=round(100.0 * total["glyph_right"] / total["glyph_read"],
+                        1) if total["glyph_read"] else 0,
+            state=t("k6_glyphs_trusted") if karafun_glyphs.trusted(table)
+            else t("k6_glyphs_not_yet").format(
+                words=karafun_glyphs.TRUSTED_WORDS,
+                share=round(100 * karafun_glyphs.TRUSTED)))

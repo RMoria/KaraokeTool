@@ -216,6 +216,18 @@ def restarted_for_tools(home: Path, now: float | None = None) -> bool:
         return False
 
 
+def due(config_dir: Path, tools=("yt-dlp", "ffmpeg"),
+        now: float | None = None) -> bool:
+    """v1.0.197: whether a tool is to be looked at now (else M.2 does not
+    show on the board: it only says the versions)."""
+    if not sys.platform.startswith("win") or not shutil.which("winget"):
+        return False
+    now = time.time() if now is None else now
+    looked = dict(_load(config_dir).get("looked") or {})
+    return any(tool not in looked or now - float(looked[tool]) >= EVERY_S
+               for tool in tools)
+
+
 def log_versions(config_dir: Path, queue_root: Path | None = None,
                  update_first: bool = True, force: bool = False) -> dict:
     """At a start: the tools updated (once a day, ``force``: now), their

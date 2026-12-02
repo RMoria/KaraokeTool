@@ -34,7 +34,7 @@ def test_more_rounds_for_the_web_helpers() -> None:
     from private import relay
 
     assert relay.Publisher.WEB_AHEAD == 20
-    assert "PER_HELPER * helpers" in inspect.getsource(relay.Publisher.room)
+    assert "PER_HELPER * lanes" in inspect.getsource(relay.Publisher.room)
 
 
 def test_a_web_lane_goes_back_to_the_share_only_after_a_while(

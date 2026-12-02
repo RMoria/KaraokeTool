@@ -175,10 +175,12 @@ The tests that are there:
 | K.6 | Videos at 100% again with PARSeq | Of every video in karafun_read with its picture: per line one picture (after it appears, before it is sung), read by rapid and by PARSeq on rapid's lines (on the helpers). Per word: both right, one, neither (doubt; strong when they read the same other word), or line not found. List in karafun_read/parseq_k6.csv. Nothing changes. |
 | C.11 | CD collection on the storage | Doubles (same size and content) to _dubbel, a portion of new discs read, foreign languages from 10 songs in a folder of their own. Nothing is removed. |
 | C.12 | Read the CDs at 100% again | Reads the CDs in karaokecd_read that were read with an older reader again, as C.3 does, and says which are no longer complete (nakijken_c12.csv). Nothing is moved. |
+| C.13 | Fixed yardstick of CDs | Chooses once 200 CDs that fit their downloaded lyrics fully and whose every word has its time from the disc itself, and fixes them (config\vaste_set_cd.txt). After that it measures every time what the program has now for those songs against those fixed lines and times (measures_c13.csv, a row per version). Nothing is changed. |
 | K.11 | Subtitles of film songs (trial) | English and Dutch subtitles of two films from OpenSubtitles (config\opensubtitles.json), against the text of our CD. Files in logs\ondertitels_k11. |
 | K.12 | Dutch karaoke from YouTube | Looks in playlists (config\nl_afspeellijsten.txt) and with search terms (config\nl_zoektermen.txt, beside the program's own terms), in channels (config\nl_kanalen.txt, grows by itself) and on Dutch artists we have for Dutch karaoke videos we do not have yet and downloads them; KaraFun to karafun, the rest to the videos folder. |
 | K.10 | Colour reader KaraFun | Finds the lines of KaraFun videos with lyrics by their colours (when a line comes, is sung and goes) and reads each line in its own strip; measures K.1, the colour reader and the two together against the lyrics. K.1 then takes the times and the missed lines over. |
 | K.8 | Golden set as yardstick | Holds the CDs and videos of the golden set against the lines you checked: lines and words right, every measurement in gouden_set\measures_k8.csv. Nothing changes. |
+| K.13 | Fixed yardstick of KaraFun videos | Chooses once 200 KaraFun videos at 100 percent whose every word is confirmed and has its own time from the video, and fixes them (config\vaste_set_karafun.txt). After that it measures every time what K.1 has now for those videos against those fixed lines and times (measures_k13.csv, a row per version). Nothing is changed. |
 | K.9 | KaraFun subtitles (sample) | Asks which subtitles YouTube has for 20 downloaded KaraFun videos. Nothing is downloaded. |
 | K.7 | Fetch originals | The original of every song in config\originelen_gezocht.txt looked up on YouTube (direct link in originelen_links.csv) and its sound downloaded to the originelen folder, with an archive of its own (originelen_gedownload.txt). |
 | E.13 | Text readers together | Of 40 discs the words two reviewers chose alike, read again with every text reader (rapid1, rapid3, rapid3_latin, tesseract, and since 1.0.150 PARSeq) beside the program's own glyph reading. Per reader and per way of deciding together (majority, two alike, all alike, disc's letters plus one): how often it says something and how often that is wrong. Of use for 100 % only when 'sure and wrong' is nearly nothing. |
@@ -254,6 +256,36 @@ their answer, such as separations, are done again: those files are gone
 once used.)
 
 ### Helpers
+
+**New in 1.0.201.** The program clears up after itself (M.3, at the start and then every day). A command in `commands` disappears once carried out. Old updates (all but the 2 newest versions), logs older than 30 days and left-overs go to `_to_delete\clear_up_<date>`. K.6 takes its videos from the register and no longer searches the storage itself; Pav makes the listing of the videos.
+
+**New in 1.0.200.** KaraFun letters: K.6 learns the letters per font (capitals and small letters apart, with their height and place on the line) and reads every line with them as well to measure how often that is right. Only when right on 99 percent of at least 500 words does it count as a third reader for K.1. K.13 no longer fixes an empty set.
+
+**New in 1.0.199.** KaraFun: a word K.1 and a second reader (PARSeq or RapidOCR) read alike counts as confirmed. Pav gathers the CD lines for the comparison, only of the songs of the videos. The register says per video what holds it from 100 percent. K.13 is the fixed yardstick of 200 KaraFun videos. The folders of C:/Muziek now live in C:/Muziek/KaraokeTool (beheer, archief, nakijken, updates, web).
+
+**New in 1.0.198.** The program keeps a register of the discs (data\kt_songs.db): where they are, double or not, read or why not, complete, language. C.11 looks only at what is new or changed and ticks off what happens; the daily recount is gone. At every close (also for an update) and every hour a copy goes to kt_media\_backup on the storage. An update waits for work that may not be broken off. commands\status.json says what runs now.
+
+**New in 1.0.197.** A test that goes on after a restart no longer holds all its answers in memory (C.11 ran up to 23 GB on 2 December). A test that stopped because it heard nothing of the program for a while begins again. The program decides the order of the rounds for the helpers; new rules of handing out no longer need a new helper version. Actions (M.1, M.2) leave the board 10 minutes after they are done. C.13 fills the fixed set up once to 200.
+
+**New in 1.0.196.** C.13 is the fixed yardstick: 200 CDs that fit their downloaded lyrics fully and whose every word has its time from the disc itself. The list is in config\vaste_set_cd.txt (taking a line out or adding one is fine). Every time C.13 runs, it measures the program against those fixed lines and times and writes a row per version in measures_c13.csv.
+
+**New in 1.0.195.** A disc read is saved at once, also when the learning runs behind. The interim pass C.11T and the reading each get half of the helper lanes.
+
+**New in 1.0.194.** The interim pass C.11T lets Pav look which discs were read and are complete. The list of the second reviewers is made apart (at most once an hour). The log says why discs are (again) to be read, and per portion how many readings failed.
+
+**New in 1.0.193.** The interim pass C.11T hands out all its rounds right after a restart (no trial of 2 rounds).
+
+**New in 1.0.192.** A silent test goes in the log only after a minute. When a helper cannot reach the store, the log names the path that helper looked at.
+
+**New in 1.0.191.** The interim pass C.11T and the reading of C.11 get a helper in turn.
+
+**New in 1.0.190.** Every 5 portions C.11 goes over the discs read with what was learned so far (C.11T, beside the reading, the helpers keep their work); the first time everything read already. At the end every disc not at 100 percent goes through the last pass once more, with all that was learned. The overview is in c11t.csv.
+
+**New in 1.0.189.** Learning the glyphs of discs read happens beside the handing out; the helpers no longer wait for it.
+
+**New in 1.0.188.** C.11 puts 200 rounds ready for the helpers instead of 60.
+
+**New in 1.0.187.** C.11 remembers what is still to be read and goes on right away after a restart or update; after 24 hours the collection is counted anew. What Pav does for the program shows with its progress in the window. The helpers fetch the lyrics, also when only lyrics are missing, and the handing out goes on while their answers are kept. The web site no longer takes rounds that helpers at home are waiting for.
 
 **New in 1.0.186.** The public copy for GitHub calls the laptop MainPC; the export no longer stops on it.
 

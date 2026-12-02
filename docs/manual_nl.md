@@ -178,10 +178,12 @@ De tests die er zijn:
 | K.6 | Video's op 100% opnieuw met PARSeq | Van elke video in karafun_read met zijn beeld: per regel één beeld (na het verschijnen, voor het zingen), gelezen door rapid en door PARSeq op rapid's regels (op de helpers). Per woord: beide goed, één, geen van beide (twijfel; sterk als ze hetzelfde andere woord lezen), of regel niet gevonden. Lijst in karafun_read/parseq_k6.csv. Er verandert niets. |
 | C.11 | Cd-collectie op de opslag | Dubbelen (zelfde grootte en inhoud) naar _dubbel, een portie nieuwe cd's lezen, vreemde talen vanaf 10 liedjes in een eigen map. Niets wordt verwijderd. |
 | C.12 | Cd's op 100% opnieuw lezen | Leest de cd's in karaokecd_read die nog met een oudere lezer gelezen zijn opnieuw, zoals C.3, en zegt welke niet meer compleet zijn (nakijken_c12.csv). Er wordt niets verplaatst. |
+| C.13 | Vaste meetset van cd's | Kiest een keer 200 cd's die volledig aan hun gedownloade songtekst voldoen en waarvan elk woord zijn tijd van de cd zelf heeft, en zet die vast (config\vaste_set_cd.txt). Daarna meet hij elke keer wat het programma nu voor die liedjes heeft tegen die vaste regels en tijden (measures_c13.csv, een regel per versie). Er wordt niets veranderd. |
 | K.11 | Ondertitels van filmliedjes (proef) | Engelse en Nederlandse ondertitels van twee films van OpenSubtitles (config\opensubtitles.json), tegen de tekst van onze cd. Bestanden in logs\ondertitels_k11. |
 | K.12 | Nederlandse karaoke van YouTube | Zoekt in afspeellijsten (config\nl_afspeellijsten.txt) en met zoektermen (config\nl_zoektermen.txt, naast de eigen termen van het programma), in kanalen (config\nl_kanalen.txt, groeit vanzelf) en op Nederlandse artiesten die we hebben naar Nederlandse karaokevideo's die we nog niet hebben en downloadt ze; KaraFun naar karafun, de rest naar de videomap. |
 | K.10 | Kleurlezer KaraFun | Zoekt in KaraFun-video's met songtekst de regels aan de hand van hun kleuren (wanneer een regel komt, gezongen wordt en gaat) en leest elke regel in zijn eigen strook; meet K.1, de kleurlezer en die twee samen tegen de songtekst. K.1 neemt daarna de tijden en de gemiste regels over. |
 | K.8 | Gouden set als meetlat | Houdt de cd's en video's van de gouden set tegen de regels die je hebt nagekeken: regels en woorden goed, elke meting in gouden_set\measures_k8.csv. Er verandert niets. |
+| K.13 | Vaste meetset van KaraFun-video's | Kiest een keer 200 KaraFun-video's op 100 procent waarvan elk woord bevestigd is en zijn eigen tijd van de video heeft, en zet die vast (config\vaste_set_karafun.txt). Daarna meet hij elke keer wat K.1 nu voor die video's heeft tegen die vaste regels en tijden (measures_k13.csv, een regel per versie). Er wordt niets veranderd. |
 | K.9 | Ondertitels KaraFun (steekproef) | Vraagt van 20 gedownloade KaraFun-video's welke ondertitels YouTube heeft. Er wordt niets gedownload. |
 | K.7 | Originelen ophalen | Van elk liedje in config\originelen_gezocht.txt het origineel op YouTube gezocht (directe link in originelen_links.csv) en het geluid gedownload naar de map originelen, met een eigen archief (originelen_gedownload.txt). |
 | E.13 | Tekstlezers samen | Van 40 CD's de woorden die twee beoordelaars gelijk kozen, opnieuw gelezen met elke tekstlezer (rapid1, rapid3, rapid3_latin, tesseract, en sinds 1.0.150 PARSeq) naast de eigen letterherkenning. Per lezer en per manier van samen beslissen (meerderheid, twee gelijk, allemaal gelijk, CD-lezing plus één): hoe vaak hij iets zegt en hoe vaak dat fout is. Alleen bruikbaar voor 100% als 'zeker en fout' bijna nul is. |
@@ -260,6 +262,36 @@ die naast hun antwoord bestanden geven, zoals scheidingen, worden wel
 opnieuw gedaan: die bestanden zijn na gebruik weg.)
 
 ### Helpers
+
+**Nieuw in 1.0.201.** Het programma ruimt zelf op (M.3, bij de start en daarna elke dag). Een opdracht in `commands` verdwijnt als hij is uitgevoerd. Oude updates (behalve de 2 nieuwste versies), logs ouder dan 30 dagen en restanten gaan naar `_to_delete\clear_up_<datum>`. K.6 haalt zijn video's uit het register en zoekt de opslag niet meer zelf af; de lijst van de video's maakt Pav.
+
+**Nieuw in 1.0.200.** KaraFun-letters: K.6 leert de letters per lettertype (hoofd- en kleine letters apart, met hun hoogte en plaats op de regel) en leest elke regel er ook mee om te meten hoe vaak dat klopt. Pas als het 99 procent van minstens 500 woorden goed heeft, telt het als derde lezer voor K.1. K.13 legt geen lege set meer vast.
+
+**Nieuw in 1.0.199.** KaraFun: een woord dat K.1 en een tweede lezer (PARSeq of RapidOCR) hetzelfde lezen, telt als bevestigd. De cd-regels voor de vergelijking haalt Pav op, alleen van de liedjes van de video's. In het register staat per video wat hem van 100 procent afhoudt. K.13 is de vaste meetset van 200 KaraFun-video's. De mappen uit C:/Muziek staan voortaan in C:/Muziek/KaraokeTool (beheer, archief, nakijken, updates, web).
+
+**Nieuw in 1.0.198.** Het programma houdt een register bij van de cd's (data\kt_songs.db): waar ze staan, dubbel of niet, gelezen of waarom niet, compleet, taal. C.11 kijkt alleen nog naar wat nieuw of veranderd is en vinkt af wat er gebeurt; de dagelijkse hertelling is weg. Bij elke keer afsluiten (ook voor een update) en elk uur gaat er een kopie naar kt_media\_backup op de opslag. Een update wacht op werk dat niet onderbroken mag worden. In commands\status.json staat wat er nu loopt.
+
+**Nieuw in 1.0.197.** Een test die na een herstart verdergaat, houdt niet meer al zijn antwoorden in het geheugen (C.11 liep op 2 december tot 23 GB). Een test die stopte omdat hij even niets van het programma hoorde, begint vanzelf opnieuw. Het programma bepaalt de volgorde van de rondes voor de helpers; nieuwe verdeelregels vragen daardoor geen nieuwe helperversie meer. Acties (M.1, M.2) verdwijnen 10 minuten nadat ze klaar zijn van het bord. C.13 vult de vaste set eenmalig aan tot 200.
+
+**Nieuw in 1.0.196.** C.13 is de vaste meetset: 200 cd's die volledig aan hun gedownloade songtekst voldoen en waarvan elk woord zijn tijd van de cd zelf heeft. De lijst staat in config\vaste_set_cd.txt (een regel weghalen of erbij zetten mag). Elke keer dat C.13 draait, meet hij het programma tegen die vaste regels en tijden en schrijft een regel per versie in measures_c13.csv.
+
+**Nieuw in 1.0.195.** Een gelezen cd wordt meteen bewaard, ook als het leren achterloopt. De tussenronde C.11T en het lezen krijgen elk de helft van de helperrijen.
+
+**Nieuw in 1.0.194.** De tussenronde C.11T laat Pav kijken welke cd's gelezen en compleet zijn. De lijst voor de tweede nakijkers wordt apart gemaakt (hooguit 1x per uur). In het log staat waarom cd's (opnieuw) gelezen moeten worden, en per deel hoeveel lezingen mislukten.
+
+**Nieuw in 1.0.193.** De tussenronde C.11T deelt na een herstart meteen al zijn rondes uit (geen proef van 2 rondes meer).
+
+**Nieuw in 1.0.192.** Een stille test komt pas na een minuut in het log. Kan een helper niet bij de opslag, dan staat in het log het pad waar die helper zelf zocht.
+
+**Nieuw in 1.0.191.** De tussenronde C.11T en het lezen van C.11 krijgen om en om een helper.
+
+**Nieuw in 1.0.190.** C.11 loopt elke 5 delen de gelezen cd's na met wat tot dan toe geleerd is (C.11T, naast het lezen, de helpers houden werk); de eerste keer alles wat al gelezen is. Aan het einde gaan alle cd's die nog niet op 100 procent staan nog eens door de laatste ronde, met alles wat geleerd is. Het overzicht staat in c11t.csv.
+
+**Nieuw in 1.0.189.** Het leren van de tekens van gelezen cd's gebeurt naast het uitdelen; de helpers wachten er niet meer op.
+
+**Nieuw in 1.0.188.** C.11 zet 200 rondes klaar voor de helpers in plaats van 60.
+
+**Nieuw in 1.0.187.** C.11 onthoudt wat nog gelezen moet worden en gaat na een herstart of update meteen verder; na 24 uur wordt de collectie opnieuw geteld. Wat Pav voor het programma doet, staat met voortgang in het venster. Songteksten ophalen doen de helpers, ook als alleen songteksten ontbreken, en het uitdelen loopt door terwijl hun antwoorden bewaard worden. De website neemt geen rondes meer weg voor helpers thuis die op werk wachten.
 
 **Nieuw in 1.0.186.** De publieke kopie voor GitHub noemt de laptop MainPC; de export stopt daar niet meer op.
 

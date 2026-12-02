@@ -12,7 +12,7 @@ rem v1.0.24: the shortcut starts the helper without a console, in its
 rem window from the first moment (pythonw, helper.py --start); what the
 rem helper installed itself is written down, for "Helper verwijderen",
 rem which install_helper.bat /remove does as well).
-set "HELPER_VERSION=1.0.183"
+set "HELPER_VERSION=1.0.197"
 rem
 rem By hand: run this from the share, e.g.
 rem   \\10.0.0.18\Tools\KaraokeTool\helper\install_helper.bat

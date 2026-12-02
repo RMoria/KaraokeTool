@@ -2709,13 +2709,9 @@ class MainWindow(QMainWindow):
             work_queue.NO_RESUME
         if flag.exists():
             test_panel.forget_running(self._context.paths.logs_dir)
-            try:
-                import time as _time
+            from .housekeeping import done_with
 
-                flag.replace(flag.with_name(f"no_resume.taken."
-                                            f"{int(_time.time())}.json"))
-            except OSError:
-                pass
+            done_with(flag)
             logger.info(t("log_no_resume"))
             return
         found = test_panel.interrupted(self._context.paths.logs_dir)
@@ -2929,8 +2925,20 @@ class MainWindow(QMainWindow):
                     # the queue runs in a process of its own
                     if test_child.wanted(action.code,
                                          context.paths.config_dir):
-                        text = test_child.run(action, context, report,
-                                              stopped, scope=its_scope)
+                        # v1.0.197: a child that ended itself because it
+                        # heard nothing of this program begins again
+                        for attempt in range(test_child.AGAIN_TIMES + 1):
+                            try:
+                                text = test_child.run(
+                                    action, context, report, stopped,
+                                    scope=its_scope)
+                                break
+                            except test_child.ChildOrphaned:
+                                if attempt >= test_child.AGAIN_TIMES or \
+                                        stopped():
+                                    raise
+                                logger.warning(t("log_child_again"),
+                                               action.code)
                     else:
                         text = action.function(context, report, stopped)
                 except _queue.Paused:
@@ -5318,18 +5326,44 @@ def run_gui(context: AppContext) -> int:
 
         # v1.0.182 (the owner: such actions get a number and show in the
         # window): M.2, the tools brought up to date
-        test_board.running("M.2", phase=t("m2_phase"))
+        # v1.0.197: on the board only when it looks for updates
+        shown = tool_updates.due(context.paths.config_dir)
+        if shown:
+            test_board.running("M.2", phase=t("m2_phase"))
         try:
             tool_updates.log_versions(context.paths.config_dir,
                                       _queue.queue_for(context).root)
         except Exception:  # noqa: BLE001 - a look, never the program
             logger.exception(t("log_tool_update_failed"), "-", "-")
         finally:
-            test_board.done("M.2")
+            if shown:
+                test_board.done("M.2")
 
     import threading as _threading
 
     _threading.Thread(target=tools, daemon=True, name="tools").start()
+    # v1.0.197: the order of the waiting rounds, put down for the helpers
+    try:
+        from . import round_order as _round_order
+
+        _round_order.keep_writing(_queue.queue_for(context))
+    except Exception:  # noqa: BLE001 - the helpers decide then
+        logger.exception(t("log_round_order_failed"))
+    # v1.0.198: the register of the discs copied every hour
+    try:
+        from . import song_db as _song_db
+
+        _song_db.keep_backing_up(context)
+    except Exception:  # noqa: BLE001 - a copy, never the program
+        logger.exception(t("log_db_backup_failed"), "-", "-")
+    # v1.0.201: M.3, the program clears up after itself (at the start,
+    # then once a day)
+    try:
+        from . import housekeeping as _housekeeping
+
+        _housekeeping.keep_clearing(context)
+    except Exception:  # noqa: BLE001 - clearing up, never the program
+        logger.exception(t("log_m3_failed"))
     # v1.0.157: the karaoke media copied to the storage, in a process of
     # its own
     try:

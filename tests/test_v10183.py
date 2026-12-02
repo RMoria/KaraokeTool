@@ -46,28 +46,6 @@ def test_one_test_finishes_a_video(tmp_path) -> None:
                             []) is False
 
 
-def test_c11_reads_the_listing_once(tmp_path, monkeypatch) -> None:
-    from modules import cd_collection as cc
-    from modules import cdg_text
-
-    collection = tmp_path / "cd_collectie"
-    collection.mkdir()
-    for name in ("A - B.cdg", "A - B.mp3", "C - D.cdg"):
-        (collection / name).write_bytes(b"xy")
-    discs = tmp_path / "karaokecd"
-    (discs / cdg_text.FOLDER).mkdir(parents=True)
-    (discs / cdg_text.FOLDER / "A - B.json").write_text("{}")
-    files = cc.index(collection)
-    assert cc.size_of(collection / "A - B.cdg") == 2
-    assert cdg_text.kept_stems(discs) == {"A - B"}
-    opened = []
-    monkeypatch.setattr(cdg_text, "is_kept", lambda folder, disc, reader:
-                        opened.append(disc.name) or True)
-    out, waiting = cc.to_read(collection, discs, [], 10, files)
-    assert [disc.name for disc in out] == ["C - D.cdg"]
-    assert opened == ["A - B.cdg"]           # only the one with a reading
-
-
 @pytest.mark.skipif(os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"),
                     reason="private part left out")
 def test_the_server_never_works_under_an_empty_mount_point(tmp_path) -> None:

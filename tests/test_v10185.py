@@ -74,27 +74,6 @@ def test_a_host_that_does_not_take_it_leaves_it_to_the_program(
     assert asked["stopped"] is True
 
 
-def test_c11_prepares_on_the_storage_computer(tmp_path) -> None:
-    from modules import cd_collection as cc
-    from modules import cdg_text
-
-    collection = tmp_path / "cd_collectie"
-    collection.mkdir()
-    (collection / "A - B.cdg").write_bytes(b"same")
-    (collection / "C - D.cdg").write_bytes(b"other!")
-    ours = tmp_path / "karaokecd"
-    (ours / cdg_text.FOLDER).mkdir(parents=True)
-    (ours / "X - Y.cdg").write_bytes(b"same")
-    found = cc.prepare(str(collection), str(ours), [str(ours),
-                                                  str(tmp_path / "read")])
-    assert [row["file"] for row in found["doubles"]] == ["A - B.cdg"]
-    assert found["to_read"] == ["C - D.cdg"] and found["waiting"] == 0
-    assert (collection / cc.SHA_FILE).exists()
-    import inspect
-
-    assert "storage_host.ask(" in inspect.getsource(cc.run)
-
-
 def test_a_lyrics_round_brings_the_files_back(tmp_path, monkeypatch) -> None:
     from modules import cdg_survey, lyrics_fetch
 

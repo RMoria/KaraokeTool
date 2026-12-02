@@ -61,7 +61,9 @@ CODES = ("C.10", "K.6", "E.3", "E.13", "E.14", "E.15",
          # v1.0.171: the subtitles of film songs
          "K.11", "K.12",
          # v1.0.182: the CDs at 100 % read again
-         "C.12")
+         "C.12",
+         # v1.0.196: the fixed yardstick of CDs; v1.0.199: of KaraFun
+         "C.13", "K.13")
 CONFIG = "test_child.json"
 #: Switched on by the program (gui.run_gui); tests run in-process.
 ENABLED = False
@@ -87,6 +89,18 @@ BOARD_CALLS = ("running", "run_number", "waiting", "done", "forget")
 
 class ChildFailed(RuntimeError):
     """The child ended without a result, or its test failed."""
+
+
+class ChildOrphaned(ChildFailed):
+    """v1.0.197: the child ended itself because it heard nothing of the
+    program for a while (2 December: C.11, short of memory, did not hear
+    it for a minute) - the program is there: the test begins again."""
+
+
+#: The code a child ends with when it heard nothing of the program.
+ORPHAN_EXIT = 3
+#: ... and how often such a test begins again in one go.
+AGAIN_TIMES = 3
 
 
 def _dumps(value) -> str:
@@ -265,7 +279,9 @@ def run(action, context, report, cancelled, scope: str = "all",
         raise work_queue.Paused()
     if kind == STOPPED_EARLY:
         raise work_queue.StoppedEarly(str(result.get("text", "")))
-    raise ChildFailed(str(result.get("text") or t("child_no_result").format(
+    failure = ChildOrphaned if process.returncode == ORPHAN_EXIT \
+        else ChildFailed
+    raise failure(str(result.get("text") or t("child_no_result").format(
         code=code, exit=process.returncode)))
 
 
@@ -361,7 +377,7 @@ def _end_hard(leave: bool) -> None:
         pass
     if leave:
         logging.shutdown()
-        os._exit(3)
+        os._exit(ORPHAN_EXIT)
 
 
 #: v1.0.176 (the owner, 26 November: a rule - the window always shows
@@ -386,6 +402,25 @@ def where_now(thread_id: int | None = None) -> str:
     return ""
 
 
+#: v1.0.187: a quiet test says where it is in the log this often (min).
+LOG_WHERE_MIN = 5
+
+
+def stack_now(thread_id: int | None = None, depth: int = 6) -> str:
+    """The innermost frames of our own code, one line (for the log)."""
+    thread_id = threading.main_thread().ident if thread_id is None \
+        else thread_id
+    frame = sys._current_frames().get(thread_id)
+    out = []
+    while frame is not None and len(out) < depth:
+        path = frame.f_code.co_filename.replace("\\", "/")
+        if "/modules/" in path or "/private/" in path:
+            out.append(f"{Path(path).stem}.{frame.f_code.co_name}:"
+                       f"{frame.f_lineno}")
+        frame = frame.f_back
+    return " < ".join(out) or "-"
+
+
 def _tell(say, stop: threading.Event, heard=None) -> None:
     """What the program shows of this test besides its bars: the tail,
     what it does besides its rounds, whether it finishes here; v1.0.176:
@@ -395,6 +430,7 @@ def _tell(say, stop: threading.Event, heard=None) -> None:
 
     last: dict = {}
     said_where = ("", -1)
+    logged = [-1]
     while not stop.wait(0.5):
         now = {"tail": work_queue.TAIL.is_set(),
                "doing": work_queue.doing_now(own=True),
@@ -408,10 +444,24 @@ def _tell(say, stop: threading.Event, heard=None) -> None:
         quiet = time.monotonic() - heard[0]
         if quiet < QUIET_S:
             said_where = ("", -1)
+            logged[0] = -1
             continue
         where = where_now()
         minutes = int(quiet // 60)
         if where and (where, minutes) != said_where:
+            # v1.0.187 (30 November: C.11 stood still for ten minutes and
+            # the log said nothing of where): in the log as well - at
+            # once, and every LOG_WHERE_MIN minutes
+            # (v1.0.188: once at the start of the silence and then every
+            # LOG_WHERE_MIN minutes - a waiting loop changes place every
+            # half second)
+            # (v1.0.192: and only after a minute of silence - 867 lines
+            # on 30 November of tests silent for half a minute)
+            if minutes >= 1 and (logged[0] < 0 or
+                                 minutes >= logged[0] + LOG_WHERE_MIN):
+                logged[0] = minutes
+                logger.info(t("log_child_quiet_where"), minutes, where,
+                            stack_now())
             said_where = (where, minutes)
             say({"where": [where, minutes]})
 

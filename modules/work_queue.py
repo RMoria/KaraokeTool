@@ -813,6 +813,21 @@ class Queue:
     def feeding_dir(self) -> Path:
         return self.root / "feeding"
 
+    def busy_by_run(self) -> dict:
+        """v1.0.195: the rounds claimed now, per run."""
+        out: dict = {}
+        try:
+            paths = list(self.claimed.glob("*.json"))
+        except OSError:
+            return out
+        for path in paths:
+            job = _read_json(path)
+            if isinstance(job, dict):
+                job = job.get("job", job)
+                run = str(job.get("run") or "")
+                out[run] = out.get(run, 0) + 1
+        return out
+
     def mark_feeding(self, run: str, on: bool) -> None:
         """v1.0.81: a run still puts out rounds (a mark refreshed while it
         does; gone - or old - when it is done)."""
@@ -1533,7 +1548,14 @@ class Queue:
             weights = class_weights(self.read_speeds())
         except OSError:
             weights = {}
-        ordered = weight_order(found, weights, top)
+        # v1.0.197 (the owner: the helper a framework that does not change
+        # with every idea): the order the program put down
+        # (:mod:`modules.round_order`); only without it the helper's own
+        ordered = program_order(self.root, found, top)
+        if ordered is None:
+            ordered = weight_order(found, weights, top,
+                                   self.busy_by_run()
+                                   if _shared_place(found) else None)
         # a check of this very computer (``for``) is no round of a test:
         # it is done when it comes, not after the work it would check
         ordered = [item for item in ordered if item[4].get("for")
@@ -2019,6 +2041,8 @@ class Queue:
                          "free_gb": _free_gb(),
                          # v1.0.60 (B792): whether it reaches the store
                          "store": _store_reached(),
+                         # v1.0.192: where it looked for it
+                         "store_at": _store_at(),
                          # v1.0.98: how hard the computer works
                          "load": _load_now(),
                          # v1.0.75: it waits because the rounds there are
@@ -2090,6 +2114,13 @@ def _store_reached() -> bool | None:
     if result_store.root() is None:
         return None
     return result_store.reachable()
+
+
+def _store_at() -> str:
+    from . import result_store
+
+    found = result_store.root()
+    return "" if found is None else str(found)
 
 
 def _free_gb() -> float | None:
@@ -3774,7 +3805,48 @@ def _ram_of(job: dict) -> int:
     return max(sizes, default=0)
 
 
-def weight_order(found: list, weights: dict, top: bool) -> list:
+#: v1.0.197: the order of the waiting rounds as the program decided it
+#: (written by :mod:`modules.round_order`): ``{"at", "light": [ids],
+#: "heavy": [ids]}`` - the computers at the top take ``heavy``.
+ORDER = "order.json"
+#: An order older than this is not followed (the program is away).
+ORDER_FRESH_S = 180.0
+
+
+def program_order(root: Path, found: list, top: bool) -> list | None:
+    """``found`` in the program's order (rounds it did not know yet at the
+    end, as they came); ``None`` when there is no fresh order."""
+    data = _read_json(Path(root) / ORDER)
+    if not isinstance(data, dict):
+        return None
+    try:
+        if time.time() - float(data.get("at") or 0) > ORDER_FRESH_S:
+            return None
+    except (TypeError, ValueError):
+        return None
+    ids = data.get("heavy" if top else "light")
+    if not isinstance(ids, list):
+        return None
+    rank = {str(name): number for number, name in enumerate(ids)}
+    last = len(rank)
+    return sorted(found, key=lambda item: (
+        rank.get(str(item[4].get("id")), last), item[1], item[2]))
+
+
+def _shared_place(found: list) -> bool:
+    """v1.0.195: whether rounds of two runs share a place in the line."""
+    runs: dict = {}
+    for item in found:
+        job = item[4]
+        place = job.get("seq")
+        run = str(job.get("run") or "")
+        if runs.setdefault(place, run) != run:
+            return True
+    return False
+
+
+def weight_order(found: list, weights: dict, top: bool,
+                 busy: dict | None = None) -> list:
     """v1.0.151: the waiting rounds ``(_, moment, name, path, job)``
     heaviest first for a computer at the top, lightest first for the
     others; the weight is how long its class takes (a class not timed
@@ -3796,7 +3868,25 @@ def weight_order(found: list, weights: dict, top: bool) -> list:
         if top:
             return (seq, -took, -ram, item[1], item[2])
         return (seq, took, ram, item[1], item[2])
-    return sorted(found, key=key)
+    ordered = sorted(found, key=key)
+    # v1.0.191 (the owner, 1 December: the interim pass of C.11 and the
+    # reading "om en om"): runs sharing a place in the line (SEQ_AS) take
+    # turns - the first of each, then the second of each, ...
+    # v1.0.195 (the owner: half of the helpers each - a round of the
+    # interim pass takes 15 minutes, one of reading 1 or 2, and 20 lanes
+    # did the first, 6 the other): the turns counted from the lanes each
+    # run has busy now (``busy``: run -> rounds claimed)
+    turn: dict = {}
+    ranked = []
+    for index, item in enumerate(ordered):
+        run = str(item[4].get("run") or "")
+        group = (key(item)[0], run)
+        if group not in turn:
+            turn[group] = int((busy or {}).get(run, 0))
+        ranked.append((key(item)[0], turn[group], index, item))
+        turn[group] += 1
+    ranked.sort(key=lambda entry: entry[:3])
+    return [entry[3] for entry in ranked]
 
 
 def _rough_takes(speeds: dict, cls: str) -> float | None:
@@ -4055,6 +4145,15 @@ def keep_for_analysis(path: Path, answer: dict,
             "result": answer.get("result")}
     if files is not None:
         line["files"] = bool(files)
+    if job.get("kind") in SLIM_KINDS:
+        # v1.0.197 (2 December: C.11's file was 2.8 GB): what such a
+        # round gave is kept by its test; here only that it came
+        result = answer.get("result") or {}
+        line["payload"] = None
+        line["result"] = {key: result.get(key) for key in (
+            "seconds", "peak_mb", "failed") if key in result} | {
+            "ok": bool(result) and not result.get("failed")}
+        line["slim"] = True
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
@@ -4064,6 +4163,11 @@ def keep_for_analysis(path: Path, answer: dict,
         logging.getLogger(__name__).warning(_text("log_analysis_not_kept"),
                                             exc)
 
+
+#: v1.0.197: kinds of rounds whose answers the test keeps itself (the
+#: readings in cdg_text, the lyrics in their cache): the analysis file
+#: says only that they came, and they are not taken over again.
+SLIM_KINDS = frozenset({"cdg_read", "lyrics_fetch", "storage_task"})
 
 #: v1.0.105: kinds of rounds that never hand files besides their answer;
 #: their answers kept before v1.0.105 (without the ``files`` mark) are
@@ -4076,6 +4180,68 @@ def _has_files(folder: Path) -> bool:
         return folder.is_dir() and any(folder.iterdir())
     except OSError:
         return False
+
+
+class KeptAnswers:
+    """v1.0.197 (2 December: C.11 held 23 GB - every answer of its run,
+    2.8 GB of file, read in at every restart and kept for the whole
+    run): the answers to take over, as places in the file; one is read
+    when it is asked for (:meth:`pop`)."""
+
+    def __init__(self, path: Path | None) -> None:
+        self.path = Path(path) if path else None
+        self.places: dict[str, int] = {}
+        if self.path is None:
+            return
+        try:
+            handle = self.path.open("rb")
+        except OSError:
+            return
+        with handle:
+            while True:
+                place = handle.tell()
+                raw = handle.readline()
+                if not raw:
+                    break
+                line = _replayable(raw)
+                if line is None:
+                    continue
+                key, ok = line
+                if ok:
+                    self.places[key] = place
+                else:
+                    self.places.pop(key, None)
+
+    def __len__(self) -> int:
+        return len(self.places)
+
+    def pop(self, key: str, default=None):
+        place = self.places.pop(str(key), None)
+        if place is None or self.path is None:
+            return default
+        try:
+            with self.path.open("rb") as handle:
+                handle.seek(place)
+                return json.loads(handle.readline().decode("utf-8"))
+        except (OSError, ValueError):
+            return default
+
+
+def _replayable(raw: bytes):
+    """``(id, may be taken over)`` of a line of the file; ``None`` when it
+    is no answer."""
+    try:
+        line = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(line, dict) or not line.get("id"):
+        return None
+    result = line.get("result")
+    if not isinstance(result, dict) or result.get("cancelled"):
+        return None
+    ok = not line.get("slim") and (line.get("files") is False or (
+        "files" not in line and line.get("kind") in REPLAY_UNMARKED))
+    return str(line["id"]), ok
 
 
 def kept_answers(path: Path) -> dict[str, dict]:
@@ -4100,9 +4266,9 @@ def kept_answers(path: Path) -> dict[str, dict]:
             result = line.get("result")
             if not isinstance(result, dict) or result.get("cancelled"):
                 continue
-            if line.get("files") is False or (
+            if not line.get("slim") and (line.get("files") is False or (
                     "files" not in line and
-                    line.get("kind") in REPLAY_UNMARKED):
+                    line.get("kind") in REPLAY_UNMARKED)):
                 found[str(line["id"])] = line
             else:
                 found.pop(str(line["id"]), None)
@@ -4654,7 +4820,11 @@ def run_jobs(*args, **kwargs) -> dict:
     bound.apply_defaults()
     found = bound.arguments
     trial = None
-    if found["feed"] is None and is_new_test(found["test"]):
+    # v1.0.193: not for a pass beside a test (C.11T) - its rounds are
+    # those of a test that runs, and after every restart it was "new"
+    # again: two rounds out, the others taken back
+    if found["feed"] is None and SEQ_AS is None and \
+            is_new_test(found["test"]):
         trial = Trial(list(found["jobs"]))
         if trial.rest:
             found["jobs"] = trial.first
@@ -4690,6 +4860,11 @@ def run_jobs(*args, **kwargs) -> dict:
             songs=TRIAL_SONGS, rest=len(trial.rest),
             faults="; ".join(trial.faults[:3])))
     return result
+
+
+#: v1.0.190: the place in the line the rounds of this process take
+#: (:func:`modules.cd_collection.interim`: that of the test it serves).
+SEQ_AS: int | None = None
 
 
 def _run_jobs(queue: Queue, jobs: list[dict], version: str,
@@ -4843,7 +5018,9 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
             # helper it needs
             job.setdefault("helper", HELPER_VERSION)
         if record is not None:
-            job["seq"] = record["seq"]
+            # v1.0.190: a pass beside a test (the interim pass of C.11)
+            # draws from the line as that test does
+            job["seq"] = SEQ_AS if SEQ_AS is not None else record["seq"]
             label = str(job.get("label", ""))
             # v1.0.117 (the owner: make clear what runs where): the
             # test's code in every round's name
@@ -4910,7 +5087,7 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
     #: v1.0.105: a run carried on takes over the answers it already had
     #: (they left the queue when they came) instead of doing those rounds
     #: again - a stop or an update costs only the rounds being worked on
-    replay = kept_answers(kept_at) if resumed else {}
+    replay = KeptAnswers(kept_at if resumed else None)
     replay_count = [0]
 
     def replayed(job: dict) -> bool:

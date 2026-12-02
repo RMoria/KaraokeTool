@@ -113,8 +113,8 @@ def test_the_web_gets_the_light_rounds_first(tmp_path) -> None:
     publisher = relay.Publisher(queue, Client(), tmp_path, "1.0.86")
     chosen = publisher.choose({"big", "small"}, 1)
     assert [job["id"] for job in chosen] == ["small"]
-    assert publisher.room(0) == relay.Publisher.WEB_AHEAD + \
-        relay.Publisher.PER_HELPER   # 1.0.160
+    # 1.0.187: about what the web helpers there take soon
+    assert publisher.room(0) == relay.Publisher.PER_LANE
     assert publisher.room(100) == 0
     assert publisher.choose({"big", "small"}, 0) == []
 
