@@ -2,6 +2,7 @@
 the computer of the storage; why discs are read again."""
 import json
 import time
+from pathlib import Path
 
 
 def test_the_second_order_is_made_beside_and_not_too_often(
@@ -24,18 +25,21 @@ def test_the_second_order_is_made_beside_and_not_too_often(
 
 
 def _reading(kept, stem, size, mtime, lines, complete=False, reader="4"):
-    data = {"size": size, "mtime": mtime, "reader_version": reader,
+    """v1.0.219: a reading in the register (``kept``: the discs' folder)."""
+    from modules import cdg_text
+
+    data = {"disc": {"size": size, "mtime": mtime}, "reader_version": reader,
             "song": {"lines": lines}}
     if complete:
         data["compare"] = {"complete": "yes", "match_share": 100}
-    (kept / f"{stem}.json").write_text(json.dumps(data), encoding="utf-8")
+    cdg_text.keep_raw(kept, Path(kept) / f"{stem}.cdg", data)
 
 
 def test_why_a_disc_is_to_be_read(tmp_path) -> None:
     from modules import cdg_text
 
     discs = tmp_path / "karaokecd"
-    kept = cdg_text.folder_of(discs)
+    kept = discs
     kept.mkdir(parents=True)
     disc = tmp_path / "a.cdg"
     disc.write_bytes(b"x" * 10)

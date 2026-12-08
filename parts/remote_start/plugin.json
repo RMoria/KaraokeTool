@@ -1,0 +1,8 @@
+{
+ "name": "remote_start",
+ "title": {
+  "nl": "Tests op afstand starten",
+  "en": "Starting tests from afar"
+ },
+ "needs": []
+}

@@ -27,7 +27,7 @@ def test_close_json_finishes_the_round_and_closes(tmp_path) -> None:
 
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
-    from private import remote_start
+    from parts import remote_start
 
     class Window:
         def __init__(self):

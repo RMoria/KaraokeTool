@@ -49,7 +49,7 @@ def test_one_test_finishes_a_video(tmp_path) -> None:
 @pytest.mark.skipif(os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"),
                     reason="private part left out")
 def test_the_server_never_works_under_an_empty_mount_point(tmp_path) -> None:
-    from private import relay
+    from parts import relay
 
     raw = {"server": {"data": "/mnt/kt_nas/kt_relay", "mount": "/mnt/kt_nas",
                       "nas": "//10.0.0.242/g", "ibay": "Primary",

@@ -60,7 +60,7 @@ def test_a_host_that_does_not_take_it_leaves_it_to_the_program(
                  **kwargs):
         asked["job"] = jobs[0]
         asked["local"] = kwargs["local_accept"](jobs[0])
-        clock[0] += 700.0
+        clock[0] += 1900.0          # v1.0.204: 30 minutes (was 10)
         asked["stopped"] = cancelled()
         return {}
 

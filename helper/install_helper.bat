@@ -12,7 +12,7 @@ rem v1.0.24: the shortcut starts the helper without a console, in its
 rem window from the first moment (pythonw, helper.py --start); what the
 rem helper installed itself is written down, for "Helper verwijderen",
 rem which install_helper.bat /remove does as well).
-set "HELPER_VERSION=1.0.197"
+set "HELPER_VERSION=1.0.255"
 rem
 rem By hand: run this from the share, e.g.
 rem   \\10.0.0.18\Tools\KaraokeTool\helper\install_helper.bat
@@ -98,8 +98,10 @@ rem While this runs, helper_start.bat does not start a second one.
 > "%HOME_DIR%\installing.lock" echo %DATE% %TIME%
 rem v1.0.167 (the owner: computers with "no sleep" fell asleep during an
 rem update): this installation keeps the computer awake itself while its
-rem lock is there, whoever started it.
-if exist "%HOME_DIR%\keep_awake.flag" if exist "%SHARE%\helper\keep_awake.ps1" (
+rem lock is there, whoever started it. v1.0.234 (the owner: "Ede-I valt
+rem uit bij updaten van de helper wegens slaapstand"): always, also
+rem without the tick.
+if exist "%SHARE%\helper\keep_awake.ps1" (
     copy /y "%SHARE%\helper\keep_awake.ps1" "%HOME_DIR%\keep_awake_update.ps1" >nul 2>nul
     start "" /b powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%HOME_DIR%\keep_awake_update.ps1" -Lock "%HOME_DIR%\installing.lock" -Minutes 240
 )
@@ -126,11 +128,19 @@ echo Fetching the program from the share...
 rem v1.0.37: kt_data (the data sets, the videos, the store of separations)
 rem and kt_code (copies of the code of test runs) grow next to the queue on
 rem the laptop; they are no part of the program and are never copied.
-robocopy "%SHARE%" "%APP%" /MIR /XD venv venv_separator models input output cache logs config _to_delete __pycache__ .git kt_work kt_data kt_code /XF *.log /NFL /NDL /NJH /NJS /NP >> "%LOG%" 2>&1
+rem v1.0.216 (3 December: the first helper update after the folders of
+rem C:/Muziek moved into KaraokeTool copied ~107,000 files of nakijken over
+rem the network and the helpers stood still): the owner's folders stay out
+robocopy "%SHARE%" "%APP%" /MIR /XD venv venv_separator models input output cache logs config _to_delete __pycache__ .git kt_work kt_data kt_code nakijken updates beheer archief web data verslagen karaokevideo /XF *.log /NFL /NDL /NJH /NJS /NP >> "%LOG%" 2>&1
 set "COPIED=%ERRORLEVEL%"
 rem What an earlier installation copied of them goes again.
 if exist "%APP%\helper\kt_data" rd /s /q "%APP%\helper\kt_data" >nul 2>nul
 if exist "%APP%\helper\kt_code" rd /s /q "%APP%\helper\kt_code" >nul 2>nul
+rem v1.0.216 (the owner: what robocopy copied too much is cleared up):
+rem the owner's folders a helper update of 1.0.207 copied go again.
+for %%D in (nakijken updates beheer archief web data) do if exist "%APP%\%%D" rd /s /q "%APP%\%%D" >nul 2>nul
+if exist "%APP%\docs\verslagen" rd /s /q "%APP%\docs\verslagen" >nul 2>nul
+if exist "%APP%\tools\karaokevideo" rd /s /q "%APP%\tools\karaokevideo" >nul 2>nul
 if %COPIED% GEQ 8 (
     echo Could not fetch the program from %SHARE%.
     >> "%LOG%" echo robocopy failed.
@@ -241,7 +251,10 @@ if not exist "%VENV%\Scripts\python.exe" goto :error
 if errorlevel 1 goto :error
 rem v1.0.103: PyTorch below 2.9 - torchaudio 2.9 removed the MMS forced aligner the program uses, and WhisperX pins torch 2.8
 if defined CUDA %TEE% "%VENV%\Scripts\python.exe" -m pip install "torch<2.9" "torchaudio<2.9" --index-url https://download.pytorch.org/whl/cu126 || call :say Note: installing PyTorch for the card failed; the helper computes on the processor.
-if defined CUDA %TEE% "%VENV%\Scripts\python.exe" -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*" || call :say Note: installing the CUDA libraries for Whisper failed; Whisper then listens on the processor.
+rem v1.0.216: cuDNN 9.1 - the newest failed on the GTX 1650 of Pav for the
+rem readers (CUDNN_BACKEND_API_FAILED); Whisper takes any cuDNN 9
+set "ORT_CARD=1.22.0"
+if defined CUDA %TEE% "%VENV%\Scripts\python.exe" -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.1.0.70" || call :say Note: installing the CUDA libraries for Whisper failed; Whisper then listens on the processor.
 %TEE% "%VENV%\Scripts\python.exe" -m pip install -r "%APP%\requirements.txt"
 if errorlevel 1 goto :error
 rem v1.0.23 (B652): WhisperX, the forced aligner, as on the laptop - and
@@ -330,6 +343,18 @@ rem v1.0.150 (E.13): PARSeq, built otherwise than rapid; v1.0.152 the standard r
 rem v1.0.152: Windows' own reader (v1.0.150) went again: it read 16 of 173 words
 "%VENV%\Scripts\python.exe" -m pip show winocr >nul 2>nul && "%VENV%\Scripts\python.exe" -m pip uninstall -y winocr >nul 2>nul
 "%VENV%\Scripts\python.exe" -c "import onnxtr" >nul 2>nul || %TEE% "%VENV%\Scripts\python.exe" -m pip install "onnxtr[cpu]" || call :say Note: PARSeq could not be installed; this helper does not take part in E.13.
+rem v1.0.216 (the owner, 3 December: the text readers of K.6 on the card;
+rem measured on Pav's GTX 1650 2.25x as fast with these versions): with a card
+rem the readers' onnxruntime is the one of the card (it works without too);
+rem both are the module onnxruntime, so the one of the processor goes first.
+if not defined CUDA goto :after_ocr
+"%VENV%\Scripts\python.exe" -m pip show onnxruntime-gpu 2>nul | findstr /x /c:"Version: %ORT_CARD%" >nul 2>nul && goto :after_ocr
+"%VENV%\Scripts\python.exe" -m pip uninstall -y onnxruntime onnxruntime-gpu >> "%LOG%" 2>&1
+%TEE% "%VENV%\Scripts\python.exe" -m pip install --no-deps "onnxruntime-gpu==%ORT_CARD%" || (
+    call :say Note: the readers on the card could not be installed; they read on the processor.
+    %TEE% "%VENV%\Scripts\python.exe" -m pip install --force-reinstall --no-deps onnxruntime
+)
+%TEE% "%VENV%\Scripts\python.exe" -m pip install nvidia-cuda-runtime-cu12 nvidia-cufft-cu12 nvidia-curand-cu12 || call :say Note: a CUDA library for the readers on the card failed.
 :after_ocr
 
 rem ---- What this computer will do -------------------------------------------

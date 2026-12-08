@@ -33,7 +33,8 @@ def test_the_installer_keeps_awake_itself() -> None:
     lock = text.index('> "%HOME_DIR%\\installing.lock" echo')
     start = text.index("keep_awake_update.ps1")
     assert lock < start
-    assert 'if exist "%HOME_DIR%\\keep_awake.flag"' in text
+    # v1.0.234: also without the tick
+    assert "keep_awake_update.ps1" in text
     assert "-Lock \"%HOME_DIR%\\installing.lock\"" in text
 
 
@@ -61,44 +62,45 @@ def _wipe_frames(begin=1.0, end=3.0, fps=20, width=200):
 
 
 def test_d_the_colour_gives_the_words_their_time() -> None:
-    from modules import karafun_wipe
+    from modules import video_wipe
 
-    found = karafun_wipe.curve(_wipe_frames())
-    times = karafun_wipe.word_times(found, ["aaaa", "bbbb", "cccc"])
+    found = video_wipe.curve(_wipe_frames())
+    times = video_wipe.word_times(found, ["aaaa", "bbbb", "cccc"])
     assert times is not None
     # a word is reached a little into its letters: 0.05, 0.38, 0.72
     assert all(abs(a - b) <= 0.1 for a, b in zip(times["starts"],
                                                  [1.1, 1.77, 2.43]))
     assert abs(times["end"] - 3.0) < 0.15
-    assert karafun_wipe.close(times["starts"], [1.0, 1.7, 2.3]) == 3
+    assert video_wipe.close(times["starts"], [1.0, 1.7, 2.3]) == 3
 
 
 def test_d_a_curve_that_does_not_hold_gives_nothing() -> None:
-    from modules import karafun_wipe
+    from modules import video_wipe
 
     # already sung at the start, or never at the end
-    assert karafun_wipe.word_times([(0, 0.5), (1, 1.0)], ["a", "b"]) is None
-    assert karafun_wipe.word_times([(0, 0.0), (1, 0.5)], ["a", "b"]) is None
-    assert karafun_wipe.curve(_wipe_frames()[:3]) is None
+    assert video_wipe.word_times([(0, 0.5), (1, 1.0)], ["a", "b"]) is None
+    assert video_wipe.word_times([(0, 0.0), (1, 0.5)], ["a", "b"]) is None
+    assert video_wipe.curve(_wipe_frames()[:3]) is None
     still = [(k / 20, np.zeros((20, 50, 3), np.uint8)) for k in range(20)]
-    assert karafun_wipe.curve(still) is None
+    assert video_wipe.curve(still) is None
 
 
 def test_c_a_line_cut_in_its_letters_teaches_them(tmp_path) -> None:
-    from modules import karafun_glyphs
+    from modules import video_glyphs
 
     band = np.zeros((20, 60, 3), np.uint8)
     for x0 in (2, 14, 26):
         band[4:16, x0:x0 + 8] = 255
-    assert karafun_glyphs.segments(band) == [(2, 10), (14, 22), (26, 34)]
-    assert karafun_glyphs.samples(band, "ab") is None
-    cut = karafun_glyphs.samples(band, "abc")
+    band[1:4, 14:22] = 255         # v1.0.203: one taller, as on a line
+    assert video_glyphs.segments(band) == [(2, 10), (14, 22), (26, 34)]
+    assert video_glyphs.samples(band, "ab") is None
+    cut = video_glyphs.samples(band, "abc")
     # v1.0.200: [font, letter, bits]
     assert [letter for _font, letter, *_rest in cut] == ["a", "b", "c"]
-    assert karafun_glyphs.learn(tmp_path, cut) == 3
-    table = karafun_glyphs.load(tmp_path)
+    assert video_glyphs.learn(tmp_path, cut) == 3
+    table = video_glyphs.load(tmp_path)
     assert table[cut[0][0]]["a"]["n"] == 1
-    assert karafun_glyphs.read(table, band) is None     # too few yet
+    assert video_glyphs.read(table, band) is None     # too few yet
 
 
 def test_e_the_first_look_is_while_the_line_is_white() -> None:
@@ -144,8 +146,8 @@ def test_e_d_the_readers_file_holds_two_readings_and_the_colour(
                   "parseq_2x": ["hold me how"],
                   "wipe": {"starts": [10.5, 11.0, 11.4], "end": 12.0}}}
     k6.keep_readers(None, "video.mp4", lines, read)
-    kept = json.loads(next((tmp_path / "readers").glob("*.json"))
-                      .read_text(encoding="utf-8"))
+    # v1.0.220: in the register
+    kept = karafun_check.kept_readers(None, "video.mp4")
     assert kept["10.0"] == ["hold", "me"]       # "now" read once only
     assert kept[k6.WIPE]["10.0"]["starts"] == [10.5, 11.0, 11.4]
 
@@ -262,14 +264,14 @@ def test_g_the_subtitles_of_youtube_are_read() -> None:
 
 
 def test_d_a_moving_background_is_no_colour_running() -> None:
-    from modules import karafun_wipe
+    from modules import video_wipe
 
     frames = []
     rng = np.random.default_rng(1)
     for k in range(40):
         picture = rng.integers(0, 120, (20, 100, 3), dtype=np.uint8)
         frames.append((k / 20, picture))
-    assert karafun_wipe.curve(frames) is None
+    assert video_wipe.curve(frames) is None
 
 
 def test_b_e_d_f_a_round_reads_strip_sung_colour_and_gaps(monkeypatch):

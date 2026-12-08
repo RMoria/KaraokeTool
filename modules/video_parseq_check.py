@@ -18,12 +18,14 @@ import csv
 import difflib
 import json
 import logging
+import os
 import queue as queues
 import shutil
 import threading
 import time
 from pathlib import Path
 
+from . import local_copy
 from .translations import t
 
 logger = logging.getLogger(__name__)
@@ -45,8 +47,9 @@ COLUMNS = ("file", "lines", "words", "both_right", "parseq_right",
 #: v1.0.167 (E): the readings of a reader - the picture, the strip at
 #: twice the size (B) and the strip once sung.
 SUFFIXES = ("", "_2x", "_sung")
-#: Rounds out at once (a copy of the video each).
-AHEAD = 20
+#: Rounds out at once (v1.0.202: the video read where it lies, so only
+#: a small file each; a copy each only for a video on the laptop).
+AHEAD = 200
 #: A reading is a line's when its words fit the line's this well.
 FITS = 0.5
 
@@ -107,7 +110,7 @@ def moments(lines: list, wipe=0) -> list[dict]:
     the round takes the first picture that shows the line. ``wipe``:
     ``"line"`` measures the colour of the lines timed by their line, a
     number that many lines with word timing (to compare)."""
-    from . import karafun_wipe
+    from . import video_wipe
 
     out, sampled = [], 0
     for number, line in enumerate(lines or []):
@@ -132,12 +135,30 @@ def moments(lines: list, wipe=0) -> list[dict]:
                 isinstance(wipe, int) and not isinstance(wipe, bool) and \
                 sampled < wipe and not line.get("timing") and \
                 len(words) >= 3:
-            span = karafun_wipe.window(line)
+            span = video_wipe.window(line)
             if span is not None:
                 item["wipe"] = list(span)
                 sampled += int(wipe != "line")
         out.append(item)
     return out
+
+
+#: v1.0.203: of a video at 100 % so many lines are read (spread over the
+#: song; those whose colour is measured among them).
+LINES_AT_100 = 8
+
+
+def sample(looks: list[dict], most: int = LINES_AT_100) -> list[dict]:
+    """At most ``most`` of the lines to look at: those whose colour is
+    measured, then spread evenly over the rest."""
+    if len(looks) <= most:
+        return looks
+    wiped = [item for item in looks if item.get("wipe")][:most]
+    others = [item for item in looks if not item.get("wipe")]
+    room = most - len(wiped)
+    step = len(others) / room if room else 0
+    chosen = wiped + [others[int(k * step)] for k in range(room)]
+    return sorted(chosen, key=lambda item: item["n"])
 
 
 def gaps(lines: list) -> list[list[float]]:
@@ -188,7 +209,7 @@ def _crop(box, size: tuple[int, int], twice: tuple[int, int]) -> tuple:
 def run_round(job: dict, queue, stop) -> dict:
     import numpy as np
 
-    from . import karafun_glyphs, karafun_wipe, video_lyrics
+    from . import video_glyphs, video_wipe, video_lyrics
     from .local_copy import fetched
 
     payload = job["payload"]
@@ -201,7 +222,7 @@ def run_round(job: dict, queue, stop) -> dict:
                 encoding="utf-8"))
         except (OSError, ValueError):
             table = {}
-    trust = karafun_glyphs.trusted(table)
+    trust = video_glyphs.trusted(table)
     try:
         rapid = video_lyrics.make_ocr(SECOND)
         parseq = video_lyrics.make_ocr(FIRST)
@@ -273,16 +294,16 @@ def run_round(job: dict, queue, stop) -> dict:
                 if as_read is not None:
                     # v1.0.200: as it stands on the screen (its case), and
                     # what the table makes of it, measured
-                    cut = karafun_glyphs.samples(band, as_read)
+                    cut = video_glyphs.samples(band, as_read)
                     got["glyphs_tried"] = 1
                     if cut:
                         got["glyphs"] = cut
                     if table:
-                        got["glyph_check"] = karafun_glyphs.check_line(
+                        got["glyph_check"] = video_glyphs.check_line(
                             table, band, as_read)
                 if trust:
                     # a third reader, once it proved itself
-                    words = karafun_glyphs.read(table, band) or []
+                    words = video_glyphs.read(table, band) or []
                     got["glyph_read"] = [_plain(word) for word, sure
                                          in words if sure and _plain(word)]
             # (E) once more when it is sung
@@ -294,10 +315,10 @@ def run_round(job: dict, queue, stop) -> dict:
             if item.get("wipe"):
                 begin, end = (float(v) for v in item["wipe"])
                 frames = video_lyrics.read_frames(
-                    Path(path), begin, end - begin, karafun_wipe.FPS, twice,
+                    Path(path), begin, end - begin, video_wipe.FPS, twice,
                     crop)
-                got["wipe"] = karafun_wipe.word_times(
-                    karafun_wipe.curve(frames), item["words"])
+                got["wipe"] = video_wipe.word_times(
+                    video_wipe.curve(frames), item["words"])
         # (F) the stretches without a line looked at again
         seen = set()
         for begin, end in payload.get("gaps") or []:
@@ -363,7 +384,7 @@ def choices(words: list[str], got: dict, reader: str
 
 
 def judge(lines: list, read: dict) -> tuple[dict, list]:
-    from . import karafun_wipe
+    from . import video_wipe
 
     row = {key: 0 for key in COLUMNS[1:]}
     doubts = []
@@ -388,7 +409,7 @@ def judge(lines: list, read: dict) -> tuple[dict, list]:
                      if _plain(w.get("text"))]
             row["wipe_lines"] += 1
             row["wipe_words"] += len(wipe.get("starts") or [])
-            row["wipe_close"] += karafun_wipe.close(wipe.get("starts") or [],
+            row["wipe_close"] += video_wipe.close(wipe.get("starts") or [],
                                                     timed)
         first, _ = choices(words, got, FIRST)
         second, _ = choices(words, got, SECOND)
@@ -413,11 +434,16 @@ def judge(lines: list, read: dict) -> tuple[dict, list]:
     return row, doubts
 
 
-def missed(lines: list, extra: list) -> list:
+def known_words(lines: list) -> list[list[str]]:
+    return [[_plain(w.get("text")) for w in line.get("words") or []
+             if _plain(w.get("text"))] for line in lines or []]
+
+
+def missed(lines: list, extra: list, known: list | None = None) -> list:
     """The lines read in a stretch without one that are no line of the
-    video (letter F)."""
-    known = [[_plain(w.get("text")) for w in line.get("words") or []
-              if _plain(w.get("text"))] for line in lines or []]
+    video (letter F). v1.0.217: ``known`` - the words of every line, from
+    the plan of the run."""
+    known = known if known is not None else known_words(lines)
     out = []
     for item in extra or []:
         if not isinstance(item, dict):
@@ -473,10 +499,8 @@ def rest_videos(queue, videos_folder: Path, cancelled=lambda: False,
             test_board.running(CODE, done=number, total=len(keys),
                                phase=t("k6_register"))
         video = Path(videos_folder) / key
-        try:
-            found = json.loads(karafun_check._kept_path(queue, key)
-                               .read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        found = karafun_check.finish_of(queue, key)    # v1.0.219
+        if found is None:
             continue
         if (found.get("numbers") or {}).get("complete") == "yes":
             continue
@@ -500,7 +524,7 @@ def keep_readers(queue, key: str, lines: list, read: dict) -> None:
     """What the readers read as it stands, for K.1
     (:func:`modules.karafun_check.kept_readers`): ``{line appear (0.1 s):
     [plain words]}``."""
-    from . import karafun_check, work_queue
+    from . import karafun_check
 
     seen: dict = {}
     for number, got in read.items():
@@ -534,15 +558,12 @@ def keep_readers(queue, key: str, lines: list, read: dict) -> None:
         if isinstance(wipe, dict) and line.get("timing") == "line" and \
                 len(wipe.get("starts") or []) == len(words):
             seen.setdefault(WIPE, {})[at] = wipe
-    place = karafun_check.readers_dir(queue)
     # v1.0.168: what K.10 put there (the lines by their colours) stays
     colour = karafun_check.kept_readers(queue, key).get("colour")
     if colour:
         seen["colour"] = colour
     try:
-        place.mkdir(parents=True, exist_ok=True)
-        (place / f"{work_queue.job_id(key)}.json").write_text(
-            json.dumps(seen, ensure_ascii=False), encoding="utf-8")
+        karafun_check.keep_readers(queue, key, seen)     # v1.0.220
     except OSError as exc:
         logger.warning(t("log_report_write_failed"), exc)
 
@@ -566,6 +587,94 @@ def report_text(rows: dict, failed: int) -> str:
         t("k6_legend")])
 
 
+#: v1.0.217 (the owner, 3 December: why go through the whole list at
+#: every start - it should be in the database, with only the rest left):
+#: what a run of K.6 reads is planned once and kept
+#: (``plan_<version>.json``); what came back is kept a row per video
+#: (``rows_<version>.jsonl``). A start again reads both - nothing is
+#: listed or read over.
+PLAN = "plan_{version}.json"
+ROWS = "rows_{version}.jsonl"
+
+
+def _k1_stamp(context) -> str:
+    """When K.1 last put its finishes in the register: a plan made before
+    is made anew."""
+    from . import song_db
+
+    path = song_db.path_of(context.paths.config_dir)
+    if not path.exists():
+        return ""
+    db = song_db.connect(path)
+    try:
+        return song_db.meta(db, "k1_registered")
+    finally:
+        db.close()
+
+
+def plan(queue, version: str, videos_folder: Path, context,
+         cancelled=lambda: False) -> dict:
+    """The videos not at 100 % and what to read of them: ``{key:
+    {"video", "wanted", "lines", "gaps", "known"}}`` - ``lines`` only the
+    wanted ones (the others ``{}``), ``gaps`` and ``known`` of the whole
+    video. Made once a run (and again when K.1 registered anew)."""
+    path = queue.files / "k6" / PLAN.format(version=version)
+    stamp = _k1_stamp(context)
+    try:
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        if kept.get("k1") == stamp:
+            return {key: dict(item, video=Path(videos_folder) / key,
+                              wanted=set(item["wanted"]))
+                    for key, item in kept["rest"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    found = rest_videos(queue, videos_folder, cancelled, context)
+    out = {}
+    for key, item in found.items():
+        lines = item["lines"]
+        out[key] = {"video": item["video"], "wanted": item["wanted"],
+                    "lines": [line if number in item["wanted"] else {}
+                              for number, line in enumerate(lines)],
+                    "gaps": gaps(lines), "known": known_words(lines)}
+    if not cancelled():
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"k1": stamp, "rest": {
+                key: {**{k: v for k, v in item.items() if k != "video"},
+                      "wanted": sorted(item["wanted"])}
+                for key, item in out.items()}}), encoding="utf-8")
+        except OSError:
+            pass
+    return out
+
+
+def kept_rows(queue, version: str) -> dict:
+    """What came back of this run before: ``{name: {...}}``."""
+    out = {}
+    try:
+        with (queue.files / "k6" / ROWS.format(version=version)).open(
+                encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    item = json.loads(line)
+                    out[item["name"]] = item
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+def keep_row(queue, version: str, item: dict) -> None:
+    try:
+        path = queue.files / "k6" / ROWS.format(version=version)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(item, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def run(context, report, cancelled) -> str:
     from . import __version__, karafun_check, test_panel, video_trial
     from . import work_queue
@@ -573,19 +682,30 @@ def run(context, report, cancelled) -> str:
 
     videos_folder = video_trial.videos_folder(context)
     folder = karafun_check.read_folder(videos_folder)
-    videos = sorted(path for path in folder.iterdir()
-                    if path.suffix.lower() in video_trial.VIDEO_SUFFIXES
-                    and (folder / (path.stem + ".timing.json")).exists()) \
-        if folder.is_dir() else []
+    # one look at the folder (v1.0.217: not a question per video)
+    try:
+        names = {entry.name for entry in os.scandir(folder)}
+    except OSError:
+        names = set()
+    videos = sorted(folder / name for name in names
+                    if Path(name).suffix.lower() in
+                    video_trial.VIDEO_SUFFIXES
+                    and Path(name).stem + ".timing.json" in names)
     queue = work_queue.queue_for(context).ensure()
+    version = work_queue.run_version(queue, CODE, __version__,
+                                     test_panel.REMEASURE)
     # v1.0.165 (the owner: "Laat K.6 dan ook over de rest lopen"): the
     # videos K.1 has not at 100 %, only the lines with a word other than
     # the lyrics - what the readers read there decides that word
-    rest = rest_videos(queue, videos_folder, cancelled, context)
+    # (v1.0.217: planned once a run, kept)
+    rest = plan(queue, version, videos_folder, context, cancelled)
+    done_before = kept_rows(queue, version)
+    from . import test_board
+
+    test_board.running(CODE, done=len(done_before),
+                       total=len(videos) + len(rest), phase="")
     if not videos and not rest:
         return t("k6_none")
-    version = work_queue.run_version(queue, CODE, __version__,
-                                     test_panel.REMEASURE)
     local = local_capabilities()
     from .media_mirror import Mirror
 
@@ -593,12 +713,12 @@ def run(context, report, cancelled) -> str:
     made: "queues.Queue" = queues.Queue(maxsize=AHEAD)
     # v1.0.200: the learned letters go along with the rounds, to be
     # measured (and, once trusted, to read)
-    from . import karafun_glyphs
+    from . import video_glyphs
 
     glyph_place = karafun_check.readers_dir(queue).parent
     glyph_copy = None
-    table = karafun_glyphs.load(glyph_place)
-    if karafun_glyphs.fonts(table):
+    table = video_glyphs.load(glyph_place)
+    if video_glyphs.fonts(table):
         glyph_copy = queue.files / "k6" / f"glyphs_{version}.json"
         try:
             glyph_copy.parent.mkdir(parents=True, exist_ok=True)
@@ -618,37 +738,59 @@ def run(context, report, cancelled) -> str:
             return []
 
     def copy_all() -> None:
-        for name, video in [(v.name, v) for v in videos] + [
-                (key, item["video"]) for key, item in sorted(rest.items())]:
+        # v1.0.203 (the owner, 3 December: K.6 goes too slowly): first the
+        # videos not at 100 % yet - what K.6 finds there brings them on -
+        # then those at 100 %, a sample of their lines (to measure and to
+        # learn the letters from)
+        for name, video in [
+                (key, item["video"]) for key, item in sorted(rest.items())
+                ] + [(v.name, v) for v in videos]:
             if cancelled():
                 break
+            key = work_queue.job_id(f"k6|{version}|{name}")
+            if name in done_before:
+                # v1.0.217: back before - its answer is taken over, the
+                # video is not read again for it
+                made.put({"id": key, "kind": JOB_KIND, "class": "k6:read",
+                          "needs": ["ffmpeg", "ocr", "ocr3", "parseq"],
+                          "label": video.stem[:60],
+                          "payload": {"name": name, "video": str(video),
+                                      "moments": []}})
+                continue
             lines = lines_of(video, name)
             looks = moments(lines, "line" if name in rest else WIPE_SAMPLE)
             if name in rest:
                 looks = [item for item in looks
                          if item["n"] in rest[name]["wanted"]]
+            else:
+                looks = sample(looks)
             if not looks:
                 continue
-            key = work_queue.job_id(f"k6|{version}|{name}")
-            place = queue.files / "k6" / key
-            try:
-                place.mkdir(parents=True, exist_ok=True)
-                target = place / ("video" + video.suffix.lower())
-                shutil.copyfile(video, target)
-            except OSError:
-                logger.exception(t("log_cdg_copy_failed"), video.name)
-                continue
+            # the stretches without a line only where a line may be
+            # missing (a video at 100 % has them all)
+            payload = {"name": name, "moments": looks,
+                       "gaps": rest[name]["gaps"] if name in rest else [],
+                       **({"glyphs": glyph_copy.relative_to(
+                           queue.root).as_posix()} if glyph_copy else {})}
+            if local_copy.is_remote(video):
+                # v1.0.202 (the owner, 2 December: why a copy first?): a
+                # video on the storage is read there by the helper - no
+                # copy through the laptop
+                payload["video"] = str(video)
+            else:
+                place = queue.files / "k6" / key
+                try:
+                    place.mkdir(parents=True, exist_ok=True)
+                    target = place / ("video" + video.suffix.lower())
+                    shutil.copyfile(video, target)
+                except OSError:
+                    logger.exception(t("log_cdg_copy_failed"), video.name)
+                    continue
+                payload = mirror.tag(dict(payload, video=target.relative_to(
+                    queue.root).as_posix()), "video", video)
             made.put({"id": key, "kind": JOB_KIND, "class": "k6:read",
                       "needs": ["ffmpeg", "ocr", "ocr3", "parseq"],
-                      "label": video.stem[:60],
-                      "payload": mirror.tag(
-                          {"name": name, "moments": looks,
-                           "gaps": gaps(lines),
-                           **({"glyphs": glyph_copy.relative_to(
-                               queue.root).as_posix()} if glyph_copy
-                              else {}),
-                           "video": target.relative_to(
-                               queue.root).as_posix()}, "video", video)})
+                      "label": video.stem[:60], "payload": payload})
         made.put(None)
 
     portion = {"out": 0, "in": 0, "done": False}
@@ -677,15 +819,31 @@ def run(context, report, cancelled) -> str:
     missing: dict[str, list] = {}
     failed = [0]
     letters = [0]
-    from . import karafun_glyphs
+    from . import video_glyphs
 
     def on_answer(answer: dict) -> None:
         portion["in"] += 1
         job = answer["job"]
         name = job["payload"]["name"]
-        shutil.rmtree(queue.root / Path(job["payload"]["video"]).parent,
-                      ignore_errors=True)
+        # only the copy in the work folder goes (v1.0.202: a video read
+        # where it lies on the storage is never touched)
+        copy = Path(job["payload"]["video"])
+        if not copy.is_absolute() and not local_copy.is_remote(copy) and \
+                copy.parts[:1] == ("files",):
+            shutil.rmtree(queue.root / copy.parent, ignore_errors=True)
         steps.tick(kind=job.get("class"))
+        before = done_before.get(name)
+        if answer.get("replayed") and before is not None:
+            # v1.0.217: what it gave then, without reading it again
+            if before.get("rest"):
+                rest_rows[name] = before["row"]
+            else:
+                rows[name] = before["row"]
+                if before.get("doubts"):
+                    doubts[name] = before["doubts"]
+            if before.get("lost"):
+                missing[name] = before["lost"]
+            return
         result = dict(answer.get("result") or {})
         video = by_name.get(name)
         # v1.0.164 (23 November: K.6 fell over on an answer of another
@@ -694,25 +852,30 @@ def run(context, report, cancelled) -> str:
             failed[0] += 1
             return
         row, found = judge(lines_of(video, name), result["read"])
-        lost = missed(lines_of(video, name), result.get("extra") or [])
+        lost = missed(lines_of(video, name), result.get("extra") or [],
+                      rest[name]["known"] if name in rest else None)
         row["extra_lines"] = len(lost)
         if lost:
             missing[name] = lost
-        letters[0] += karafun_glyphs.learn(
+        letters[0] += video_glyphs.learn(
             glyph_place,
             [pair for got in result["read"].values()
              if isinstance(got, dict) for pair in got.get("glyphs") or []])
         checks = [got["glyph_check"] for got in result["read"].values()
                   if isinstance(got, dict) and got.get("glyph_check")]
         if checks:
-            karafun_glyphs.measure(glyph_place, checks)
+            video_glyphs.measure(glyph_place, checks)
         if name in rest:
             keep_readers(queue, name, lines_of(video, name), result["read"])
             rest_rows[name] = dict(row, file=name)
+            keep_row(queue, version, {"name": name, "rest": True,
+                                      "row": rest_rows[name], "lost": lost})
             return
         rows[name] = dict(row, file=name)
         if found:
             doubts[name] = found
+        keep_row(queue, version, {"name": name, "row": rows[name],
+                                  "doubts": found, "lost": lost})
 
     copier = threading.Thread(target=copy_all, daemon=True)
     copier.start()
@@ -758,11 +921,11 @@ def run(context, report, cancelled) -> str:
 
 def more_text(rows: list, learned: int, place: Path) -> str:
     """v1.0.167: what the new ways gave (D, F, C)."""
-    from . import karafun_glyphs
+    from . import video_glyphs
 
     total = {key: sum(int(row.get(key) or 0) for row in rows)
              for key in COLUMNS[9:]}
-    table = karafun_glyphs.load(place)
+    table = video_glyphs.load(place)
     return t("k6_more").format(
         wipe_lines=total["wipe_lines"], wipe_words=total["wipe_words"],
         wipe_close=total["wipe_close"], tried_line=total["wipe_tried"],
@@ -771,15 +934,15 @@ def more_text(rows: list, learned: int, place: Path) -> str:
         tried=total["glyph_tried"], cut=total["glyph_lines"],
         learned=learned, letters=sum(
             1 for name, letters in table.items()
-            if name != karafun_glyphs.MEASURE and isinstance(letters, dict)
+            if name != video_glyphs.MEASURE and isinstance(letters, dict)
             for entry in letters.values()
-            if int(entry.get("n") or 0) >= karafun_glyphs.ENOUGH)) + \
+            if int(entry.get("n") or 0) >= video_glyphs.ENOUGH)) + \
         "\n\n" + t("k6_glyphs").format(
-            fonts=karafun_glyphs.fonts(table),
+            fonts=video_glyphs.fonts(table),
             right=total["glyph_right"], read=total["glyph_read"],
             share=round(100.0 * total["glyph_right"] / total["glyph_read"],
                         1) if total["glyph_read"] else 0,
-            state=t("k6_glyphs_trusted") if karafun_glyphs.trusted(table)
+            state=t("k6_glyphs_trusted") if video_glyphs.trusted(table)
             else t("k6_glyphs_not_yet").format(
-                words=karafun_glyphs.TRUSTED_WORDS,
-                share=round(100 * karafun_glyphs.TRUSTED)))
+                words=video_glyphs.TRUSTED_WORDS,
+                share=round(100 * video_glyphs.TRUSTED)))

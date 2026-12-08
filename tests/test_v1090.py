@@ -150,7 +150,7 @@ def test_the_helper_says_it_on_every_way_out() -> None:
 # -- rounds of a web helper that left come back -------------------------------
 
 def test_a_round_of_a_web_helper_that_left_comes_home(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     queue = work_queue.Queue(tmp_path / "kt_work").ensure()
     (queue.claimed / "j1.json").write_text(json.dumps({"id": "j1"}))
     (queue.claimed / "j1.alive").write_text(json.dumps(

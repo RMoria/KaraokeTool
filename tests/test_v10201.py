@@ -12,13 +12,6 @@ from types import SimpleNamespace
 from modules import housekeeping as hk
 
 
-def test_the_version_is_201() -> None:
-    from modules import __version__, HELPER_VERSION
-
-    assert __version__ == "1.0.201"
-    assert HELPER_VERSION == "1.0.197"          # the helper stays
-
-
 def _old(path: Path, days: float) -> Path:
     moment = time.time() - days * 86400
     os.utime(path, (moment, moment))
@@ -91,7 +84,7 @@ def test_clear_moves_aside_beside_the_program(tmp_path) -> None:
     logs.mkdir()
     counts = hk.clear(root, logs, queue, "1.0.200")
     assert counts == {"receipts": 1, "updates": 1, "logs": 0,
-                      "left_overs": 1}
+                      "left_overs": 1, "outputs": 0}
     aside = tmp_path / "Tools" / "_to_delete" / \
         f"clear_up_{time.strftime('%Y%m%d')}"
     assert (aside / "updates" / "KaraokeTool_v1.0.198.zip").exists()
@@ -117,7 +110,7 @@ def test_m3_once_a_day(tmp_path, monkeypatch) -> None:
 def test_commands_are_taken_away_not_kept() -> None:
     root = Path(__file__).resolve().parents[1]
     for name in ("modules/self_update.py", "modules/gui.py",
-                 "private/remote_start/__init__.py"):
+                 "parts/remote_start/__init__.py"):
         path = root / name
         if path.exists():
             source = path.read_text(encoding="utf-8")

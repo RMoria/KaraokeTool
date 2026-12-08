@@ -30,7 +30,7 @@ MAIN_KEY = "main-key-for-tests"
 
 
 def _relay():
-    from private import relay
+    from parts import relay
     return relay
 
 
@@ -49,7 +49,7 @@ def server(tmp_path_factory):
     data = base / "data"
     docroot.mkdir()
     data.mkdir()
-    shutil.copy(ROOT / "private" / "relay" / "web_relay" / "index.php", docroot)
+    shutil.copy(ROOT / "parts" / "relay" / "web_relay" / "index.php", docroot)
     (docroot / "config.php").write_text(
         "<?php\nconst KT_DATA = " + json.dumps(str(data)) + ";\n"
         "const KT_MAIN_KEY_SHA256 = '"
@@ -93,7 +93,11 @@ def _status(url, headers=None, data=None):
 # ---- the door ------------------------------------------------------------------
 
 def test_without_a_key_everything_is_not_found(fresh) -> None:
-    assert _status(fresh["url"] + "index.php")[0] == 404
+    # v1.0.223 (the owner): the page itself, without any code, shows the
+    # songs in numbers - nothing of the queue
+    status, body = _status(fresh["url"] + "index.php")
+    assert status == 200 and b"kt_work" not in body
+    assert _status(fresh["url"] + "index.php?k=wrong")[0] == 404
     assert _status(fresh["url"] + "index.php?a=ping")[0] == 404
     assert _status(fresh["url"] + "index.php?a=ping",
                    {"X-KT-Key": "wrong"})[0] == 404
@@ -504,7 +508,7 @@ def test_tests_begun_from_afar_say_whether_this_computer_computes(
 def test_the_start_file_carries_local() -> None:
     import tempfile
 
-    from private import remote_start
+    from parts import remote_start
 
     with tempfile.TemporaryDirectory() as folder:
         command = Path(folder) / "start.json"
@@ -702,7 +706,7 @@ def test_page_texts_in_both_languages() -> None:
     from pathlib import Path
     import re
 
-    php = (Path(__file__).resolve().parents[1] / "private" / "relay" / "web_relay"
+    php = (Path(__file__).resolve().parents[1] / "parts" / "relay" / "web_relay"
            / "index.php").read_text(encoding="utf-8")
     block = php[php.index("static $texts"):php.index("$language =")]
     nl = set(re.findall(r"'([a-z_]+)' =>", block[:block.index("'en' =>")]))

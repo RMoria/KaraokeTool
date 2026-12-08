@@ -1,0 +1,12 @@
+# KaraokeTool relay (private part, v1.0.63): only index.php answers.
+Options -Indexes
+DirectoryIndex index.php
+<FilesMatch ".*">
+    Require all denied
+</FilesMatch>
+<FilesMatch "^(index\.php)?$">
+    Require all granted
+</FilesMatch>
+<IfModule mod_headers.c>
+    Header set X-Robots-Tag "noindex, nofollow"
+</IfModule>

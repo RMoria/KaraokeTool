@@ -77,9 +77,10 @@ def update_command(home: Path, script: Path | None = None) -> list[str]:
 
 
 def hold_during_update(home: Path, start=None) -> bool:
-    """With the tick on: keep the computer awake through an update."""
-    if not wanted(home):
-        return False
+    """Keep the computer awake through an update. v1.0.234 (the owner, 7
+    December: "Ede-I valt uit bij updaten van de helper wegens
+    slaapstand"): always, also with the tick off - an update half done
+    leaves a helper that does not start."""
     if start is None:
         if not sys.platform.startswith("win"):
             return False

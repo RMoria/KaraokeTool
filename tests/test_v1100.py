@@ -132,14 +132,15 @@ def test_a_renamed_disc_keeps_its_reading(tmp_path) -> None:
     disc = folder / "New Name.cdg"
     disc.write_bytes(b"x" * 100)
     mark = cdg_text.stamp(disc)
-    (place / "Old Name.json").write_text(json.dumps(
-        {"disc": mark, "file": "Old Name.cdg", "song": {}}))
+    # v1.0.219: the readings are in the register
+    cdg_text.keep_raw(folder, folder / "Old Name.cdg",
+                      {"disc": mark, "file": "Old Name.cdg", "song": {}})
     (place / "Old Name.txt").write_text("t")
     assert cdg_text.adopt_renamed(folder, [disc]) == 1
-    kept = json.loads((place / "New Name.json").read_text())
+    kept = cdg_text.raw(folder, disc)
     assert kept["file"] == "New Name.cdg"
     assert (place / "New Name.txt").exists()
-    assert not (place / "Old Name.json").exists()
+    assert cdg_text.raw(folder, folder / "Old Name.cdg") is None
 
 
 def test_the_window_rows() -> None:

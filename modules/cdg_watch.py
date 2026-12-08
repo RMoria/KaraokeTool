@@ -54,12 +54,8 @@ def new_discs(discs_folder: Path) -> list[Path]:
             logger.info(t("log_cdg_renamed_kept"), moved)
     except OSError:
         pass
-    out = []
-    for disc in discs:
-        target, _text = cdg_text.paths(discs_folder, disc)
-        if not target.exists():
-            out.append(disc)
-    return out
+    kept = cdg_text.kept_stems(discs_folder)     # v1.0.219: the register
+    return [disc for disc in discs if Path(disc).stem not in kept]
 
 
 def ask(code: str = CODE, first: bool = True) -> None:
@@ -88,6 +84,13 @@ def is_first(code: str) -> bool:
         return code in _FIRST or code in FIRST_CODES
 
 
+def asked_first(code: str) -> bool:
+    """v1.0.203: asked to go first now (not only by kind, as C.3 and
+    K.1 always are)."""
+    with _LOCK:
+        return code in _FIRST
+
+
 def done_first(code: str) -> None:
     with _LOCK:
         _FIRST.discard(code)
@@ -103,6 +106,14 @@ def scan(context) -> dict:
     from . import work_queue
 
     folder = video_trial.videos_folder(context)
+    # v1.0.217: the library in step first (new files put there outside
+    # the program); the lists below come from it - no scan of the folders
+    from . import library
+
+    try:
+        library.sync(context)
+    except Exception:  # noqa: BLE001 - then the library as it is
+        logger.exception(t("log_library_failed"), "-")
     discs = new_discs(Path(folder) / cdg_truth.CD_FOLDER)
     try:
         makers = video_makers.load(work_queue.queue_for(context))

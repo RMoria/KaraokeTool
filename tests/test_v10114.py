@@ -61,7 +61,7 @@ def test_a_second_answer_is_set_aside_and_put_backs_are_written() -> None:
 def test_the_relay_rests_without_web_helpers(tmp_path) -> None:
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
-    from private import relay
+    from parts import relay
 
     calls = []
 

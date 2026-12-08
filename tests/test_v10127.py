@@ -11,7 +11,7 @@ def _relay():
 
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
-    from private import relay
+    from parts import relay
 
     return relay
 

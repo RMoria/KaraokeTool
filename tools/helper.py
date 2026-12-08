@@ -126,18 +126,18 @@ def choose_lanes(requested: str, gpu_ok: bool,
 
 #: v1.0.24 (B646): Whisper's compute type on a small card.
 SMALL_CARD_COMPUTE = "int8_float16"
-#: What makes a round one for the card in the mixed lane: a separation.
-CARD_NEEDS = frozenset({"demucs", "roformer"})
 #: What a failure on the card says.
 _CARD_TROUBLE = ("out of memory", "cuda", "cublas", "cudnn")
 
 
 def card_round(job: dict) -> bool:
-    """B646: does this round go faster on the card? A separation does
-    (the check of 1.5.18 measured three times on Pav); a render, the
-    yardstick and the rest are processor work."""
-    needs = set(job.get("needs") or ())
-    return bool(needs & CARD_NEEDS) and "processor" not in needs
+    """B646: does this round go faster on the card? (v1.0.216: also the
+    text readers, where their onnxruntime is the card's -
+    :func:`modules.work_queue.card_job`.)"""
+    from modules import work_queue
+
+    return work_queue.card_job(
+        job, os.environ.get("KT_OCR_ON_CARD") == "1")
 
 
 def _set_env(values: dict) -> None:
@@ -269,6 +269,23 @@ def _probe_elsewhere() -> dict:
     except Exception as exc:  # noqa: BLE001 - then the processor only
         return {"gpu_ok": False, "card": f"{type(exc).__name__}: {exc}"[:200],
                 "device": "cpu", "compute": "int8"}
+
+
+def _script_phase(fresh_s: float = 600.0) -> str:
+    """What the script running here last said it does (v1.0.249)."""
+    import json
+
+    from modules import helper_script
+
+    try:
+        found = json.loads((HOME / helper_script.PHASE_FILE).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(found, dict) or \
+            time.time() - float(found.get("at") or 0) > fresh_s:
+        return ""
+    return str(found.get("text") or "")[:80]
 
 
 def _say(lane: str):
@@ -441,6 +458,14 @@ def capabilities(say, problems: dict | None = None) -> set[str]:
                 say("helper_part_broken", {
                     "part": helper_health.part_name("ocr"),
                     "problem": trouble})
+    # v1.0.253 (the owner: the language model on every computer with a
+    # card that can carry it, not only on Pav): ``llm`` and the card's
+    # memory, so the program gives the task to the biggest card
+    from modules import cuda
+
+    gb = cuda.card_memory_gb() or cuda._driver_memory_gb()
+    if gb and gb >= LLM_LEAST_GB and os.name == "nt":
+        have.update({"llm", f"vram{int(round(gb))}"})
     say("helper_can", {"ways": ", ".join(sorted(
         have - {"ffmpeg", "whisper", "whisperx"})) or "-"})
     if "whisperx" in have:
@@ -698,7 +723,7 @@ def guard_rounds(handlers, say, share: str = "", home: Path | None = None):
 
 
 def _relay():
-    """The private part that carries the queue over the internet, or
+    """The part that carries the queue over the internet, or
     ``None`` (v1.0.63, B798)."""
     try:
         from modules import plugins
@@ -716,7 +741,7 @@ SWITCH_BACK_S = 900.0
 def _switch_watch(share: str, relay_mode: bool, always: bool, say=None):
     """B798: ``check()`` that says when this lane should end after its
     round to go on the other way: on the share, when the share has been
-    gone :data:`private.relay.SWITCH_S` and a relay is set; through the
+    gone :data:`parts.relay.SWITCH_S` and a relay is set; through the
     relay, when the share answers again (not for a helper installed from
     the web site)."""
     relay = _relay()
@@ -783,7 +808,7 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
              relay: bool = False) -> int:
     """One lane: a worker loop until stopped. Returns the exit code.
     v1.0.63 (B798): ``relay`` - through the relay on the web site."""
-    from modules import __version__, cuda, logger, proc, run_code
+    from modules import __version__, cuda, extra_lanes, logger, proc, run_code
     from modules import work_queue
 
     home = ROOT.parent
@@ -796,21 +821,36 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
     # the tools updated (once a day) and their versions
     from modules import tool_updates
 
-    try:
-        tools_here = tool_updates.log_versions(
-            home, force=tool_updates.restarted_for_tools(home))
-    except Exception:  # noqa: BLE001 - a look, never the helper
-        tools_here = {}
+    # v1.0.209 (the owner, 3 December: a new lane needs no check of the
+    # versions): only the first lane of the computer looks; an extra lane
+    # starts at once
+    tools_here = {}
+    if not extra_lanes.is_extra(lane):
+        try:
+            tools_here = tool_updates.log_versions(
+                home, force=tool_updates.restarted_for_tools(home))
+        except Exception:  # noqa: BLE001 - a look, never the helper
+            tools_here = {}
     os.environ["KT_WHISPER_LANES"] = "1"
+    # v1.0.224: where this helper's own key and share are (the task that
+    # gives it the login of the shares, modules.storage_login.set_login)
+    os.environ["KT_HELPER_HOME"] = str(ROOT.parent)
     card_env = cpu_env = None
     if lane == MIXED:
         cuda.add_cuda_libraries()
+        # v1.0.216: the lane of the card takes the rounds for the card
+        # first, and reads text there when the readers can
+        os.environ["KT_CARD_LANE"] = "1"
+        if work_queue.ocr_on_card():
+            os.environ["KT_OCR_ON_CARD"] = "1"
         card_env = {"CUDA_VISIBLE_DEVICES": None, "KT_FREE_CARD": "1",
+                    "KT_OCR_CARD": "1",
                     "KT_WHISPER_DEVICE": os.environ.get("KT_WHISPER_DEVICE",
                                                         "cuda"),
                     "KT_WHISPER_COMPUTE": os.environ.get(
                         "KT_WHISPER_COMPUTE", SMALL_CARD_COMPUTE)}
         cpu_env = {"CUDA_VISIBLE_DEVICES": "-1", "KT_FREE_CARD": None,
+                   "KT_OCR_CARD": None,
                    "KT_WHISPER_DEVICE": "cpu", "KT_WHISPER_COMPUTE": "int8"}
         _set_env(cpu_env)
         device = "gpu-or-cpu"
@@ -818,6 +858,10 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
         os.environ.setdefault("KT_WHISPER_DEVICE", "cuda")
         os.environ.setdefault("KT_WHISPER_COMPUTE", "float16")
         os.environ["KT_FREE_CARD"] = "1"
+        os.environ["KT_CARD_LANE"] = "1"
+        if work_queue.ocr_on_card():
+            os.environ["KT_OCR_ON_CARD"] = "1"
+            os.environ["KT_OCR_CARD"] = "1"
         cuda.add_cuda_libraries()
         device = "gpu" if os.environ["KT_WHISPER_DEVICE"] == "cuda" \
             else "gpu+cpu-whisper"
@@ -847,14 +891,6 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
             {"url": relay_config["url"], "key": relay_config["key"]})
     else:
         queue = work_queue.Queue(queue_dir)
-        # v1.0.177: the storage's login the program left for the helpers
-        # of the share (the media live there now)
-        try:
-            from modules import media_mirror
-
-            media_mirror.login(queue_dir, None)
-        except Exception:  # noqa: BLE001 - a help, never the lane
-            pass
         # v1.0.35: the store of separations and transcriptions on the
         # laptop.
         result_store.configure(result_store.location(
@@ -862,8 +898,9 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
             pending=queue.root / result_store.PENDING)
     worker = f"{work_queue.host_name()}-{lane}"
     say = _say(lane)
+    # v1.0.221 (the owner: the helper has a version of its own)
     say("helper_started", {"worker": worker, "queue": queue_dir,
-                         "version": __version__})
+                         "version": _helper_version()})
     # v1.0.60 (B792): a helper that cannot reach the store says so (and
     # its status tells the program, which names it in its log)
     if result_store.root() is not None and not result_store.reachable():
@@ -939,8 +976,11 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
     def accept(job: dict) -> bool:
         if not accept_have(job):
             return False
-        # v1.0.99: an extra lane takes light rounds only
-        if light is not None and work_queue.job_class(job) not in light:
+        # v1.0.99: an extra lane takes light rounds only - v1.0.207 (the
+        # owner, 3 December: a task for this computer at once, by the
+        # first lane that is free): and a round meant for this computer
+        if light is not None and work_queue.job_class(job) not in light \
+                and not work_queue.meant_for(job, worker):
             return False
         moment = stop_before.read(home)
         if moment is None:
@@ -1366,6 +1406,12 @@ def _say_not_found(places: list[str]) -> None:
         places=", ".join(places) or "-"))
 
 
+#: v1.0.227: how often a helper that never found the laptop scans its
+#: own networks for it.
+SCAN_NEVER_S = 3600.0
+_LAST_SCAN: list = [-SCAN_NEVER_S]
+
+
 def find_share(stored: str, reachable=_reachable,
                networks=None) -> str | None:
     """The KaraokeTool folder on the laptop, wherever it is today."""
@@ -1377,8 +1423,16 @@ def find_share(stored: str, reachable=_reachable,
         iter(known.get("shares") or []), ""))
     if not rest:
         return None
-    return scan(rest, _own_networks() if networks is None else networks,
-                reachable=reachable)
+    if networks is None:
+        # v1.0.227 (the owner, 4 December: the web helpers can never reach
+        # the laptop - each try waited up to two minutes for the scan):
+        # a helper that never found the laptop scans once an hour
+        now = time.monotonic()
+        if not known.get("share") and now - _LAST_SCAN[0] < SCAN_NEVER_S:
+            return None
+        _LAST_SCAN[0] = now
+        networks = _own_networks()
+    return scan(rest, networks, reachable=reachable)
 
 
 # -- keeping itself up to date -------------------------------------------------
@@ -1468,7 +1522,7 @@ QUIET_S = 120.0
 #: What a new version changes on the share.
 _PROGRAM_PARTS = ("KaraokeTool.py", "modules", "tools", "helper",
                   "languages", "assets", "requirements.txt",
-                  "private")                            # v1.0.46 (B735)
+                  "private", "parts")         # v1.0.46 (B735), v1.0.255
 
 
 def share_version(share: str) -> str | None:
@@ -1930,7 +1984,7 @@ def _window_parts(queue_dir: Path | None = None) -> dict | None:
         from modules import helper_window
     except Exception:  # noqa: BLE001 - no Qt here: the console as before
         return None
-    from modules import __version__, work_queue
+    from modules import work_queue
     from modules.translations import t
 
     import threading
@@ -1969,7 +2023,15 @@ def _window_parts(queue_dir: Path | None = None) -> dict | None:
     threading.Thread(target=read_status, daemon=True).start()
 
     def status_of(lane: str) -> dict | None:
-        return known.get(lane)
+        found = known.get(lane)
+        # v1.0.249 (the owner: show what the language model is doing): a
+        # script running here says how far it is
+        if isinstance(found, dict) and found.get("state") == "working" \
+                and "LLM" in str(found.get("job") or ""):
+            said = _script_phase()
+            if said:
+                found = dict(found, job=f"{found.get('job')} - {said}")
+        return found
 
     def remove(on: bool = True) -> None:
         # v1.0.95: a tick - removed once the helper stopped neatly (stop
@@ -2006,11 +2068,13 @@ def _window_parts(queue_dir: Path | None = None) -> dict | None:
 
     def run(finished) -> None:
         helper_window.run(
-            t("helper_window_title").format(host=host, version=__version__),
+            t("helper_window_title").format(host=host,
+                                            version=_helper_version()),
             lambda: state["lanes"], status_of, lines,
             lambda on: set_flag(FINISH_FLAG, on),
             lambda: set_flag(STOP_FLAG, True), finished, remove,
-            lambda: state["ended"], Options, StopBefore, HOME)
+            lambda: state["ended"], Options, StopBefore, HOME,
+            lambda: _flag(FINISH_FLAG).exists())
 
     def ended() -> None:
         state["ended"] = True
@@ -2210,6 +2274,7 @@ def session(requested: str, window: dict, find=None, serve_=None,
         return 0
     shutil.rmtree(Path(os.environ.get("LOCALAPPDATA", str(HOME.parent)))
                   / OLD_HOME_NAME, ignore_errors=True)
+    clear_leftovers()
     stored = _stored_share()
     relay = _relay()
     while True:
@@ -2357,17 +2422,16 @@ def update_from_web(relay, config: dict, update=None) -> bool:
     """v1.0.104: install the version the web site offers - the installer
     comes from the site, not from the share. ``True`` when the
     installation was started."""
-    from modules import __version__
     from modules.translations import t
 
     update = update or launch_update
     try:
         client = relay.Client(config["url"], config["key"])
         offered = relay.newer_offered(client, installed_version()
-                                      or __version__)
+                                      or _helper_version())
         if not offered:
             return False
-        source = relay.fetch_release(client, HOME / "web_src")
+        source = _fetch_awake(relay, client)
     except OSError:
         return False
     _tell(t("relay_helper_update").format(version=offered))
@@ -2386,7 +2450,7 @@ def fetch_from_web(relay=None, config: dict | None = None) -> Path | None:
         return None
     try:
         client = relay.Client(config["url"], config["key"])
-        return relay.fetch_release(client, HOME / "web_src")
+        return _fetch_awake(relay, client)
     except OSError:
         return None
 
@@ -2404,7 +2468,7 @@ def relay_session(requested: str, window: dict, relay, config: dict,
                   serve_, update, sleep=time.sleep) -> int | None:
     """B798: the lanes through the relay on the web site. ``None``: the
     relay could not be reached (looked at again after a minute)."""
-    from modules import __version__, work_queue
+    from modules import work_queue
     from modules.translations import t
 
     _updated_from_relay[0] = False
@@ -2446,10 +2510,10 @@ def relay_session(requested: str, window: dict, relay, config: dict,
     # minutes for 1.0.173 and never got it): every helper on the web site
     # takes the version the site offers
     offered = relay.newer_offered(client, installed_version()
-                                  or __version__)
+                                  or _helper_version())
     if offered:
         try:
-            source = relay.fetch_release(client, HOME / "web_src")
+            source = _fetch_awake(relay, client)
         except OSError:
             _tell(t("relay_helper_away").format(url=config["url"]))
             _wait(60.0, sleep)
@@ -2655,6 +2719,86 @@ def removal_plan(share: str, home: Path | None = None) -> dict:
                                       sorted(installed_by_helper(home))],
         "program_here": here,
     }
+
+
+#: v1.0.232 (the owner, 4 December: everything no longer needed, and what
+#: the too large copy left; the program clears up after itself on a
+#: helper, nothing put aside there): folders of the
+#: program a helper's copy never needs (robocopy /MIR leaves a folder it
+#: skips alone, so one copied before stays), and what an update or a trial
+#: left in the helper's own folder.
+APP_LEFTOVERS = ("data", "updates", "archief", "beheer", "nakijken",
+                 "tests", "output", "input", "web",
+                 "karaokevideo")
+HOME_LEFTOVERS = ("web_src", "web_src.zip", "llm_trial")
+LEFTOVER_AGE_S = 3600.0
+#: v1.0.253: the least memory on a card that carries the language model.
+LLM_LEAST_GB = 3.5
+#: v1.0.252: how long the language model's cache stays unused.
+LLM_CACHE_KEEP_S = 30 * 86400.0
+
+
+def _fetch_awake(relay, client) -> Path:
+    """v1.0.234: the new version fetched from the web site with the
+    computer kept awake (a slow line takes a while; Ede-I fell asleep in
+    the middle of an update), whatever the tick says."""
+    from modules import keep_awake
+
+    keep_awake.apply(True)
+    try:
+        return relay.fetch_release(client, HOME / "web_src")
+    finally:
+        keep_awake.apply(keep_awake.wanted(HOME))
+
+
+def clear_leftovers(root: Path | None = None, home: Path | None = None,
+                    now: float | None = None) -> list[str]:
+    """What is gone (names); only in a helper's own copy (``app``)."""
+    import shutil
+
+    root = Path(root or ROOT)
+    home = Path(home or HOME)
+    now = time.time() if now is None else now
+    if root.name.lower() != "app" or root.parent != home:
+        return []
+    gone = []
+    for name in APP_LEFTOVERS:
+        path = root / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+            gone.append(f"app/{name}")
+    for name in HOME_LEFTOVERS:
+        path = home / name
+        try:
+            if not path.exists() or now - path.stat().st_mtime < \
+                    LEFTOVER_AGE_S:
+                continue
+        except OSError:
+            continue
+        gone += [name] if not _remove_now([path]) else []
+    # v1.0.252: the language model kept for the next round (llm_cache) -
+    # away when no round used it for LLM_CACHE_KEEP_S
+    cache = home / "llm_cache"
+    try:
+        used = (cache / "used.txt").stat().st_mtime if \
+            (cache / "used.txt").exists() else cache.stat().st_mtime
+        if cache.is_dir() and now - used > LLM_CACHE_KEEP_S:
+            shutil.rmtree(cache, ignore_errors=True)
+            gone.append("llm_cache")
+    except OSError:
+        pass
+    if gone:
+        _tell_leftovers(gone)
+    return gone
+
+
+def _tell_leftovers(gone: list[str]) -> None:
+    try:
+        from modules.translations import t
+
+        _tell(t("helper_leftovers_cleared").format(names=", ".join(gone)))
+    except Exception:  # noqa: BLE001 - only said
+        pass
 
 
 def _remove_now(paths) -> list[str]:
@@ -2879,10 +3023,31 @@ def _grower(queue_dir: Path):
     looked at every :data:`modules.extra_lanes.LOOK_S`."""
     from modules import extra_lanes, load_watch
 
-    state = {"last": 0.0, "before": load_watch.cpu_times(), "samples": []}
+    from modules import work_queue
+
+    state = {"last": 0.0, "before": load_watch.cpu_times(), "samples": [],
+             "owner": None, "owner_at": -1e9}
+    queue = work_queue.Queue(Path(queue_dir))
+    since = work_queue._share_now(queue)
 
     def grow(extras: int) -> int:
         now = time.monotonic()
+        # v1.0.225 (the owner, 4 December: after "stop after the current
+        # rounds" Probook still began a lane - the lanes read the command
+        # every 15 s and only then set the flag this looks at): the
+        # owner's command read here too, before anything is added; and
+        # no lane in the minute after one
+        try:
+            command = queue.helpers_command(since)
+        except OSError:
+            command = None
+        if command is not None and command.get("at") != (
+                state["owner"] or {}).get("at"):
+            state["owner"], state["owner_at"] = command, now
+        held = (state["owner"] or {}).get("command") in \
+            work_queue.HELPER_COMMANDS
+        if held or now - state["owner_at"] < OWNER_QUIET_S:
+            return 0
         if now - state["last"] < extra_lanes.LOOK_S:
             return 0
         state["last"] = now
@@ -2895,6 +3060,21 @@ def _grower(queue_dir: Path):
         if extra_lanes.heavy_busy(Path(queue_dir) / "workers",
                                   _host_name()):
             return -1 if extras else 0
+        # v1.0.249 (the owner, 8 December: while Pav does the language
+        # model its other lanes waited for work; he wants them closed and
+        # not started): a computer kept for one task closes its extra
+        # lanes (each after its round) and starts none until it is free
+        try:
+            kept = queue.reserved()
+        except OSError:
+            kept = None
+        if kept and str(kept.get("host") or "").lower() == \
+                _host_name().lower():
+            # v1.0.251 (the owner: beside the language model Pav may take
+            # its own tasks, as M.5's listing of the storage): one extra
+            # lane while such a task waits for this computer
+            wanted = 1 if _own_task_waiting(queue) else 0
+            return 1 if extras < wanted else -1 if extras > wanted else 0
         waiting = extra_lanes.light_waiting(
             Path(queue_dir) / "jobs", light,
             accept=extra_lanes.taker(Path(queue_dir) / "workers",
@@ -2903,6 +3083,30 @@ def _grower(queue_dir: Path):
                                   os.cpu_count() or 1)
 
     return grow
+
+
+def _own_task_waiting(queue) -> bool:
+    """v1.0.251: a round meant for this computer that is not the task it is
+    kept for (a task of the storage) waits in the queue."""
+    host = _host_name().lower()
+    try:
+        waiting = queue.waiting_files()
+    except OSError:
+        return False
+    for path, moment in waiting:
+        try:
+            job = queue._waiting_job(path, moment)
+        except (OSError, ValueError):
+            continue
+        if isinstance(job, dict) and job.get("exclusive") and \
+                str(job.get("for") or "").lower() == host and \
+                job.get("class") != "storage:script":
+            return True
+    return False
+
+
+#: v1.0.225: no extra lane this long after a command of the owner.
+OWNER_QUIET_S = 60.0
 
 
 def _supervise(start, lanes: list[str], share: str,

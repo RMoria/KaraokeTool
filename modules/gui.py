@@ -44,6 +44,34 @@ logger = logging.getLogger(__name__)
 #: v1.0.98: how often the board of the tests is drawn again.
 BOARD_LOOK_MS = 2000
 HELPER_LOOK_MS = 5000
+#: v1.0.221 (the owner, 4 December: without a project no sound clusters -
+#: the stop buttons get room and the helpers more rows, wider blocks): in
+#: ``config\gui_layout.json``; ``{"helpers_wide": false}`` is the window
+#: as it was before (the fallback the owner asked for).
+GUI_LAYOUT_FILE = "gui_layout.json"
+GUI_LAYOUT = {"helpers_wide": True, "most_lines": 12}
+
+
+def gui_layout(config_dir) -> dict:
+    """The layout of the window (:data:`GUI_LAYOUT`, what the file says
+    over it)."""
+    import json as _json
+
+    out = dict(GUI_LAYOUT)
+    try:
+        found = _json.loads((Path(config_dir) / GUI_LAYOUT_FILE).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        found = {}
+    if isinstance(found, dict):
+        if "helpers_wide" in found:
+            out["helpers_wide"] = bool(found["helpers_wide"])
+        try:
+            out["most_lines"] = max(1, min(20, int(found.get(
+                "most_lines", out["most_lines"]))))
+        except (TypeError, ValueError):
+            pass
+    return out
 #: v1.0.55 (B764): a helper with less free disk than this says so.
 LOW_ROOM_GB = 5.0
 #: v1.0.59 (B780): a round this long past its expected end is called late.
@@ -131,6 +159,11 @@ class _LogBridge(QObject):
     """Bridge that sends log lines (thread-safe) to the GUI."""
 
     message = Signal(str)
+
+
+#: v1.0.237: the tests that begin at once beside the others (one task on
+#: one computer, or measured here).
+ASIDE_HERE = ("E.17", "E.18", "E.19", "E.20", "C.16", "E.21", "E.22")
 
 
 class _QtLogHandler(logging.Handler):
@@ -379,6 +412,17 @@ class MainWindow(QMainWindow):
         self._cluster_fragment_stack.addWidget(self._build_cluster_group())
         self._cluster_fragment_stack.addWidget(self._build_fragment_group())
         audio_layout.addWidget(self._cluster_fragment_stack, stretch=1)
+        # v1.0.221 (4 December, a picture: the helpers' lines grown in the
+        # bar ran over the stop buttons - the window had no room for
+        # them): without a project the helpers go to the place of the
+        # clusters, a place the window divides itself; they take only the
+        # lines that fit in it
+        self._helper_area = QWidget()
+        self._helper_area_layout = QVBoxLayout(self._helper_area)
+        self._helper_area_layout.setContentsMargins(0, 0, 0, 0)
+        self._helper_area_layout.addStretch(1)
+        self._helper_area.setVisible(False)
+        audio_layout.addWidget(self._helper_area, stretch=1)
         tabs.addTab(audio_tab, t("tab_audio"))
         self._video_tab_index = tabs.addTab(self._build_video_tab(),
                                             t("tab_video"))
@@ -914,11 +958,73 @@ class MainWindow(QMainWindow):
         self._show_cluster_group()
         self._waveform_group.setVisible(False)
         self._timing_list.clear()
+        self._apply_project_layout()
         # B478/B480: the video button and the background belong to the
         # project, not to the session.
         self._refresh_video_button()
         if getattr(self, "_bg_label", None) is not None:
             self._refresh_background_view()
+
+    def _apply_project_layout(self) -> None:
+        """v1.0.221: without a project no sound clusters (their room to
+        the stop buttons and the helpers' rows); with one, or with the
+        fallback (``helpers_wide`` false), the window as before."""
+        try:
+            layout = gui_layout(self._context.paths.config_dir)
+            project = bool(self._context.config.song.title)
+        except Exception:  # noqa: BLE001 - the window as before then
+            layout, project = {"helpers_wide": False, "most_lines": 1}, True
+        self._wide_helpers = bool(layout["helpers_wide"]) and not project
+        self._most_lines = int(layout["most_lines"])
+        stack = getattr(self, "_cluster_fragment_stack", None)
+        if stack is not None:
+            stack.setVisible(not self._wide_helpers)
+        self._place_helpers(self._wide_helpers)
+        if not self._wide_helpers:
+            self._set_helper_lines(1)
+
+    def _place_helpers(self, wide: bool) -> None:
+        """v1.0.221: the helpers' row in the place of the clusters
+        (``wide``) or back in the bar, where it was."""
+        row = getattr(self, "_helper_row", None)
+        area = getattr(self, "_helper_area", None)
+        if row is None or area is None:
+            return
+        home, index = self._helper_home
+        if wide and row.parentWidget() is not area:
+            home.removeWidget(row)
+            self._helper_area_layout.insertWidget(0, row)
+        elif not wide and row.parentWidget() is area:
+            self._helper_area_layout.removeWidget(row)
+            home.insertWidget(index, row)
+        area.setVisible(wide)
+
+    def helper_lines_room(self) -> int:
+        """v1.0.221: how many lines of helpers fit in their place."""
+        from .chip_row import SPACING
+
+        line = max(1, self._helper_layout.line_height())
+        room = self._helper_area.height() if self._wide_helpers else 0
+        return max(1, (room + SPACING) // (line + SPACING))
+
+    def _set_helper_lines(self, lines: int) -> None:
+        """v1.0.221: the helpers' row over ``lines`` lines (1: one row,
+        as before)."""
+        row = getattr(self, "_helper_row", None)
+        if row is None:
+            return
+        layout = self._helper_layout
+        if layout.lines == lines and getattr(self, "_helper_lines_set",
+                                             None) == lines:
+            return
+        layout.lines = lines
+        self._helper_lines_set = lines
+        if lines <= 1:
+            row.setMinimumHeight(0)
+            row.setMaximumHeight(16777215)
+        else:
+            row.setFixedHeight(layout.sizeHint().height())
+        layout.invalidate()
 
     def _show_cluster_group(self) -> None:
         """Show "Sound clusters" instead of "Damped fragments" (B284)."""
@@ -2260,6 +2366,7 @@ class MainWindow(QMainWindow):
 
         outer.addWidget(lyrics_sites.build_group(tab))
         outer.addWidget(self._build_store_group())         # B728
+        outer.addWidget(self._build_login_group())         # v1.0.224
         # v1.0.46 (B735): the groups of the private parts, when they are
         # there (the YouTube key, the song lists)
         from . import plugins
@@ -2272,6 +2379,75 @@ class MainWindow(QMainWindow):
                                  getattr(build, "__module__", "?"))
         outer.addStretch()
         return tab
+
+    def _build_login_group(self) -> QGroupBox:
+        """v1.0.224 (the owner, 4 December: his password changed - a safe
+        place for user and password, so the shares and the web server can
+        be connected again): modules.storage_login."""
+        import threading
+
+        from PySide6.QtWidgets import QFormLayout, QLineEdit
+
+        from . import storage_login
+
+        group = QGroupBox(t("login_group"))
+        layout = QVBoxLayout(group)
+        intro = QLabel(t("login_intro"))
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        own = storage_login.load(self._context.paths.config_dir)
+        form = QFormLayout()
+        user = QLineEdit(str(own.get("user") or ""))
+        password = QLineEdit(str(own.get("password") or ""))
+        password.setEchoMode(QLineEdit.EchoMode.Password)
+        form.addRow(t("login_user"), user)
+        form.addRow(t("login_password"), password)
+        layout.addLayout(form)
+        button = QPushButton(t("login_renew"))
+        state = QLabel()
+        state.setWordWrap(True)
+        layout.addWidget(button)
+        layout.addWidget(state)
+        self._login_fields = (user, password, button, state)
+
+        def renew() -> None:
+            name, secret = user.text().strip(), password.text()
+            if not name or not secret:
+                state.setText(t("login_missing"))
+                return
+            button.setEnabled(False)
+            state.setText(t("login_busy"))
+            context = self._context
+
+            def work() -> None:
+                try:
+                    found = storage_login.renew(context, name, secret)
+                    text = t("login_done").format(
+                        servers=found["here"]["servers"],
+                        server=t("yes") if found["server"] else t("no"),
+                        sent=found["helpers"]["sent"],
+                        done=found["helpers"]["done"],
+                        no_key=len(found["helpers"]["no_key"]))
+                except Exception as exc:  # noqa: BLE001 - said in the box
+                    logger.exception(t("log_login_failed"))
+                    text = t("login_failed").format(why=str(exc)[:200])
+                self._login_said = text
+
+            self._login_said = None
+            threading.Thread(target=work, daemon=True,
+                             name="storage_login").start()
+
+            def look() -> None:
+                if self._login_said is None:
+                    QTimer.singleShot(1000, look)
+                    return
+                state.setText(self._login_said)
+                button.setEnabled(True)
+
+            QTimer.singleShot(1000, look)
+
+        button.clicked.connect(renew)
+        return group
 
     def _build_store_group(self) -> QGroupBox:
         """v1.0.44 (B728): where separations and transcriptions are kept -
@@ -2653,6 +2829,13 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 - a look, not the window
             logger.exception(t("log_cdg_watch_failed"))
 
+        try:
+            from . import llm_rounds
+
+            llm_rounds.watch(self)             # v1.0.244: C.16 at night
+        except Exception:  # noqa: BLE001 - a look, not the window
+            logger.exception(t("log_c16_watch_failed"))
+
         for start in plugins.registry().watchers:
             try:
                 start(self)
@@ -2729,6 +2912,17 @@ class MainWindow(QMainWindow):
             return
         self._log(t("tests_resumed").format(
             codes=", ".join(a.code for a in actions), at=found.get("at", "")))
+        # v1.0.203 (the owner, 2 December: K.6 went first, and after an
+        # update waited behind C.11 again): those that went first are put
+        # in line first again, beside what runs
+        firsts = [a.code for a in actions if a.code in
+                  test_panel.running_first(self._context.paths.logs_dir)]
+        if firsts and len(firsts) < len(actions):
+            from . import cdg_watch
+
+            actions = [a for a in actions if a.code not in firsts]
+            for code in firsts:
+                cdg_watch.ask(code, first=True)
         # v1.0.65: never measure again on a resume - that gave up the run
         # that was going on and began all its rounds anew (17 Oct: 79
         # rounds of 1.5.16 again beside 41 that still waited)
@@ -2746,9 +2940,35 @@ class MainWindow(QMainWindow):
         tests ended with what they had - C.8 ended with 0 of 60)."""
         from . import work_queue
 
+        # v1.0.225 (the owner, 4 December: the button red while it holds;
+        # a second click takes it back)
+        if work_queue.pausing():
+            work_queue.clear_pause()
+            self._show_finish_buttons()
+            self._log(t("pause_taken_back"))
+            return
         work_queue.request_pause()
-        self._finish_button.setEnabled(False)
+        self._show_finish_buttons()
         self._log(t("pause_asked"))
+
+    #: v1.0.225: a "stop after the current rounds" that holds.
+    _BUTTON_ON = ("QPushButton { background:#d9534f; color:white;"
+                  " font-weight:bold; border:1px solid #b52b27;"
+                  " border-radius:3px; padding:2px 8px; }")
+
+    def _show_finish_buttons(self) -> None:
+        """v1.0.225: both "stop after the current rounds" red while they
+        hold (also when the one for everyone set the program's)."""
+        from . import work_queue
+
+        own = work_queue.pausing() or getattr(self, "_all_finish_on", False)
+        self._finish_button.setStyleSheet(self._BUTTON_ON if own else "")
+        self._finish_button.setText(t("stop_after_current_undo") if
+                                    work_queue.pausing() else
+                                    t("stop_after_current"))
+        self._all_finish_button.setStyleSheet(
+            self._BUTTON_ON if getattr(self, "_all_finish_on", False)
+            else "")
 
     def _start_tests(self, actions, scope: str, remeasure: bool,
                      heavy, stop_helpers: bool = False,
@@ -2794,8 +3014,13 @@ class MainWindow(QMainWindow):
         # v1.0.122 (6 November: E.10 was paused with 14 rounds still to do,
         # then C.3 and K.1 were started and E.10 was never carried on): the
         # tests a pause left come after the ones started now
-        actions = list(actions) + test_panel.paused_actions(
-            logs_dir, [action.code for action in actions])
+        # (v1.0.203: not those asked to go first - they go beside)
+        from . import cdg_watch as _watch
+
+        actions = list(actions) + [
+            action for action in test_panel.paused_actions(
+                logs_dir, [action.code for action in actions])
+            if not _watch.asked_first(action.code)]
         test_panel.remember_running(logs_dir,
                                     [action.code for action in actions],
                                     scope, remeasure, list(heavy),
@@ -3092,7 +3317,17 @@ class MainWindow(QMainWindow):
                     asked = []
                 for code in asked:
                     found = known.get(code)
-                    if found is None or found in pending:
+                    if found is None:
+                        continue
+                    if found in pending:
+                        # v1.0.204: waiting already (a resume put it in
+                        # line) and now asked first: to the front, and
+                        # first again after a restart
+                        if cdg_watch.is_first(code):
+                            pending.remove(found)
+                            ahead.append(found)
+                            test_panel.add_running(logs_dir, code,
+                                                   first=True)
                         continue
                     running = [item for item in active
                                    if item[2].code == code]
@@ -3111,15 +3346,26 @@ class MainWindow(QMainWindow):
                         test_panel.ask_again(logs_dir, code)
                         logger.info(t("log_test_again_later"), code)
                         continue
-                    if cdg_watch.is_first(code):
+                    first = cdg_watch.is_first(code)
+                    if first:
                         ahead.append(found)
                     else:
                         pending.append(found)
                     test_board.waiting([code])
                     # v1.0.86: a test put in line goes on after a restart
-                    test_panel.add_running(logs_dir, code)
+                    # (v1.0.203: and first again, when it went first)
+                    test_panel.add_running(logs_dir, code, first=first)
                 pending[0:0] = ahead
+                # v1.0.230 (4 December: E.17 waited an hour behind four
+                # long tests): a script on one helper is not a test of
+                # rounds - it begins at once
+                aside = [item for item in pending
+                         if item.code in ASIDE_HERE]
+                if aside:
+                    pending.remove(aside[0])
+                    pending.insert(0, aside[0])
                 may_start = pending and (
+                    pending[0].code in ASIDE_HERE or
                     not active or (work_queue.TAIL.is_set()
                                    and work_queue.local_free())
                     # v1.0.75 (the owner): computers too slow for the big
@@ -3127,15 +3373,22 @@ class MainWindow(QMainWindow):
                     or _spare_helpers(context)
                     # v1.0.78: new karaoke CDs go first, beside what runs
                     or (cdg_watch.is_first(pending[0].code) and
-                        len(active) < work_queue.MAX_TESTS_AT_ONCE))
+                        len(active) < work_queue.MAX_TESTS_AT_ONCE)
+                    # v1.0.204: what runs only went first, beside the
+                    # line (after a restart K.6 began first and C.11
+                    # waited behind it): the line goes on beside it
+                    or (all(item[1].get("beside") for item in active)
+                        and len(active) < work_queue.MAX_TESTS_AT_ONCE))
                 if may_start:
                     action = pending.pop(0)
+                    beside = cdg_watch.asked_first(action.code)
                     cdg_watch.done_first(action.code)
                     work_queue.TAIL.clear()
                     work_queue.NEWEST[0] = f"action:{action.code}"
                     box: dict = {}
 
                     box["started"] = _time_now()
+                    box["beside"] = beside
 
                     def go(action=action, box=box) -> None:
                         box["result"] = run_one(action)
@@ -3174,6 +3427,8 @@ class MainWindow(QMainWindow):
 
         def on_done(results: list[tuple[str, str]]) -> None:
             self._finish_button.setEnabled(False)
+            work_queue.clear_pause()
+            self._show_finish_buttons()
             # B369: the results are already there; only the closer here.
             self._log_view_only(t("test_done").format(
                 code=", ".join(code for code, _ in results)))
@@ -3447,6 +3702,17 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 - a view, never the run
             pass
         self._helper_row.setVisible(bool(statuses))
+        # v1.0.221: without a project the helpers over more lines, each
+        # block its whole text where that fits
+        if getattr(self, "_wide_helpers", False):
+            from .chip_row import lines_for
+
+            wanted = [chip.sizeHint().width() for chip in self._helper_chips
+                      if not chip.isHidden()]
+            self._set_helper_lines(lines_for(
+                wanted, self._helper_row.width(),
+                min(getattr(self, "_most_lines", 1),
+                    self.helper_lines_room())))
 
     def _show_own_round(self, statuses) -> None:
         """v1.0.66: this computer's own round at the end of the running
@@ -3586,6 +3852,8 @@ class MainWindow(QMainWindow):
         self._helper_chips: list = []
         self._helper_row.setVisible(False)
         outer.addWidget(self._helper_row)
+        # v1.0.221: where it goes back to (see _place_helpers)
+        self._helper_home = (outer, outer.indexOf(self._helper_row))
         self._helper_timer = QTimer(self)
         self._helper_timer.setInterval(HELPER_LOOK_MS)
         self._helper_timer.timeout.connect(self._show_helpers)
@@ -3615,6 +3883,10 @@ class MainWindow(QMainWindow):
         self._before_timer.start()
         # v1.0.90: a moment set before an update or a restart counts again
         QTimer.singleShot(0, self._restore_stop_before)
+        # v1.0.221: the window as the project (or none) wants it
+        QTimer.singleShot(0, self._apply_project_layout)
+        # v1.0.225: a stop for the helpers of before this start goes
+        QTimer.singleShot(0, self._take_back_old_command)
         # v1.0.67: two rows, plainly named - this program, and this
         # program with every helper (also those through the web site)
         # v1.0.100 (the owner): both rows in one grid - the same buttons
@@ -3626,6 +3898,9 @@ class MainWindow(QMainWindow):
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(6)
+        # v1.0.225 (the owner: the stop buttons closer together, so a
+        # second line of helpers may fit - not forced)
+        grid.setVerticalSpacing(1)
         grid.addWidget(QLabel(t("buttons_program")), 0, 0)
         grid.addWidget(self._stop_button, 0, 1)
         grid.addWidget(self._finish_button, 0, 2)
@@ -3827,6 +4102,22 @@ class MainWindow(QMainWindow):
 
     # -- v1.0.67: the program and every helper -------------------------
 
+    def _take_back_old_command(self) -> None:
+        """v1.0.225 (the owner, 4 December: helpers not reached - web
+        helpers away a while - must not get the signal once the program
+        started again): a stop, a stop after the round or a stop before a
+        moment for the helpers that is still there is taken back."""
+        from . import work_queue
+
+        try:
+            found = work_queue.queue_for(self._context).ensure()\
+                .helpers_command(0.0)
+        except OSError:
+            return
+        if found and found.get("command") in work_queue.HELPER_COMMANDS:
+            self._tell_helpers("")
+            self._log(t("helpers_command_taken_back"))
+
     def _tell_helpers(self, command: str, moment: float | None = None
                       ) -> None:
         from . import work_queue
@@ -3861,13 +4152,15 @@ class MainWindow(QMainWindow):
             work_queue.clear_pause()
             self._finish_button.setEnabled(self.tests_busy())
             self._all_finish_button.setText(t("all_finish"))
+            self._show_finish_buttons()
             self._log(t("all_taken_back"))
             return
         self._all_finish_on = True
         self._tell_helpers("finish")
-        if self.tests_busy():
+        if self.tests_busy() and not work_queue.pausing():
             self._finish_tests()
         self._all_finish_button.setText(t("all_finish_undo"))
+        self._show_finish_buttons()
         self._log(t("all_finish_done"))
 
     def _all_before(self) -> None:
@@ -4308,12 +4601,12 @@ class MainWindow(QMainWindow):
 
         # Mirror the root log lines (INFO+, as previously in the cmd) to
         # the activity panel; thread-safe via a Qt signal.
-        from .logger import GUI_FORMAT
+        from .logger import GUI_FORMAT, GUI_TIME
         self._log_bridge = _LogBridge()
         self._log_bridge.message.connect(self._activity_view.appendPlainText)
         handler = _QtLogHandler(self._log_bridge)
         handler.setLevel(logging.INFO)
-        handler.setFormatter(logging.Formatter(GUI_FORMAT))
+        handler.setFormatter(logging.Formatter(GUI_FORMAT, GUI_TIME))
         logging.getLogger().addHandler(handler)
         self._log_handler = handler
         return container
@@ -5327,7 +5620,10 @@ def run_gui(context: AppContext) -> int:
         # v1.0.182 (the owner: such actions get a number and show in the
         # window): M.2, the tools brought up to date
         # v1.0.197: on the board only when it looks for updates
-        shown = tool_updates.due(context.paths.config_dir)
+        from . import model_updates
+
+        shown = tool_updates.due(context.paths.config_dir) or \
+            model_updates.due(context.paths.config_dir)
         if shown:
             test_board.running("M.2", phase=t("m2_phase"))
         try:
@@ -5335,6 +5631,20 @@ def run_gui(context: AppContext) -> int:
                                       _queue.queue_for(context).root)
         except Exception:  # noqa: BLE001 - a look, never the program
             logger.exception(t("log_tool_update_failed"), "-", "-")
+        # v1.0.209: and the models (said, never fetched by itself)
+        try:
+            if shown:
+                test_board.running("M.2", phase=t("m2_models"))
+            model_updates.look(context.paths.config_dir)
+        except Exception:  # noqa: BLE001 - a look, never the program
+            logger.exception(t("log_tool_update_failed"), "models", "-")
+        # v1.0.215: the cards of helpers not known yet
+        try:
+            from . import helper_cards
+
+            helper_cards.check(context)
+        except Exception:  # noqa: BLE001 - a look, never the program
+            logger.exception(t("log_tool_update_failed"), "cards", "-")
         finally:
             if shown:
                 test_board.done("M.2")
@@ -5356,6 +5666,13 @@ def run_gui(context: AppContext) -> int:
         _song_db.keep_backing_up(context)
     except Exception:  # noqa: BLE001 - a copy, never the program
         logger.exception(t("log_db_backup_failed"), "-", "-")
+    # v1.0.215: M.5, the library in step with the folders
+    try:
+        from . import library as _library
+
+        _library.keep_in_step(context)
+    except Exception:  # noqa: BLE001 - the library, never the program
+        logger.exception(t("log_library_failed"), "-")
     # v1.0.201: M.3, the program clears up after itself (at the start,
     # then once a day)
     try:
@@ -5370,9 +5687,12 @@ def run_gui(context: AppContext) -> int:
         from . import media_mirror
 
         media_mirror.start(context.paths.root)
-        # v1.0.177: the storage's login for the helpers of the share
-        media_mirror.publish_login(context.paths.config_dir,
-                                   _queue.queue_for(context).root)
+        # v1.0.224: the login is no longer put in the queue as it is (a
+        # copy of before goes; modules.storage_login sends it sealed)
+        try:
+            (_queue.queue_for(context).root / "storage_login.json").unlink()
+        except OSError:
+            pass
     except Exception:  # noqa: BLE001 - a copy, never the program
         logger.exception(t("log_mirror_start_failed"), "-")
     # v1.0.69: how much memory the program itself holds, in the log

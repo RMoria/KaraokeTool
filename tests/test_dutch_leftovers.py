@@ -153,7 +153,7 @@ CONTENT = {
     # v1.0.75: the owner's folder of check pictures, named so
     "modules/cdg_fonts.py": {"controle"},
     # v1.0.77: the owner's list of what was moved, named so
-    "modules/cdg_done.py": {"verplaatst"},
+    "modules/db_import.py": {"verplaatst"},
     # Keys of the transcription history, a stored format left alone.
     "modules/whisper.py": {"duur", "rekentijd", "tijdstip", "woorden"},
     # The fingerprint text stored in the measurement history.

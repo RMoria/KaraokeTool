@@ -32,6 +32,12 @@ LOOK_S = 60.0
 WINDOW = 5
 LOW_CPU = 60.0
 HIGH_CPU = 92.0
+#: v1.0.216 (the owner, 3 December: the temperature went too high with
+#: the processor and the card both at 100 %): while the card works (this
+#: share or more, mean of the window) the processor stays under HOT_CPU -
+#: no extra lane comes, the newest goes above it.
+CARD_BUSY = 40.0
+HOT_CPU = 70.0
 MIN_FREE_MB = 2500.0
 LOW_FREE_MB = 1200.0
 #: Kinds of rounds known to leave the processor waiting.
@@ -100,10 +106,16 @@ def decide(samples: Sequence[dict], extras: int, light_waiting: int,
     if extras > 0 and (cpu > HIGH_CPU or (free is not None
                                           and free < LOW_FREE_MB)):
         return -1
+    cards = [float(s["gpu"]) for s in recent if s.get("gpu") is not None]
+    card_busy = bool(cards) and statistics.mean(cards) >= CARD_BUSY
+    if card_busy and extras > 0 and cpu > HOT_CPU:
+        return -1                       # v1.0.216: not both at full
     # v1.0.113 (the owner: no extra lanes when there is nothing to do):
     # no light round for this computer - the newest goes
     if extras > 0 and light_waiting <= 0:
         return -1
+    if card_busy:
+        return 0                        # no lane more beside a busy card
     room = min(MAX_EXTRA, max(0, int(cpus) - 1))
     if light_waiting > extras and extras < room and cpu < LOW_CPU and \
             (free is None or free > MIN_FREE_MB):

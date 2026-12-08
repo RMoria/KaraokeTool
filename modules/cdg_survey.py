@@ -104,6 +104,12 @@ def run_round(job: dict, queue, stop) -> dict:
 # The test
 # ---------------------------------------------------------------------------
 
+#: v1.0.247: a reading that could not be kept is tried again this often
+#: (s), this many at a time.
+UNSAVED_AGAIN_S = 300.0
+UNSAVED_AT_ONCE = 500
+
+
 def run_all(context, report, cancelled) -> str:
     return run(context, report, cancelled)
 
@@ -393,8 +399,57 @@ def run(context, report, cancelled,
     failed: dict[str, str] = {}
     rows: dict[str, dict] = {}
 
+    # v1.0.247 (8 December 01:48-09:17: the storage did not answer and
+    # 7,357 discs read by the helpers were lost - what is in memory must
+    # not get lost): a reading that cannot be kept waits here
+    # and is kept as soon as the storage answers again
+    unsaved = queue.root / "unsaved" / str(code or "C.3").replace(".", "_")
+    tried = [0.0]
+
+    def park(name: str, song: dict) -> None:
+        try:
+            unsaved.mkdir(parents=True, exist_ok=True)
+            target = unsaved / (re.sub(r'[\\/:*?"<>|]', "_", name) +
+                                ".json")
+            target.write_text(json.dumps({"name": name, "song": song},
+                                         ensure_ascii=False),
+                              encoding="utf-8")
+        except OSError:
+            logger.exception(t("log_cdg_copy_failed"), name)
+
+    def keep_parked() -> None:
+        if time.monotonic() - tried[0] < UNSAVED_AGAIN_S:
+            return
+        tried[0] = time.monotonic()
+        try:
+            waiting = sorted(unsaved.glob("*.json"))[:UNSAVED_AT_ONCE]
+        except OSError:
+            return
+        kept_now = 0
+        for path in waiting:
+            try:
+                item = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            disc = by_name.get(item.get("name"))
+            if disc is None:
+                continue
+            try:
+                rows[disc.name] = keep_reading(discs_folder, disc,
+                                               item["song"])
+            except Exception:  # noqa: BLE001 - the storage still away
+                break
+            path.unlink(missing_ok=True)
+            kept_now += 1
+            if on_kept is not None:
+                on_kept(disc)
+            to_learn.put((disc.name, disc, item["song"]))
+        if kept_now:
+            logger.info(t("log_cdg_unsaved_kept"), code, kept_now)
+
     def on_answer(answer: dict) -> None:
         portion["in"] += 1
+        keep_parked()
         job = answer["job"]
         if job.get("kind") == LYRICS_KIND:
             lyric_answers.put((job["id"], dict(answer.get("result") or {})))
@@ -427,6 +482,7 @@ def run(context, report, cancelled,
             rows[name] = keep_reading(discs_folder, disc, song)
         except Exception:  # noqa: BLE001 - one disc, not the test
             logger.exception(t("log_cdg_copy_failed"), name)
+            park(name, song)
             return
         if on_kept is not None:
             on_kept(disc)
@@ -602,7 +658,7 @@ def run_lyrics_round(job: dict, queue, stop) -> dict:
 def keep_lyrics(result: dict, cache: Path | None = None) -> int:
     """What a lyrics round fetched, in the program's cache (a song kept
     already is left as it is). Returns how many songs."""
-    from . import lyrics_fetch
+    from . import lyrics_fetch, song_store
 
     cache = Path(cache or lyrics_fetch.CACHE_DIR)
     kept = 0
@@ -610,15 +666,16 @@ def keep_lyrics(result: dict, cache: Path | None = None) -> int:
         if not isinstance(files, dict) or "/" in name or "\\" in name or \
                 name in (".", ".."):
             continue
-        folder = cache / name
-        if (folder / "reference.json").exists():
+        # v1.0.219: in the register on the program's computer
+        box = lyrics_fetch.Box(cache / name, cache == Path(
+            lyrics_fetch.CACHE_DIR) and song_store.here())
+        if box.exists("reference.json"):
             continue
         try:
-            folder.mkdir(parents=True, exist_ok=True)
             for file_name, text in files.items():
                 if "/" in file_name or "\\" in file_name:
                     continue
-                (folder / file_name).write_text(str(text), encoding="utf-8")
+                box.write(file_name, str(text))
             kept += 1
         except OSError:
             continue
@@ -919,23 +976,37 @@ VERSION_FROM = 60.0
 LANGUAGES_FILE = "languages.json"
 
 
-def load_languages(discs_folder: Path) -> dict[str, str]:
-    """v1.0.75: the language of every disc read: ``{file: code}``."""
+def _languages_file(discs_folder: Path) -> Path:
     from . import cdg_text
 
-    try:
-        data = json.loads((cdg_text.folder_of(discs_folder) /
-                           LANGUAGES_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return {str(k): str(v) for k, v in data.items()} \
-        if isinstance(data, dict) else {}
+    return cdg_text.folder_of(discs_folder) / LANGUAGES_FILE
+
+
+def load_languages(discs_folder: Path) -> dict[str, str]:
+    """v1.0.75: the language of every disc read: ``{file: code}``
+    (v1.0.220: in the register, with the reading of the disc; until M.6
+    swept the file of before in, also from it)."""
+    from . import cdg_text, song_store
+
+    found: dict[str, str] = {}
+    if not song_store.here() or song_store.legacy(song_store.SWEPT_2):
+        try:
+            data = json.loads(_languages_file(discs_folder).read_text(
+                encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if isinstance(data, dict):
+            found = {str(k): str(v) for k, v in data.items()}
+    found.update(song_store.languages(cdg_text.place_of(discs_folder)))
+    return found
 
 
 def save_languages(discs_folder: Path, spoken: dict[str, str]) -> None:
-    from . import cdg_text
+    from . import cdg_text, song_store
 
-    path = cdg_text.folder_of(discs_folder) / LANGUAGES_FILE
+    if song_store.set_languages(cdg_text.place_of(discs_folder), spoken):
+        return
+    path = _languages_file(discs_folder)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(spoken, indent=1, sort_keys=True),
@@ -1143,7 +1214,7 @@ SHORT_WIDTH_FITS = 0.85
 
 
 def mark_short_words(song: dict, lyric_lines: Sequence[str],
-                     table=None) -> dict:
+                     table=None, versions: Sequence | None = None) -> dict:
     """v1.0.125 (the check of 9 November: "te", "litle", "dow" counted as
     read - another disc or a word list had them): a word that stands where
     the lyrics have another word (:func:`modules.text_check.differing`)
@@ -1163,11 +1234,22 @@ def mark_short_words(song: dict, lyric_lines: Sequence[str],
     lyric = [text_check.plain(w) for line in lyric_lines or ()
              for w in str(line).split()]
     found = {"short_taken": 0, "short_open": 0, "differs": 0,
-             "short_split": 0}
+             "short_split": 0, "other_site": 0}
     if not words or not lyric:
         return found
     plains = [text_check.plain(word.get("text", "")).replace("'", "")
               for word in words]
+    # v1.0.254 (the owner, 8 December: when a song's text is on several
+    # sites, use the others for the words in doubt too): a word another
+    # site's text has on its place is the screen and a site agreeing
+    elsewhere = set()
+    for version in versions or ():
+        other = [text_check.plain(w) for line in version
+                 for w in str(line).split()]
+        if other:
+            missed = {index for index, _r in
+                      text_check.differing(plains, other)}
+            elsewhere |= set(range(len(plains))) - missed
     sizes = [(w["x1"] - w["x0"]) / len(p) for w, p in zip(words, plains)
              if w.get("confirmed") == "lyrics" and w.get("exact")
              and "x0" in w and "x1" in w and len(p) >= 3]
@@ -1175,6 +1257,11 @@ def mark_short_words(song: dict, lyric_lines: Sequence[str],
     for index, right in text_check.differing(plains, lyric):
         word, plain = words[index], plains[index]
         if word.get("confirmed") in (None, "lyrics"):
+            continue
+        if index in elsewhere:
+            word["confirmed"] = "lyrics"
+            word["other_site"] = right
+            found["other_site"] += 1
             continue
         if not text_check.short_of(plain, right):
             word.pop("confirmed", None)
@@ -1380,7 +1467,10 @@ def finish_song(name: str, song: dict, table, reference, reader: str,
     numbers["look_alike"] = cdg_text.fix_look_alike(song, known)
     cdg_text.sentence_case(song, lines)
     mark_line_evidence(song)
-    short = mark_short_words(song, lines, table)
+    # v1.0.254: the other sites' versions of the text speak too
+    versions = [list(v) for v in (getattr(reference, "versions", None)
+                                  or {}).values() if v and list(v) != lines]
+    short = mark_short_words(song, lines, table, versions)
     short["ocr_differs"] = mark_second_reading(song)
     numbers.update(glyph_numbers)
     total = glyph_numbers.get("glyph_words") or 0
@@ -1525,11 +1615,12 @@ def with_task(discs_folder: Path, disc: Path, song: dict, numbers: dict,
     return settled
 
 
-def _readers_done(kept: Path) -> bool:
+def _readers_done(kept: dict | None) -> bool:
+    """Whether a reading took what the readers saw (v1.0.219: the reading
+    itself, from the register)."""
     try:
-        return bool(json.loads(kept.read_text(encoding="utf-8"))
-                    .get("compare", {}).get("readers_done"))
-    except (OSError, ValueError, AttributeError):
+        return bool(kept.get("compare", {}).get("readers_done"))
+    except AttributeError:
         return True
 
 
@@ -1549,22 +1640,23 @@ def settle_answers(discs_folder: Path, cancelled=lambda: False) -> dict:
     # the readers saw yet
     names, _doubts = readers_seen(discs_folder)
     if names:
-        place = cdg_text.folder_of(discs_folder)
         waiting = list(waiting) + [
             Path(name).stem for name in sorted(names)
             if (Path(discs_folder) / name).is_file()
             and Path(name).stem not in set(waiting)
-            and not _readers_done(place / (Path(name).stem + ".json"))]
+            and not _readers_done(cdg_text.raw(
+                discs_folder, Path(discs_folder) / name))]
     for name in waiting:
         if cancelled():
             break
-        target = cdg_text.folder_of(discs_folder) / (name + ".json")
+        # v1.0.219: the reading from the register
+        data = cdg_text.raw(discs_folder, Path(discs_folder) /
+                            (name + ".cdg"))
         try:
-            data = json.loads(target.read_text(encoding="utf-8"))
             disc = Path(discs_folder) / str(data.get("file") or "")
             if not data.get("file") or not disc.is_file():
                 continue
-        except (OSError, ValueError, AttributeError):
+        except (OSError, AttributeError):
             continue
         song, numbers = data.get("song"), data.get("compare")
         if not isinstance(song, dict) or not isinstance(numbers, dict):
@@ -1813,10 +1905,15 @@ def finish_on_helpers(discs_folder: Path, ready: Sequence[Path], table,
         items = []
         for number, disc in enumerate(part):
             # v1.0.125: C.9 has the readings beside the discs at 100 %
-            source = (sources or {}).get(disc.name) or \
-                cdg_text.paths(discs_folder, disc)[0]
+            # (v1.0.219: ``sources`` names their folder; the reading from
+            # the register goes along with the round)
+            data = cdg_text.raw((sources or {}).get(disc.name) or
+                                discs_folder, disc)
+            if not data:
+                continue
             try:
-                shutil.copyfile(source, folder / f"{number}.json")
+                (folder / f"{number}.json").write_text(json.dumps(
+                    data, ensure_ascii=False), encoding="utf-8")
             except OSError:
                 continue
             items.append({"name": disc.name, "file": (folder / f"{number}"

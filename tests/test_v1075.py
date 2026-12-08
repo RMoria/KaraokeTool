@@ -641,7 +641,7 @@ def test_memory_is_only_told_when_it_goes_wrong(monkeypatch, caplog) -> None:
 # -- the web site on and off, its settings, the server's files -----------------
 
 def test_a_switched_off_web_site_is_not_used(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
 
     path = tmp_path / "relay.json"
     path.write_text(json.dumps({"url": "https://x/kt", "key": "k",
@@ -654,7 +654,7 @@ def test_a_switched_off_web_site_is_not_used(tmp_path) -> None:
 
 
 def test_the_helpers_of_the_share_follow_the_switch(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
 
     queue, home = tmp_path / "q", tmp_path / "h"
     queue.mkdir()
@@ -680,7 +680,7 @@ def test_switching_off_stops_the_traffic_at_once(tmp_path,
 
     from modules import work_queue
 
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     calls = []
 
     class Fake:
@@ -717,7 +717,7 @@ def test_switching_off_stops_the_traffic_at_once(tmp_path,
 def test_the_server_files_are_made(tmp_path) -> None:
     import hashlib
 
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
 
     written = relay.server_files(tmp_path, {
         "key": "secret", "server": {"data": "/mnt/d", "stale_s": 900,
@@ -742,7 +742,7 @@ def test_the_server_files_are_made(tmp_path) -> None:
 
 
 def test_the_keys_are_kept_and_put_back(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
 
     root = tmp_path / "prog"
     relay.write_settings(root, {"url": "https://x/", "key": "main",
@@ -781,7 +781,7 @@ def test_the_keys_are_kept_and_put_back(tmp_path) -> None:
 def test_the_relay_can_give_and_take_the_keys() -> None:
     from pathlib import Path
 
-    index = (Path(__file__).resolve().parents[1] / "private" / "relay" / "web_relay"
+    index = (Path(__file__).resolve().parents[1] / "parts" / "relay" / "web_relay"
              / "index.php")
     if not index.exists():
         pytest.skip("no private parts")

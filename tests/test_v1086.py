@@ -34,7 +34,7 @@ def test_a_finished_test_is_not_resumed(tmp_path) -> None:
 def test_the_run_marks_what_is_done() -> None:
     source = (ROOT / "modules" / "gui.py").read_text(encoding="utf-8")
     assert "test_panel.done_running(logs_dir, action.code)" in source
-    assert "test_panel.add_running(logs_dir, code)" in source
+    assert "test_panel.add_running(logs_dir, code, first=first)" in source
 
 
 # -- v1.0.87: a round may take longer here; an update waits for it ------
@@ -47,7 +47,7 @@ def test_no_limit_on_the_length_of_a_round_here() -> None:
 # -- C.3's last pass through the web helpers ----------------------------------
 
 def test_the_readings_of_a_round_travel_to_the_relay(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     queue = work_queue.Queue(tmp_path / "kt_work").ensure()
     folder = queue.files / "cdg_finish" / "c3" / "k1"
     folder.mkdir(parents=True)
@@ -92,7 +92,7 @@ def test_the_last_pass_names_its_folder() -> None:
 # -- the web helpers: little to send per second of work ----------------------
 
 def test_the_web_gets_the_light_rounds_first(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     queue = work_queue.Queue(tmp_path / "kt_work").ensure()
     me = work_queue.own_worker()
     (queue.root / "speeds.json").write_text(json.dumps(
@@ -137,7 +137,7 @@ def test_c7_skips_what_it_did(tmp_path) -> None:
 # -- the server script ---------------------------------------------------------
 
 def _script(tmp_path, server: dict) -> str:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     from modules import translations
 
     translations.add(relay.TRANSLATIONS)
@@ -146,7 +146,7 @@ def _script(tmp_path, server: dict) -> str:
 
 
 def test_the_script_knows_the_primary_ibay(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     assert relay.SERVER_DEFAULTS["ibay"] == "Primary"
     text = _script(tmp_path, {"nas": "//10.0.0.242/g"})
     assert "IBAY='Primary'" in text

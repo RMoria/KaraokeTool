@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from modules import karafun_glyphs as kg
+from modules import video_glyphs as kg
 
 FONT = Path(__file__).resolve().parents[1] / "assets" / "fonts" / \
     "DejaVuSans-Bold.ttf"
@@ -36,8 +36,11 @@ def strip(text: str, size: int = 28) -> np.ndarray:
 def taught(tmp_path, size: int = 28, times: int = None) -> dict:
     times = times or kg.ENOUGH
     for _ in range(times):
-        for start in range(0, len(LETTERS), 13):
-            word = LETTERS[start:start + 13]
+        # small and capital letters mixed, as on a line (a line of one
+        # height teaches nothing: v1.0.203)
+        mixed = "".join(a + b for a, b in zip(LETTERS[:26], LETTERS[26:]))
+        for start in range(0, len(mixed), 13):
+            word = mixed[start:start + 13]
             cut = kg.samples(strip(word, size), word)
             assert cut is not None, word
             kg.learn(tmp_path, cut)
@@ -95,10 +98,10 @@ def test_k6_sends_the_letters_measures_them_and_a_trusted_table_reads(
     from modules import video_parseq_check as k6
 
     source = inspect.getsource(k6.run_round)
-    assert "karafun_glyphs.check_line(" in source
+    assert "video_glyphs.check_line(" in source
     assert "if trust:" in source and "glyph_read" in source
     run = inspect.getsource(k6.run)
-    assert "karafun_glyphs.measure(glyph_place, checks)" in run
+    assert "video_glyphs.measure(glyph_place, checks)" in run
     assert '"glyphs": glyph_copy.relative_to(' in run
 
 
@@ -126,3 +129,21 @@ def test_letters_drawn_alike_go_by_the_letter_before(tmp_path) -> None:
     assert kg.read(table, strip("all")) == [("all", True)]
     word, sure = kg.read(table, strip("lo"))[0]
     assert not sure                     # l or I at the start: not sure
+
+
+def test_a_capital_does_not_make_the_line_another_size() -> None:
+    # v1.0.203: the size goes by the small letters
+    sizes = {kg.font_of(kg.places(band, kg.segments(band))[0])
+             for band in (strip("hello"), strip("Hello World"),
+                          strip("going on"), strip("Yesterday"))}
+    assert len(sizes) == 1
+    assert kg.samples(strip("OH"), "OH") is None      # one height: unseen
+
+
+def test_a_missed_space_does_not_make_every_word_wrong(tmp_path) -> None:
+    table = taught(tmp_path)
+    # read as three words where the text has them; then the text with a
+    # word more in front: lined up, the three still count
+    band = strip("all the way")
+    assert kg.check_line(table, band, "all the way") == [3, 3]
+    assert kg.check_line(table, band, "oh all the way")[0] == 3

@@ -14,7 +14,7 @@ LYRICS = ["hold me now", "never let go", "far away from here",
 
 
 def test_a_colour_that_read_less_only_gives_times() -> None:
-    from modules import karafun_colour as kc
+    from modules import video_colour as kc
 
     lines = [_line("hold me now", 10.0), _line("never let go", 20.0),
              _line("come back to me", 40.0)]
@@ -29,7 +29,7 @@ def test_a_colour_that_read_less_only_gives_times() -> None:
 
 
 def test_a_colour_that_read_as_well_adds_lines() -> None:
-    from modules import karafun_colour as kc
+    from modules import video_colour as kc
 
     lines = [_line("hold me now", 10.0), _line("never let go", 20.0),
              _line("come back to me", 40.0)]

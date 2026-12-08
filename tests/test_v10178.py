@@ -9,7 +9,7 @@ import pytest
                     reason="private part left out")
 def test_a_version_goes_once_and_through_the_site_when_unseen(
         tmp_path) -> None:
-    from private import relay
+    from parts import relay
 
     class Site:
         def __init__(self, seen):

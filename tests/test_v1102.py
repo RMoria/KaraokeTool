@@ -69,11 +69,11 @@ def test_a_block_per_lane_in_the_helper() -> None:
 
 
 def test_the_web_server_watches_its_storage() -> None:
-    script = (ROOT / "private" / "relay" / "server_setup.sh.in").read_text(
+    script = (ROOT / "parts" / "relay" / "server_setup.sh.in").read_text(
         encoding="utf-8")
     assert "/etc/cron.d/kt_nas_watch" in script
     assert "config set kt-relay-check service status enabled" in script
-    php = (ROOT / "private" / "relay" / "web_relay" / "index.php") \
+    php = (ROOT / "parts" / "relay" / "web_relay" / "index.php") \
         .read_text(encoding="utf-8")
     assert "storage not mounted" in php
 

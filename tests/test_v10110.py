@@ -84,7 +84,7 @@ def test_e8_says_nothing_about_frequencies_without_loud_karaoke() -> None:
 
 
 def test_a_held_status_file_is_written_at_the_next_look() -> None:
-    from private import remote_start
+    from parts import remote_start
 
     # v1.0.138: written beside the window (write_status)
     source = inspect.getsource(remote_start.write_status)

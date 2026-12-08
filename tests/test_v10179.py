@@ -7,7 +7,7 @@ import pytest
 @pytest.mark.skipif(os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"),
                     reason="private part left out")
 def test_a_refusing_site_gets_one_try(tmp_path) -> None:
-    from private import relay
+    from parts import relay
 
     class Site:
         def ping(self):

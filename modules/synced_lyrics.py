@@ -182,13 +182,12 @@ def load(artist: str, title: str, cache: Path | None = None,
     ``duration`` only when they belong to a recording of that length."""
     from . import lyrics_fetch
 
-    cache = cache or lyrics_fetch.CACHE_DIR
     for first, second in ((artist, title), (title, artist)):
-        path = lyrics_fetch._folder(first, second, cache) / "lrclib.json"
-        try:
-            synced = from_lrclib(path.read_text(encoding="utf-8"))
-        except OSError:
+        # v1.0.219: in the register on the program's computer
+        raw = lyrics_fetch.box(first, second, cache).read("lrclib.json")
+        if raw is None:
             continue
+        synced = from_lrclib(raw)
         return synced if fits(synced, duration) else None
     return None
 
@@ -209,14 +208,12 @@ def fetch(artist: str, title: str, cache: Path | None = None,
 
     import time
 
-    cache = cache or lyrics_fetch.CACHE_DIR
     get = get or lyrics_fetch.http_fetch
-    folder = lyrics_fetch._folder(artist, title, cache)
-    nothing = folder / "lrclib_none.json"
+    kept = lyrics_fetch.box(artist, title, cache)
     # v1.0.48: the timing asks every time it is made - a song LRCLIB has
     # no times for is asked again after a week, not every time
     try:
-        asked = json.loads(nothing.read_text(encoding="utf-8"))
+        asked = json.loads(kept.read("lrclib_none.json") or "")
         same = not duration or abs(float(asked.get("duration") or 0)
                                    - duration) <= 1.0
         if same and time.time() - float(asked["at"]) < \
@@ -235,13 +232,11 @@ def fetch(artist: str, title: str, cache: Path | None = None,
     if not fits(synced, duration):
         synced = None                   # v1.0.51: another version's times
     try:
-        folder.mkdir(parents=True, exist_ok=True)
         if synced is not None:
-            (folder / "lrclib.json").write_text(raw, encoding="utf-8")
+            kept.write("lrclib.json", raw)
         else:
-            nothing.write_text(json.dumps({"at": time.time(),
-                                           "duration": duration}),
-                               encoding="utf-8")
+            kept.write("lrclib_none.json", json.dumps(
+                {"at": time.time(), "duration": duration}))
     except OSError:
         pass
     return synced

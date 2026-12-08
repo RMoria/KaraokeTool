@@ -50,8 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.refresh:
         from modules import lyrics_fetch
 
-        for old in lyrics_fetch.CACHE_DIR.glob("*/reference.json"):
-            old.unlink()
+        lyrics_fetch.forget_references()
     try:
         results = video_trial.run_trial(
             folder, Path(arguments.input), cache=cache,

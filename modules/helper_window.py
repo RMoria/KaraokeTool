@@ -114,6 +114,42 @@ def lane_block(lane: str, status: dict, now: float | None = None
                                         if state else "-"), False)
 
 
+#: v1.0.249: the background of a task the computer is kept for.
+EXCLUSIVE_COLOUR = "#f6d58e"
+#: v1.0.252 (the owner: each kind of helper task a colour of its own): a
+#: soft colour per kind of round (by the start of its class), the first
+#: that fits.
+KIND_COLOURS = (
+    ("storage:", "#cfe3f7"),       # the storage's tasks
+    ("lyrics", "#d5efd0"),         # lyrics
+    ("cdg:", "#fbf3c4"),           # reading and finishing a disc
+    ("vid:", "#e6dcf5"),           # videos
+    ("ocr", "#e6dcf5"),
+    ("sep:", "#fde0c8"),           # separating the voice
+    ("mus:", "#fde0c8"),
+    ("stem:", "#fde0c8"),
+    ("jam:", "#f7d3e0"),           # whole songs, timing
+    ("own:", "#f7d3e0"),
+    ("alone:", "#f7d3e0"),
+    ("e9:", "#dfe7ea"),            # measures
+    ("e10:", "#dfe7ea"),
+)
+
+
+def colour_of(status: dict) -> str:
+    """The background of a lane's task: the task the computer is kept for
+    its own, else one per kind; nothing when it does not work."""
+    if str(status.get("state") or "") != "working":
+        return ""
+    if status.get("exclusive") and "storage:script" in str(
+            status.get("class") or ""):
+        return EXCLUSIVE_COLOUR
+    kind = str(status.get("class") or "")
+    for start, colour in KIND_COLOURS:
+        if kind.startswith(start):
+            return colour
+    return "#eeeeee" if kind else ""
+
 def lane_chip_text(lane: str, status: dict, now: float | None = None) -> str:
     """v1.0.105 (the owner: the progress of the running round, not the
     processor's): "45% · 3 min left" while the lane works on a round; past
@@ -167,8 +203,12 @@ class HelperWindow(QWidget):
                  remove: Callable[[], None] | None = None,
                  ended: Callable[[], bool] | None = None,
                  options=None, stop_before=None,
-                 settings_home: Path | None = None) -> None:
+                 settings_home: Path | None = None,
+                 finishing: Callable[[], bool] | None = None) -> None:
         super().__init__()
+        # v1.0.225: whether "stop after the current round" holds - set
+        # here or by the program for every helper
+        self._finishing_now = finishing
         # v1.0.31: the parts the owner can switch off on this computer
         # (:mod:`modules.helper_options`): ``options`` has ``keys``,
         # ``is_on(key)`` and ``change(key, on) -> text``.
@@ -337,6 +377,16 @@ class HelperWindow(QWidget):
         self._table.setMaximumHeight(40 + 30 * max(1, len(lanes)))
 
     def _tick(self) -> None:
+        # v1.0.225 (the owner, 4 December: the button red when it holds,
+        # also when the program's button for everyone set it)
+        if self._finishing_now is not None:
+            try:
+                now = bool(self._finishing_now())
+            except OSError:
+                now = self._finishing
+            if now != self._finishing:
+                self._finishing = now
+                self._show_finish()
         while self._done:
             box = self._boxes.get(self._done.pop())
             if box is not None:
@@ -383,7 +433,15 @@ class HelperWindow(QWidget):
             label = str(status.get("job") or "")
             if left:
                 label += f"  ({t('helper_left').format(left=left)})"
-            self._table.setItem(row, 2, QTableWidgetItem(label))
+            item = QTableWidgetItem(label)
+            # v1.0.249 (the owner: a task of its own gets a colour of its
+            # own); v1.0.252: every kind of round one
+            colour = colour_of(status)
+            if colour:
+                from PySide6.QtGui import QBrush, QColor
+
+                item.setBackground(QBrush(QColor(colour)))
+            self._table.setItem(row, 2, item)
             self._show_chip(lane, status)
         self._hide_gone_chips()
 
@@ -409,11 +467,21 @@ class HelperWindow(QWidget):
 
     # -- stopping ------------------------------------------------------------
 
+    #: v1.0.225: the button while it holds.
+    BUTTON_ON = ("QPushButton { background:#d9534f; color:white;"
+                 " font-weight:bold; border:1px solid #b52b27;"
+                 " border-radius:3px; padding:2px 8px; }")
+
     def _toggle_finish(self) -> None:
         self._finishing = not self._finishing
         self._finish(self._finishing)
+        self._show_finish()
+
+    def _show_finish(self) -> None:
         self._finish_button.setText(t("helper_finish_undo") if self._finishing
                                     else t("helper_finish"))
+        self._finish_button.setStyleSheet(self.BUTTON_ON if self._finishing
+                                          else "")
         self._note.setText(t("helper_finish_note") if self._finishing
                            else "")
 
@@ -578,14 +646,14 @@ class HelperWindow(QWidget):
 
 def run(title: str, lanes, status_of, lines, finish, stop_now,
         finished, remove=None, ended=None, options=None,
-        stop_before=None, settings_home=None) -> None:
+        stop_before=None, settings_home=None, finishing=None) -> None:
     """Show the window until the lanes are done."""
     _own_taskbar_icon()
     app = QApplication.instance() or QApplication([])
     app.setWindowIcon(icon())
     window = HelperWindow(title, lanes, status_of, lines, finish, stop_now,
                           finished, remove, ended, options, stop_before,
-                          settings_home)
+                          settings_home, finishing)
     window.show_in_place()
     app.exec()
 

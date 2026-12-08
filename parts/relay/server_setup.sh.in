@@ -1,0 +1,422 @@
+#!/bin/bash
+# KaraokeTool relay: check and set up the web server (SME Server 11).
+# Made by KaraokeTool @VERSION@ on @MADE@ from the settings in the program
+# (Settings > Helpers through the web site). Run it as root on the server,
+# from the folder with index.php, .htaccess and config.php:
+#
+#   bash kt_server_setup.sh            check and put right what is not
+#   bash kt_server_setup.sh --check    only check, change nothing
+#
+# The first run keeps a copy of the files and of this script on the server
+# (/usr/local/share/kt_relay, /usr/local/sbin/kt_server_setup.sh) and
+# installs a service that runs it at every start of the server
+# (kt-relay-check.service, mode --boot): the network storage mounted, the
+# folders there, the web files back when an upgrade emptied the web
+# folder, the PHP settings of the ibay. What it does at boot is in
+# /var/log/kt_relay_setup.log.
+
+IBAY='@IBAY@'
+WEBSUB='@WEBSUB@'
+MOUNT='@MOUNT@'
+NAS='@NAS@'
+NAS_USER='@NAS_USER@'
+DATA='@DATA@'
+STORE='@STORE@'
+PHP_MIN=81
+
+KEEP=/usr/local/share/kt_relay
+SELF=/usr/local/sbin/kt_server_setup.sh
+CREDENTIALS=/root/.kt_nas_credentials
+SPOOL=/var/lib/kt_relay_spool
+SERVICE=/etc/systemd/system/kt-relay-check.service
+FRAGMENT=/etc/e-smith/templates-custom/etc/httpd/conf/httpd.conf/96KaraokeToolRelay
+LOG=/var/log/kt_relay_setup.log
+WEB="/home/e-smith/files/ibays/$IBAY/html/$WEBSUB"
+FILES="index.php .htaccess config.php .user.ini"
+
+MODE=apply
+case "${1:-}" in
+    --check) MODE=check ;;
+    --boot) MODE=boot ;;
+esac
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PROBLEMS=0
+CHANGED_IBAY=0
+
+say() {
+    echo "$*"
+    if [ "$MODE" = boot ]; then echo "$(date '+%F %T') $*" >> "$LOG"; fi
+}
+ok()   { say "[ ok ] $*"; }
+fix()  { say "[ fix] $*"; }
+bad()  { say "[ !! ] $*"; PROBLEMS=$((PROBLEMS + 1)); }
+may()  { [ "$MODE" != check ]; }
+
+if [ "$(id -u)" != 0 ]; then
+    echo "@relay_sh_01@" >&2
+    exit 1
+fi
+# v1.0.120: cron and systemd start this without /sbin/e-smith on the PATH,
+# where "db" is ("Dit is geen SME Server")
+export PATH="/sbin/e-smith:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+if ! command -v db >/dev/null 2>&1 || [ ! -d /etc/e-smith ]; then
+    echo "@relay_sh_02@" >&2
+    exit 1
+fi
+ok "SME Server: $(cat /etc/e-smith-release 2>/dev/null || echo '?')"
+
+# -- 1. a copy of the files and of this script ---------------------------
+if [ "$MODE" = apply ] && [ -f "$HERE/index.php" ]; then
+    mkdir -p "$KEEP"
+    if [ ! -f "$HERE/.user.ini" ]; then
+        printf 'upload_max_filesize = 16M\npost_max_size = 16M\nmax_execution_time = 300\nmemory_limit = 256M\n' > "$HERE/.user.ini"
+    fi
+    for name in $FILES; do
+        [ -f "$HERE/$name" ] && cp -p "$HERE/$name" "$KEEP/$name"
+    done
+    if [ "$(readlink -f "$0")" != "$SELF" ]; then
+        cp "$0" "$SELF"
+    fi
+    chmod 700 "$SELF"
+    chmod 600 "$KEEP/config.php" 2>/dev/null
+    ok "@relay_sh_03@"
+fi
+if [ ! -f "$KEEP/index.php" ]; then
+    bad "@relay_sh_04@"
+fi
+
+# -- 2. the network storage ----------------------------------------------
+if [ -n "$NAS" ]; then
+    UNIT="$(systemd-escape -p --suffix=mount "$MOUNT")"
+    if ! rpm -q cifs-utils >/dev/null 2>&1; then
+        if may; then
+            dnf -y install cifs-utils >/dev/null 2>&1 || yum -y install cifs-utils >/dev/null 2>&1
+        fi
+        if rpm -q cifs-utils >/dev/null 2>&1; then fix "@relay_sh_41@"; else bad "@relay_sh_42@"; fi
+    fi
+    # a credentials file without a user is of no use: made again
+    if [ -f "$CREDENTIALS" ] && ! grep -qs '^username=..*' "$CREDENTIALS"; then
+        if [ "$MODE" = apply ] && [ -t 0 ]; then command rm -f "$CREDENTIALS"; else bad "@relay_sh_43@"; fi
+    fi
+    if [ ! -f "$CREDENTIALS" ] && [ -z "$NAS_USER" ] && [ "$MODE" = apply ] && [ -t 0 ]; then
+        read -r -p "@relay_sh_44@" NAS_USER
+    fi
+    if [ ! -f "$CREDENTIALS" ]; then
+        if [ "$MODE" = apply ] && [ -t 0 ]; then
+            read -r -s -p "@relay_sh_05@" secret
+            echo
+            umask 077
+            printf 'username=%s\npassword=%s\n' "$NAS_USER" "$secret" > "$CREDENTIALS"
+            unset secret
+            fix "@relay_sh_06@"
+        else
+            bad "@relay_sh_07@"
+        fi
+    fi
+    chmod 600 "$CREDENTIALS" 2>/dev/null
+    # v1.0.224: where the web site leaves a new login of the storage (only
+    # the web user writes, only root's watch reads it)
+    if [ ! -d "$SPOOL" ] || [ "$(stat -c %U "$SPOOL" 2>/dev/null)" != www ]; then
+        if may; then
+            mkdir -p "$SPOOL" && chown www:www "$SPOOL" && chmod 700 "$SPOOL"
+            fix "@relay_sh_52@"
+        else
+            bad "@relay_sh_53@"
+        fi
+    fi
+    if grep -qs "[[:space:]]$MOUNT[[:space:]]" /etc/fstab; then
+        bad "@relay_sh_08@"
+    fi
+    WANT_UNIT="[Unit]
+Description=KaraokeTool network storage
+Wants=network-online.target
+After=network-online.target
+
+[Mount]
+What=$NAS
+Where=$MOUNT
+Type=cifs
+Options=credentials=$CREDENTIALS,uid=www,gid=www,file_mode=0664,dir_mode=0775,vers=3.0,soft,echo_interval=10,_netdev,nofail
+TimeoutSec=180
+
+[Install]
+WantedBy=multi-user.target"
+    if [ "$(cat "/etc/systemd/system/$UNIT" 2>/dev/null)" != "$WANT_UNIT" ]; then
+        if may; then
+            mkdir -p "$MOUNT"
+            printf '%s\n' "$WANT_UNIT" > "/etc/systemd/system/$UNIT"
+            systemctl daemon-reload
+            systemctl enable "$UNIT" >/dev/null 2>&1
+            fix "@relay_sh_09@"
+        else
+            bad "@relay_sh_10@"
+        fi
+    fi
+    if ! mountpoint -q "$MOUNT"; then
+        if may; then systemctl start "$UNIT"; sleep 2; fi
+    fi
+    if mountpoint -q "$MOUNT"; then
+        ok "@relay_sh_11@"
+    else
+        bad "@relay_sh_12@"
+        journalctl -u "$UNIT" -n 8 --no-pager 2>/dev/null | tail -n 8
+    fi
+fi
+
+# -- 3. the folders on it --------------------------------------------------
+# v1.0.183 (27 November: the storage did not answer at the start; the
+# folders were made on the server's own disk under the empty mount point,
+# the watch wrote there and never mounted again): nothing is made under
+# a mount point that holds nothing
+NOT_MOUNTED=""
+if [ -n "$NAS" ] && [ -n "$MOUNT" ] && ! mountpoint -q "$MOUNT"; then
+    NOT_MOUNTED=1
+fi
+for folder in "$DATA" "$STORE"; do
+    [ -z "$folder" ] && continue
+    case "$folder" in
+        "$MOUNT"/*) if [ -n "$NOT_MOUNTED" ]; then bad "@relay_sh_51@"; continue; fi ;;
+    esac
+    if [ ! -d "$folder" ]; then
+        if may; then mkdir -p "$folder" && fix "@relay_sh_13@"; else bad "@relay_sh_14@"; fi
+    fi
+    if [ -d "$folder" ]; then
+        chown www:www "$folder" 2>/dev/null
+        if runuser -u www -- touch "$folder/.kt_write_test" 2>/dev/null; then
+            command rm -f "$folder/.kt_write_test"
+            ok "@relay_sh_15@"
+        else
+            bad "@relay_sh_16@"
+        fi
+    fi
+done
+
+# -- 4. the ibay -------------------------------------------------------------
+if [ "$(db accounts gettype "$IBAY" 2>/dev/null)" != ibay ]; then
+    if [ "$(echo "$IBAY" | tr 'A-Z' 'a-z')" = primary ]; then
+        bad "@relay_sh_45@"
+    elif may; then
+        db accounts set "$IBAY" ibay Name "KaraokeTool" Group admin \
+            UserAccess wr-admin-rd-group PublicAccess global CgiBin disabled \
+            SSL enabled
+        signal-event ibay-create "$IBAY"
+        fix "@relay_sh_17@"
+    else
+        bad "@relay_sh_18@"
+    fi
+else
+    ok "@relay_sh_19@"
+fi
+# v1.0.226: and the spool of a new login of the storage (PHP may only
+# look where PHPBaseDir says; without it index.php answered 503)
+BASEDIR="/home/e-smith/files/ibays/$IBAY/:$MOUNT/:/tmp/:$SPOOL/"
+if [ "$(db accounts getprop "$IBAY" PHPBaseDir 2>/dev/null)" != "$BASEDIR" ]; then
+    if may; then
+        db accounts setprop "$IBAY" PHPBaseDir "$BASEDIR"
+        CHANGED_IBAY=1
+        fix "@relay_sh_20@"
+    else
+        bad "@relay_sh_21@"
+    fi
+fi
+# The newest PHP of 8.1 or later that is installed (php-fpm per version).
+BEST=""
+for service in /usr/lib/systemd/system/php[0-9][0-9]-php-fpm.service; do
+    [ -e "$service" ] || continue
+    number="$(basename "$service" | sed 's/^php\([0-9][0-9]\).*/\1/')"
+    if [ "$number" -ge "$PHP_MIN" ] && { [ -z "$BEST" ] || [ "$number" -gt "$BEST" ]; }; then
+        BEST="$number"
+    fi
+done
+NOW="$(db accounts getprop "$IBAY" PHPVersion 2>/dev/null)"
+if [ -n "$NOW" ] && [ "$NOW" -ge "$PHP_MIN" ] 2>/dev/null; then
+    ok "@relay_sh_22@"
+elif [ -n "$BEST" ]; then
+    if may; then
+        db accounts setprop "$IBAY" PHPVersion "$BEST"
+        CHANGED_IBAY=1
+        fix "@relay_sh_23@"
+    else
+        bad "@relay_sh_24@"
+    fi
+else
+    CLI="$(php -r 'echo PHP_MAJOR_VERSION*10+PHP_MINOR_VERSION;' 2>/dev/null)"
+    if [ -n "$CLI" ] && [ "$CLI" -ge "$PHP_MIN" ]; then
+        ok "@relay_sh_25@"
+    else
+        bad "@relay_sh_26@"
+    fi
+fi
+if [ "$CHANGED_IBAY" = 1 ]; then
+    signal-event ibay-modify "$IBAY"
+fi
+
+# -- 5. Apache lets .htaccess work in the folder --------------------------
+WANT_FRAGMENT="# KaraokeTool relay: .htaccess lets only index.php answer
+<Directory $WEB>
+    AllowOverride All
+</Directory>"
+if [ "$(cat "$FRAGMENT" 2>/dev/null)" != "$WANT_FRAGMENT" ]; then
+    if may; then
+        mkdir -p "$(dirname "$FRAGMENT")"
+        printf '%s\n' "$WANT_FRAGMENT" > "$FRAGMENT"
+        expand-template /etc/httpd/conf/httpd.conf >/dev/null
+        systemctl reload httpd-e-smith 2>/dev/null || systemctl reload httpd 2>/dev/null
+        fix "@relay_sh_27@"
+    else
+        bad "@relay_sh_28@"
+    fi
+else
+    ok "@relay_sh_29@"
+fi
+
+# -- 6. the web files --------------------------------------------------------
+if [ -f "$KEEP/index.php" ]; then
+    mkdir -p "$WEB"
+    for name in $FILES; do
+        [ -f "$KEEP/$name" ] || continue
+        if ! cmp -s "$KEEP/$name" "$WEB/$name"; then
+            if may; then cp -p "$KEEP/$name" "$WEB/$name" && fix "@relay_sh_30@"; else bad "@relay_sh_31@"; fi
+        fi
+    done
+    if may; then
+        chown -R admin:www "$WEB"
+        find "$WEB" -type d -exec chmod 2750 {} +
+        find "$WEB" -type f -exec chmod 0640 {} +
+    fi
+    ok "@relay_sh_32@"
+fi
+
+# -- 7. the service at every start -------------------------------------------
+WANT_SERVICE="[Unit]
+Description=KaraokeTool relay: check the server
+Wants=network-online.target
+After=network-online.target httpd-e-smith.service
+
+[Service]
+Type=oneshot
+ExecStart=$SELF --boot
+
+[Install]
+WantedBy=multi-user.target"
+if [ "$(cat "$SERVICE" 2>/dev/null)" != "$WANT_SERVICE" ]; then
+    if may && [ -x "$SELF" ]; then
+        printf '%s\n' "$WANT_SERVICE" > "$SERVICE"
+        systemctl daemon-reload
+        systemctl enable kt-relay-check.service >/dev/null 2>&1
+        fix "@relay_sh_33@"
+    else
+        bad "@relay_sh_34@"
+    fi
+else
+    ok "@relay_sh_35@"
+fi
+
+# -- 7b. v1.0.102: the storage watched, also after a restart of the storage --
+# A network storage that restarted still looks mounted but cannot be
+# written; a watch writes every 2 minutes and mounts again when it fails.
+# Through cron (not a systemd timer): /etc/cron.d is no template of SME
+# Server and no preset switches it off.
+if [ -n "$NAS" ] && [ -n "$MOUNT" ]; then
+WATCH=/usr/local/sbin/kt_nas_watch.sh
+MOUNT_UNIT="$(systemd-escape -p --suffix=mount "$MOUNT")"
+WANT_WATCH="#!/bin/bash
+# KaraokeTool: keep the network storage of the web relay usable (kt_nas_fails)
+# v1.0.120: a slow storage is no gone storage - mounted again only after
+# 3 failed looks in a row (then every 3rd), each going and coming once
+# in the log; cron sends no mail
+export PATH=/sbin/e-smith:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+M=$MOUNT
+F=/run/kt_nas_fails
+# v1.0.224: a new login of the storage left by the web site (nas_credentials)
+S=$SPOOL/nas_credentials
+if [ -s \"\$S\" ] && grep -qs '^username=..*' \"\$S\" && grep -qs '^password=' \"\$S\"; then
+    install -m 600 -o root -g root \"\$S\" $CREDENTIALS
+    rm -f \"\$S\"
+    echo \"\$(date '+%F %T') new login of the storage\" >> /var/log/kt_relay_setup.log
+    umount -l \"\$M\" 2>/dev/null
+    systemctl reset-failed \"$MOUNT_UNIT\" 2>/dev/null
+    systemctl restart \"$MOUNT_UNIT\"
+    mountpoint -q \"\$M\" && $SELF --boot >/dev/null 2>&1
+    exit 0
+fi
+# v1.0.183: not mounted at all (the storage was away at the start) - at
+# once mounted again; a folder under the empty mount point is no storage
+if ! mountpoint -q \"\$M\"; then
+    [ -s \"\$F\" ] || echo \"\$(date '+%F %T') storage not mounted\" >> /var/log/kt_relay_setup.log
+    echo 1 > \"\$F\"
+    systemctl reset-failed \"$MOUNT_UNIT\" 2>/dev/null
+    systemctl start \"$MOUNT_UNIT\"
+    mountpoint -q \"\$M\" && $SELF --boot >/dev/null 2>&1
+    exit 0
+fi
+if timeout 60 touch \"\$M/$(basename "$DATA")/.alive\" 2>/dev/null; then
+    if [ -s \"\$F\" ]; then
+        echo \"\$(date '+%F %T') storage back\" >> /var/log/kt_relay_setup.log
+    fi
+    rm -f \"\$F\"
+    exit 0
+fi
+N=\$(( \$(cat \"\$F\" 2>/dev/null || echo 0) + 1 ))
+echo \"\$N\" > \"\$F\"
+[ \"\$N\" = 1 ] && echo \"\$(date '+%F %T') storage does not answer\" >> /var/log/kt_relay_setup.log
+if [ \$(( N % 3 )) = 0 ]; then
+    umount -l \"\$M\" 2>/dev/null
+    systemctl restart \"$MOUNT_UNIT\"
+    $SELF --boot >/dev/null 2>&1
+fi"
+WANT_CRON="MAILTO=\"\"
+*/2 * * * * root $WATCH"
+# v1.0.120: a watch with the counter (also one set by hand, 5 November)
+# is good; an older one is replaced
+if ! grep -qs "storage not mounted" "$WATCH" || \
+        ! grep -qs "nas_credentials" "$WATCH" || \
+        ! grep -qs '^MAILTO=""' /etc/cron.d/kt_nas_watch || \
+        ! grep -qs "root $WATCH" /etc/cron.d/kt_nas_watch; then
+    if may; then
+        printf '%s\n' "$WANT_WATCH" > "$WATCH"
+        chmod 755 "$WATCH"
+        printf '%s\n' "$WANT_CRON" > /etc/cron.d/kt_nas_watch
+        chmod 644 /etc/cron.d/kt_nas_watch
+        # a timer from the instructions of 2 November goes
+        systemctl disable --now kt-nas-watch.timer >/dev/null 2>&1
+        rm -f /etc/systemd/system/kt-nas-watch.timer \
+            /etc/systemd/system/kt-nas-watch.service
+        fix "@relay_sh_46@"
+    else
+        bad "@relay_sh_47@"
+    fi
+else
+    ok "@relay_sh_48@"
+fi
+fi
+# the service known to SME Server, so its events keep it enabled
+if command -v config >/dev/null 2>&1; then
+    if [ "$(config getprop kt-relay-check status 2>/dev/null)" != enabled ]; then
+        if may; then
+            config set kt-relay-check service status enabled
+            fix "@relay_sh_49@"
+        else
+            bad "@relay_sh_50@"
+        fi
+    fi
+fi
+
+# -- 8. does the site answer? --------------------------------------------------
+if command -v curl >/dev/null 2>&1; then
+    # the ibay Primary is the site itself; another ibay is a folder of it
+    if [ "$(echo "$IBAY" | tr 'A-Z' 'a-z')" = primary ]; then PAGE="$WEBSUB"; else PAGE="$IBAY/$WEBSUB"; fi
+    CODE="$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost/$PAGE/index.php")"
+    case "$CODE" in
+        404) ok "@relay_sh_36@" ;;
+        200) ok "@relay_sh_37@" ;;
+        *) bad "@relay_sh_38@" ;;
+    esac
+fi
+
+if [ "$PROBLEMS" = 0 ]; then
+    say "@relay_sh_39@"
+else
+    say "@relay_sh_40@"
+fi
+exit $(( PROBLEMS > 0 ))

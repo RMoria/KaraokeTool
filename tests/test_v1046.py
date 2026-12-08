@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def _youtube():
     if not plugins.installed():
         pytest.skip("private parts not installed")
-    return pytest.importorskip("private.youtube")
+    return pytest.importorskip("parts.youtube")
 
 
 @pytest.fixture
@@ -77,6 +77,7 @@ def test_a_broken_plugin_does_not_stop_the_program(tmp_path, monkeypatch,
     (root / "bad" / "__init__.py").write_text(
         "raise RuntimeError('broken')\n")
     monkeypatch.setattr(plugins, "FOLDER", root)
+    monkeypatch.setattr(plugins, "PUBLIC", root.parent / "no_public_parts")
     monkeypatch.delenv(plugins.OFF_VARIABLE, raising=False)
     import sys
 
@@ -100,14 +101,18 @@ def test_the_private_parts_travel_to_the_helpers_but_never_out() -> None:
     files = [p.relative_to(ROOT).as_posix()
              for p in run_code._code_files(ROOT)]
     if (ROOT / "private").is_dir():
-        assert "private/youtube/__init__.py" in files
+        assert "private/lyrics_sites/__init__.py" in files
+    assert "parts/youtube/__init__.py" in files
     if not (ROOT / "tools" / "github_export.py").exists():
         pytest.skip("the export tool does not export itself")
     spec = importlib.util.spec_from_file_location(
         "github_export", ROOT / "tools" / "github_export.py")
     export = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(export)
-    assert not export._wanted(ROOT / "private" / "youtube" / "__init__.py", ROOT)
+    assert not export._wanted(ROOT / "private" / "lyrics_sites" /
+                              "__init__.py", ROOT)
+    # v1.0.255: the public parts go out with the program
+    assert export._wanted(ROOT / "parts" / "youtube" / "__init__.py", ROOT)
     assert "private/" in export.GITIGNORE_TEXT
 
 

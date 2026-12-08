@@ -176,6 +176,7 @@ The tests that are there:
 | C.11 | CD collection on the storage | Doubles (same size and content) to _dubbel, a portion of new discs read, foreign languages from 10 songs in a folder of their own. Nothing is removed. |
 | C.12 | Read the CDs at 100% again | Reads the CDs in karaokecd_read that were read with an older reader again, as C.3 does, and says which are no longer complete (nakijken_c12.csv). Nothing is moved. |
 | C.13 | Fixed yardstick of CDs | Chooses once 200 CDs that fit their downloaded lyrics fully and whose every word has its time from the disc itself, and fixes them (config\vaste_set_cd.txt). After that it measures every time what the program has now for those songs against those fixed lines and times (measures_c13.csv, a row per version). Nothing is changed. |
+| C.14 | Capitals of the songs at 100% | Looks in every song at 100% (CDs and KaraFun) for words with a capital inside a sentence: list in nakijken\case\case_list.csv. With config\case_keep.txt (names, places) it first sets everything right: a capital only at the start of a sentence, for I and for the words of that list; God and the words for him as they stand, the same over the whole song. Originals to _to_delete. Work done by Pav. |
 | K.11 | Subtitles of film songs (trial) | English and Dutch subtitles of two films from OpenSubtitles (config\opensubtitles.json), against the text of our CD. Files in logs\ondertitels_k11. |
 | K.12 | Dutch karaoke from YouTube | Looks in playlists (config\nl_afspeellijsten.txt) and with search terms (config\nl_zoektermen.txt, beside the program's own terms), in channels (config\nl_kanalen.txt, grows by itself) and on Dutch artists we have for Dutch karaoke videos we do not have yet and downloads them; KaraFun to karafun, the rest to the videos folder. |
 | K.10 | Colour reader KaraFun | Finds the lines of KaraFun videos with lyrics by their colours (when a line comes, is sung and goes) and reads each line in its own strip; measures K.1, the colour reader and the two together against the lyrics. K.1 then takes the times and the missed lines over. |
@@ -186,6 +187,15 @@ The tests that are there:
 | E.13 | Text readers together | Of 40 discs the words two reviewers chose alike, read again with every text reader (rapid1, rapid3, rapid3_latin, tesseract, and since 1.0.150 PARSeq) beside the program's own glyph reading. Per reader and per way of deciding together (majority, two alike, all alike, disc's letters plus one): how often it says something and how often that is wrong. Of use for 100 % only when 'sure and wrong' is nearly nothing. |
 | E.14 | The same song at 100% as the check | What a KaraFun video or another disc of the same song at 100% says at the spot of a word two reviewers chose alike (the words beside it must be alike); right or wrong, per kind (video or other disc) and whether it confirms the own reading. Plus how many open words it would fill. Measuring only. |
 | E.15 | CD letters learned from the answers | Half the discs with answers teach the glyph table; the words of the other half are read with the table as it is and with the answers: right, wrong, not known. Measuring only. |
+| C.15 | Lyrics for the rest | Has the helpers look up the lyrics of every song in the register that has none yet (the collection too), those with a read disc or video first; in portions of 500. |
+| E.19 | Help for problem words | Measures on 150 made-up reading errors how often the right word is chosen: the nearest lyric word, a word list, Microsoft Word, a fill-the-gap model and a combination. On this computer; outcome in nakijken\llm. |
+| E.20 | What else the language model can do | The 7B language model on Pav (kept for it): do lyrics belong to the song, language, misspelt artists, turned names, lines not sung, chorus, titles, words that sound alike. Outcome in nakijken\llm\e20.json. |
+| C.16 | Language model rounds | The 7B language model on Pav: titles cleaned, language of songs in doubt, misspelt artists, a vote on open words (never deciding alone). |
+| E.21 | Problem words by the text around them | Aligning on the lyrics (letters readers confuse cheaper), repeats voting, counterparts at 100 %; also without lyrics. On this computer; outcome in nakijken\llm\e21.json. |
+| E.22 | Learning the timing from its own measurements | Learns on half the songs with a hand timing (Jamendo, own projects) where lines begin too early or too late and holds it against the other half. On this computer; outcome in nakijken\timing\e22.json. |
+| C.17 | Lyrics of every site | Asks the sites not asked yet (light rounds, all helpers), keeps every version and chooses the text again with each site's weight. |
+| E.18 | Small language model on Pav | Keeps Pav free (no other rounds), waits until Pav is done and measures a small language model (Qwen2.5 3B) on the graphics card: does it recognise the same song and the language, and how fast. Fetches the model itself and clears it away afterwards; outcome in nakijken\llm. |
+| E.17 | Script on a helper | Sends a script (config\script_task.json: host, script, card) to one helper and runs it there with the program; the outcome goes to nakijken\scripts. So a measurement needs no new version. |
 
 The tests E.4, K.3 and K.4 belong to private parts and are only
 there when those are installed.
@@ -256,6 +266,114 @@ their answer, such as separations, are done again: those files are gone
 once used.)
 
 ### Helpers
+
+**New in 1.0.255.** The helpers through the web site, the command files and the YouTube links are public parts (folder `parts`). The colour reader, the measuring of the colour front and the learning of letters are generic for karaoke videos. C.16 waits up to half an hour for a helper with a graphics card. A command file `start.next.json` (or `start.json`) with `"from_version"` waits until the program runs that version, so tests start by themselves after an install. The export to GitHub never takes database files, logs or half-written files.
+
+**New in 1.0.254.** C.17 has all helpers fetch the lyrics of sites not asked yet and keeps every version. The program measures each site monthly (M.12) and uses that when choosing the text. A word in doubt that another site has on its place counts as read.
+
+**New in 1.0.253.** The language model runs on every helper with a fitting card (3.5 GB or more); the helper with the biggest card takes the task, and the model follows the card (7B, 14B or 32B).
+
+**New in 1.0.252.** The language model stays on Pav between rounds (fetched again only when missing; cleared after 30 days unused). Each kind of task has its own colour in the helper window.
+
+**New in 1.0.251.** C.16 works in rounds of 4,000 words (under the three hours a script may take); the helper window shows what the language model does.
+
+**New in 1.0.250.** The program's computer takes light rounds itself beside the helpers (lyrics, reading and finishing discs), at low priority so the window stays quick.
+
+**New in 1.0.249.** A helper kept for one task closes its extra lanes and starts them again only when it is free. The helper window shows what the language model does, and such a task has a colour of its own. Test E.22 measures whether the program can correct its timing from its own measurements.
+
+**New in 1.0.248.** Test E.21 measures problem words by the text around them: aligning on the lyrics, repeats in the song and the same song elsewhere at 100 %.
+
+**New in 1.0.247.** A disc read that cannot be kept on the storage waits and is kept later. A register with far fewer songs is not copied over the backup.
+
+**New in 1.0.246.** When the storage does not answer well, the library (M.5) no longer takes files away. The register of before the night of 8 December is put back once (M.11). Titles the language model cut too much are undone.
+
+**New in 1.0.245.** When the language model chooses the lyrics' word for an open word, that counts as two votes: the word is sure.
+
+**New in 1.0.244.** The program starts C.16 itself every night around 02:00 (when it runs then).
+
+**New in 1.0.243.** C.16 has the language model on Pav clean titles, give the language of songs in doubt, judge misspelt artists and vote on open words. Site lines such as "17 jaar geleden toegevoegd" go out of the lyrics.
+
+**New in 1.0.242.** Test E.20 measures what else the language model on Pav can do: whether lyrics belong to the song, the language, misspelt artists, turned names, lines not sung, the chorus, cleaning titles and words that sound alike. Outcome in nakijken\llm\e20.json.
+
+**New in 1.0.241.** Misspelt artist names are put together by the list looked over (config\artiest_tikfouten_nagekeken.txt: "ja" or "nee" per pair); artists put together wrongly are apart again; new names are checked as they come in. Doubtful ones go to nakijken\namen\typos_new.txt.
+
+**New in 1.0.240.** E.19 now asks Word word by word in the song's language; E.18 and E.19 also measure without lyrics and count how often two ways agree and are right then. Pav is no longer kept reserved after E.18.
+
+**New in 1.0.239.** The names looked over as turned round (config\omgedraaid.txt) are carried out; orchestra versions are under the real artist with "(orkestband)" after the title.
+
+**New in 1.0.238.** An update waits for E.18, and after a restart E.18 sends no second task to Pav.
+
+**New in 1.0.237.** E.19 measures help for problem words (Microsoft Word, a word list, a gap model). Songs with title and artist turned round are merged into the right song; doubtful ones are in nakijken\namen. Lyrics are also looked up with "The" added or left out and with the name turned round.
+
+**New in 1.0.236.** Every line under Activity begins with its time. E.18 now measures a larger language model (7B) on Pav.
+
+**New in 1.0.235.** Artists are under one name: names turned round ("Gaynor, Gloria"), with and without "The", and misspellings are merged (M.10; misspellings found are in config\artiest_aliassen.txt to look over). The web site shows no generic names such as Children or Christmas among the artists; index.php always shows the numbers, the management is at index.php?a=beheer. C.11's block also shows how many discs are left in all.
+
+**New in 1.0.234.** A helper stays awake while it updates, also when "Slaapstand uit" is not ticked.
+
+**New in 1.0.233.** E.18 also measures the language model on problem words and on wrongly split lines, with the speed per word and per line.
+
+**New in 1.0.232.** Lyrics are written out whole ("chorus x2" becomes the chorus twice), also those already in the register (M.9). C.15 looks up lyrics for songs that have none. New CD results get the capitals rules at once. Helpers clear away what they no longer need.
+
+**New in 1.0.231.** E.18 now finds the chosen lyrics; without this fix it measured nothing.
+
+**New in 1.0.230.** E.18 measures a small language model on Pav's graphics card. During that test Pav does nothing else; afterwards it clears the model away.
+
+**New in 1.0.229.** At the start, songs without a language get one from their read text or lyrics (M.8), only when it is clear.
+
+**New in 1.0.228.** The program for the web helpers is small again: the register and the update zips no longer go along.
+
+**New in 1.0.227.** When the new version cannot be put on the storage, it goes through the web site and the web helpers' rounds go on. A web helper looks for the laptop in the network only once an hour. Old copies of K.6 go to _to_delete after 7 days.
+
+**New in 1.0.226.** The web server can now take the new password of the storage. Make the server files, run kt_server_setup.sh once more and click 'Save and connect again'.
+
+**New in 1.0.225.** 'Stop after current rounds' is red while the stop holds, in the program and on the helpers (also when given with the button for everyone); another click takes it back. At a new start of the program an open stop for the helpers is taken back, so a helper not reached then does not get it later. After a stop the helpers start no extra lane.
+
+**New in 1.0.224.** Settings has 'Logging in to the shares': fill in user and password (your Microsoft account) and choose 'Save and connect again'. The password is kept encrypted, goes into Windows' credential store, to the web server and sealed to every helper of the share. For this, make the server files once more and run kt_server_setup.sh again on the server.
+
+**New in 1.0.223.** Without a code the web site shows the songs in numbers: totals, quality, languages, growth to 100%, the artists with the most songs and what runs now. No makers and no names of files or computers. The program sends the numbers every hour. For this, make the server files once more and put index.php on the server.
+
+**New in 1.0.222.** Without a project the helpers now stand below the stop buttons, in the place of the sound clusters, only as many rows as fit there. They no longer run over the buttons.
+
+**New in 1.0.221.** Without a chosen project the sound clusters block goes. The stop buttons get room and the helpers stand on more rows (at most 6), with wider blocks that show more. Back to the old window: put {"helpers_wide": false} in config\gui_layout.json. A helper shows its own version now (1.0.221). Rounds of a computer that has said nothing for 10 minutes (asleep or off) go back to the others.
+
+**New in 1.0.220.** The last loose files per song are in the database now too: what K.6, K.1 and K.10 read per video, what C.8 read of a disc and the language of the CDs. M.6 brings them in once and puts the files aside. The daily copy of the database no longer goes through memory whole.
+
+**New in 1.0.219.** What is kept of a song (CD readings, KaraFun finishes, lyrics) is in the database only now. The program, the helpers, Pav and the tests look there. At the first start M.6 brings the old files in one last time and then puts them aside in _to_delete. The .txt texts, the timing at 100% and the pictures stay files.
+
+**New in 1.0.218.** The library is one database now (kt_songs.db): artists, songs, files, what was read of a file, lyrics, links and what happened to a file. At the first start M.6 brings the loose files in once (CD readings, KaraFun finishes, lyrics, counterparts, moves to 100 percent). The list library.csv went.
+
+**New in 1.0.217.** A test no longer searches everything again at a (re)start. K.6 fixes its plan once and after a restart goes on at once with what is not done yet. The lists of KaraFun videos and CDs come from the library. The register keeps per CD and KaraFun video the program version that read it last.
+
+**New in 1.0.216.** On a helper with a graphics card RapidOCR and PARSeq (K.6, C.11) read on the card: on Pav 2.25 times as fast. That lane takes the rounds for the card first. While the card works the processor stays under 70 percent: no extra lanes come, above 70 percent the newest stops after its round (temperature). E.16 went; measurements go with E.17. New helper version 1.0.216.
+
+**New in 1.0.215.** The library (M.5): every song once in the register, with all its files as versions (100 percent, cdg, KaraFun, other video; mp3 later), whether it takes a background of our own, and its language (a Dutch artist counts as Dutch). The program updates it at once at every move to 100 percent and every download, and compares the folders on the storage at every start (by Pav). E.17 runs a script on a helper without a new version. M.2 checks whether the graphics card of a new helper is better suited.
+
+**New in 1.0.214.** E.16 sees Pav's card also from an extra lane.
+
+**New in 1.0.213.** E.16 tries Pav's card (GTX 1650) with onnxruntime-gpu 1.22.
+
+**New in 1.0.212.** E.16 says which card Pav has and why the readers do not run on it (yet).
+
+**New in 1.0.211.** E.16 measures whether K.6's text readers would be faster on Pav's graphics card. Nothing changes.
+
+**New in 1.0.210.** C.14 never makes a small word a capital any more (the first time la, y and e in Spanish songs became LA, Y and E); the originals were put back and set right again.
+
+**New in 1.0.209.** When YouTube refuses the laptop's internet address for the day (a day limit), the KaraFun download goes on through the helpers with another internet address - one helper per address at a time (M.4 on the board). Every day M.2 also looks whether the models of Hugging Face (Whisper etc.) have a newer version; that goes in the log, the program does not replace them by itself. An extra lane of a helper starts at once, without looking at the versions (new helper version 1.0.209).
+
+**New in 1.0.208.** C.14: names of more words (New York) keep their capitals; songs in German stay as they are (nouns with a capital); I'ma and I’m count as I. At an update the helpers no longer copy the folders nakijken, updates, beheer and archief (new helper version).
+
+**New in 1.0.207.** Two tasks for Pav at once no longer block each other. The first lane of Pav that is free takes the task (an extra lane too); the other lanes finish what they do and take nothing new. For this the helpers get a new version (1.0.207).
+
+**New in 1.0.206.** C.14 checks the capitals of every song at 100 percent: a capital only at the start of a sentence, for I and for names in config\case_keep.txt; God and the words for him as they stand, but the same over the whole song. New songs at 100 percent get the same rules.
+
+**New in 1.0.205.** Beside a test that went first the rest of the line goes on. A task for Pav: Pav takes nothing else until it began the task. Pav gets longer for it (30 minutes when away, 3 hours when busy).
+
+**New in 1.0.204.** A test already waiting that is asked to go first moves to the front and keeps that after a restart.
+
+**New in 1.0.203.** The KaraFun letters: the size of a font now goes by its small letters, and the measure lines the words up (a missed space made every word after it wrong). So the learning begins anew (glyphs3.json). K.6 first does the videos not at 100 percent; of videos at 100 percent it reads 8 lines instead of all. A test that went first keeps that after a restart.
+
+**New in 1.0.202.** K.6 no longer copies the videos to the laptop first: the helpers read them on the storage. So 200 rounds stand ready instead of 20. Rounds of the K tests go before every other.
 
 **New in 1.0.201.** The program clears up after itself (M.3, at the start and then every day). A command in `commands` disappears once carried out. Old updates (all but the 2 newest versions), logs older than 30 days and left-overs go to `_to_delete\clear_up_<date>`. K.6 takes its videos from the register and no longer searches the storage itself; Pav makes the listing of the videos.
 

@@ -220,7 +220,8 @@ def test_nothing_found_is_none_and_nothing_is_kept(tmp_path: Path) -> None:
     # v1.0.42: only that nothing was found is kept, so the sites are not
     # asked again for a week
     kept = [p.name for p in tmp_path.rglob("*") if p.is_file()]
-    assert kept == ["nothing.json"]
+    # (v1.0.237: also for the other ways it was asked)
+    assert kept and set(kept) == {"nothing.json"}
     asked = len(fetch.asked)
     assert lf.fetch_reference("Niemand", "Niets", fetch=fetch,
                               cache=tmp_path, pause=lambda s: None) is None

@@ -35,9 +35,16 @@ logger = logging.getLogger(__name__)
 CONFIG = "storage_host.json"
 JOB_KIND = "storage_task"
 #: The host has this long to take the round; then the program does it.
-WAIT_TAKEN_S = 600.0
-#: v1.0.198: ... and while it is there (busy with a round), this long.
-BUSY_WAIT_S = 3600.0
+#: v1.0.204 (the owner, 3 December: "maak de time-out ook langer"):
+#: 30 minutes (was 10) ...
+WAIT_TAKEN_S = 1800.0
+#: v1.0.198: ... and while it is there (busy with a round), this long
+#: (v1.0.204: 3 hours, was 1).
+BUSY_WAIT_S = 3 * 3600.0
+#: v1.0.204: while the task waits the host takes nothing else (its
+#: rounds of every other kind shut out for it, renewed this often).
+RESERVE_S = 30.0
+RESERVE_WHY = "storage_task"
 #: Where the host says how far it is (in the queue, one file a round).
 PROGRESS = "storage_progress"
 PROGRESS_S = 15.0
@@ -87,22 +94,44 @@ def _paths(value, change):
 
 
 def _tasks() -> dict:
-    from . import cd_collection, cdg_yardstick, karafun_check
+    from . import (case_rules, cd_collection, db_import,
+                   download_route, helper_cards, helper_script,
+                   storage_login,
+                   karafun_check, library)
 
     # v1.0.198: the listing of the collection, and what is new in it
     # looked at (the register, modules.song_db)
     return {"c11_listing": cd_collection.listing,
             "c11_check": cd_collection.check,
-            # v1.0.196: the choice of the fixed yardstick of CDs
-            "c13_choose": cdg_yardstick.candidates,
             # v1.0.199: the CD lines of the KaraFun songs (K.1)
             "k1_cd_lines": karafun_check.cd_lines,
             # v1.0.201: the listing of the videos (K.1 and the other K)
-            "k_listing": karafun_check.listing}
+            "k_listing": karafun_check.listing,
+            # v1.0.206: the capitals of the songs at 100 % (C.14)
+            "c14_scan": case_rules.scan, "c14_fix": case_rules.fix,
+            "c14_restore": case_rules.restore,
+            # v1.0.215: a script on one helper (E.17), the cards (M.2)
+            "script": helper_script.script,
+            "card_facts": helper_cards.card_facts,
+            # v1.0.215: the files of the library (M.5)
+            "lib_listing": library.lib_listing,
+            # v1.0.218: the readings packed for the register (M.6)
+            "pack_readings": db_import.pack_readings,
+            # v1.0.219: the files of before put aside (M.6)
+            "set_aside": db_import.set_aside,
+            # v1.0.224: the login of the shares, sealed (M.7)
+            "set_login": storage_login.set_login,
+            # v1.0.209: downloads past a day limit (M.4), on any helper
+            "net_ip": download_route.net_ip,
+            "dl_youtube": download_route.dl_youtube}
 
 
-TASKS = ("c11_listing", "c11_check", "c13_choose", "k1_cd_lines",
-         "k_listing")
+TASKS = ("c11_listing", "c11_check", "k1_cd_lines",
+         "k_listing", "c14_scan", "c14_fix", "net_ip", "dl_youtube",
+         "c14_restore", "script", "card_facts",
+         "lib_listing", "pack_readings", "set_aside", "set_login")
+#: v1.0.209: tasks that leave files in the round's folder (``out``).
+OUT_TASKS = ("dl_youtube",)
 
 
 def run_round(job: dict, queue, stop) -> dict:
@@ -119,9 +148,13 @@ def run_round(job: dict, queue, stop) -> dict:
         teller = threading.Thread(target=_tell_progress,
                                   args=(queue, job["id"], ended), daemon=True)
         teller.start()
+    # v1.0.209: a task for any computer (M.4) has no share to translate
+    args = _paths(payload["args"], lambda path: to_local(
+        path, share, local)) if share else dict(payload["args"])
+    if payload["task"] in OUT_TASKS and queue is not None:
+        args["out"] = str(queue.out_dir(job["id"]))
     try:
-        found = task(**_paths(payload["args"],
-                              lambda path: to_local(path, share, local)))
+        found = task(**args)
     finally:
         ended.set()
         if telling:
@@ -131,7 +164,8 @@ def run_round(job: dict, queue, stop) -> dict:
             except OSError:
                 pass
     return {"result": _paths(found, lambda path: to_share(path, share,
-                                                          local)),
+                                                          local))
+            if share else found,
             "seconds": round(time.monotonic() - began, 1)}
 
 
@@ -166,6 +200,52 @@ def progress_of(queue_root: Path, job_id: str) -> dict:
     return found if isinstance(found, dict) else {}
 
 
+def reserve(queue, host: str, job_id: str) -> int:
+    """v1.0.204 (the owner, 3 December: when a task is made for one
+    computer, it takes nothing else until that task began): every other
+    kind of waiting round shut out for ``host`` (as a round that failed
+    there would be - the helpers know that already); how many kinds."""
+    from . import work_queue
+
+    pairs = set()
+    for path, moment in queue.waiting_files():
+        job = queue._waiting_job(path, moment)
+        # v1.0.207 (3 December: K.6 and C.14 each had a task waiting for
+        # Pav and each shut the other out - Pav took neither): never a
+        # task of the storage
+        if not isinstance(job, dict) or job.get("id") == job_id or \
+                job.get("kind") == JOB_KIND:
+            continue
+        run = str(job.get("run") or "")
+        if run:
+            pairs.add((run, work_queue.job_class(job)))
+    for run, cls in pairs:
+        for _time in range(work_queue.Queue.SHUT_OUT_AFTER):
+            queue.exclude(run, f"{host}-lane", cls, RESERVE_WHY)
+    return len(pairs)
+
+
+def release(queue, host: str) -> None:
+    """What :func:`reserve` shut out for ``host``, free again."""
+    import json
+
+    from . import work_queue
+
+    try:
+        paths = list(queue.excluded_dir.glob(
+            f"*__{work_queue._safe(host)}__*.json"))
+    except OSError:
+        return
+    for path in paths:
+        try:
+            if json.loads(path.read_text(encoding="utf-8")).get("why") \
+                    == RESERVE_WHY:
+                path.unlink()
+        except (OSError, ValueError, AttributeError):
+            continue
+    queue._excluded_seen = None
+
+
 def ask(context, task: str, args: dict, cancelled, code: str,
         wait_taken_s: float = WAIT_TAKEN_S, now=time.monotonic):
     """The task done by the host; ``None`` when there is none or it did
@@ -181,6 +261,10 @@ def ask(context, task: str, args: dict, cancelled, code: str,
     job = {"id": work_queue.job_id(f"storage|{task}|{version}|{now()}"),
            "kind": JOB_KIND, "class": f"storage:{task}", "needs": [],
            "for": found["host"], "label": f"{code} {task}"[:60],
+           # v1.0.244 (the owner, 8 December: beside the language model
+           # Pav takes only its own tasks, as the storage's): taken also
+           # while Pav is kept for one test
+           "exclusive": True,
            "payload": {"task": task, "args": args, "share": found["share"],
                        "local": found["local"]}}
     answer: dict = {}
@@ -195,9 +279,21 @@ def ask(context, task: str, args: dict, cancelled, code: str,
 
     shown = [0.0]
 
+    reserved = [0.0]
+
     def stop() -> bool:
         if cancelled():
             return True
+        # v1.0.204: the host keeps free for the task until it took it
+        if not taken() and now() - reserved[0] >= RESERVE_S:
+            reserved[0] = now()
+            try:
+                reserve(queue, found["host"], job["id"])
+            except OSError:
+                pass
+        elif taken() and reserved[0]:
+            reserved[0] = 0.0
+            release(queue, found["host"])
         if now() - shown[0] >= PROGRESS_S:
             shown[0] = now()
             there = progress_of(queue.root, job["id"])
@@ -235,9 +331,13 @@ def ask(context, task: str, args: dict, cancelled, code: str,
 
     with update_hold.hold(queue.root / "commands", code,
                           t("storage_task_hold").format(task=task)):
-        work_queue.run_jobs(queue, [job], version, {JOB_KIND: run_round},
-                            lambda got: answer.update(got), stop,
-                            local_accept=lambda job: False, test=code)
+        try:
+            work_queue.run_jobs(queue, [job], version,
+                                {JOB_KIND: run_round},
+                                lambda got: answer.update(got), stop,
+                                local_accept=lambda job: False, test=code)
+        finally:
+            release(queue, found["host"])
     result = (answer.get("result") or {}).get("result")
     if result is None:
         logger.info(t("log_storage_task_self"), task, found["host"])

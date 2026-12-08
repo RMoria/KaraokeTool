@@ -37,6 +37,9 @@ def _sources() -> str:
         # template too (its texts stand as @key@)
         + list((ROOT / "private").rglob("*.py"))
         + list((ROOT / "private").rglob("*.sh.in"))
+        # v1.0.255: the public parts
+        + list((ROOT / "parts").rglob("*.py"))
+        + list((ROOT / "parts").rglob("*.sh.in"))
         + [ROOT / "KaraokeTool.py"]
         if p.name != "translations.py")
 

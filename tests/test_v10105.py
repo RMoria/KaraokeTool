@@ -485,7 +485,7 @@ _MAIN_KEY = "main-key-for-direct-tests"
 
 
 def _relay():
-    from private import relay
+    from parts import relay
     return relay
 
 
@@ -507,7 +507,7 @@ def _site(tmp_path_factory):
     docroot, data = base / "www", base / "data"
     docroot.mkdir()
     data.mkdir()
-    shutil.copy(root / "private" / "relay" / "web_relay" / "index.php",
+    shutil.copy(root / "parts" / "relay" / "web_relay" / "index.php",
                 docroot)
     (docroot / "config.php").write_text(
         "<?php\nconst KT_DATA = " + json.dumps(str(data)) + ";\n"

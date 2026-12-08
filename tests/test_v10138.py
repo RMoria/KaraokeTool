@@ -36,7 +36,7 @@ def test_the_board_keeps_what_it_read(monkeypatch) -> None:
 def test_the_status_is_written_beside_the_window() -> None:
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
-    rs = pytest.importorskip("private.remote_start")
+    rs = pytest.importorskip("parts.remote_start")
     source = inspect.getsource(rs.look)
     assert "threading.Thread" in source and "join(STATUS_WAIT_S)" in source
 

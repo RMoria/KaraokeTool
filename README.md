@@ -588,6 +588,60 @@ itself.
 | 1.0.68 | **Karaoke CDs straight into videos (C.4).** The picture of the disc drawn into a video in our colours (singer colours for a duet), on a background of choice, with our own intro and smooth letters - no text read, no project; chosen in the test panel (some discs or all). The reader of the discs reads smoothed letters (fewer reading errors); tests that were interrupted go on in the order they ran. |
 | 1.0.69 | **Install after the own round, the program's memory, a meter for new rounds.** "Update after current..." (or a command file): the program finishes its own round, installs the newest zip and starts again, with the tests going on; it logs its own memory, shows where it sits when it grows and takes no rounds of its own when it holds too much; the first finished round of a new kind sets the expected time for every computer; helpers through the web site stay visible in the program. |
 | 1.0.70 | **Memory measured on Windows, CD tests in portions.** The memory watch logs the program's memory from the start (and how much of it Python's own objects hold); C.2/C.3/C.4 never put more than a portion of rounds out at once; the start installs the text reader; lyrics of a disc are looked up without "(Remix)", "(Clean Version)" and the like, and clean discs are spelled as the lyrics. |
+| 1.0.255 | **Public parts.** Relay, command files and YouTube links public; generic colour reader, colour front and letters; C.16 waits for a card. |
+| 1.0.254 | **Every site's text.** C.17 fetches the missing versions with all helpers; sites weighted by how right they were; other versions settle words in doubt. |
+| 1.0.253 | **The language model, everywhere it fits.** The helper with the biggest card takes it; the model follows the card. |
+| 1.0.252 | **Model kept, colours.** llama.cpp and the model stay on Pav between rounds; every kind of round its own colour in the helper. |
+| 1.0.251 | **C.16 in shorter rounds.** 4,000 words a round (under the script limit); the model's progress reaches the helper window. |
+| 1.0.250 | **MainPC helps.** The program's computer takes light rounds beside the helpers, below the window. |
+| 1.0.249 | **Lanes and E.22.** A computer kept for one task closes its extra lanes; the helper shows the language model's progress in a colour of its own; E.22 learns the timing from the measurements. |
+| 1.0.248 | **E.21 and one aligner.** Problem words by aligning on the lyrics, repeats and counterparts; one shared module to lay a text on words read or heard. |
+| 1.0.247 | **Nothing read is lost.** Readings wait when the storage is away; the model's earlier answers marked; an emptied register never over its backup. |
+| 1.0.246 | **Register back.** M.5 no longer takes an unanswered storage for files gone; the register of before the night of 8 December restored; wrong titles of C.16 undone. |
+| 1.0.245 | **Model plus lyrics is two votes.** A word the language model chose as the lyrics have it is sure. |
+| 1.0.244 | **C.16 at night.** The program starts the language model's rounds itself around 02:00. |
+| 1.0.243 | **C.16.** The language model's rounds: titles cleaned, language of doubts, misspelt artists, a vote on open words; a site's own lines out of 21,740 lyrics. |
+| 1.0.242 | **E.20.** The language model on Pav measured on lyrics checks, language, artist names, turned names, cleaning lyrics and titles, the chorus and hearing. |
+| 1.0.241 | **Misspelt artists.** 336 looked over and put together (Elivs Presley), 8 wrong ones apart again, new names checked when they come in; E.18 keeps Pav reserved. |
+| 1.0.240 | **E.19 again.** Word asked in the song's language; without lyrics measured too; model and lyric word as second opinion; Pav no longer kept after E.18. |
+| 1.0.239 | **The review carried out.** 84 songs turned the right way round, orchestra versions under the real artist. |
+| 1.0.238 | **E.18 once.** An update waits for it; after a restart it waits for its own task instead of sending a second. |
+| 1.0.237 | **Help for problem words, names the right way round.** E.19 measures Word's spelling, a word list and a gap model; "Title - Artist" merged into the song; lyrics asked with title variants. |
+| 1.0.236 | **Times in the activity, a 7B model measured.** Each activity line begins with its time; E.18 tries Qwen2.5 7B on Pav. |
+| 1.0.235 | **One name per artist, all the work left.** Artists merged ("Gaynor, Gloria", "The Beatles", misspellings); no generic names in the site's top 20; index.php shows the numbers, the management at ?a=beheer; C.11 says all that is left. |
+| 1.0.234 | **Awake through updates.** A helper's update keeps the computer awake also without "Slaapstand uit"; E.18 finds the llama.cpp builds. |
+| 1.0.233 | **E.18 on the problem words.** The language model measured on words the readers got wrong and on lines split wrongly. |
+| 1.0.232 | **Whole lyrics, lyrics for all.** "Refrein x2" written out (new and in the register, M.9); C.15 looks up the lyrics of songs without; the capitals rules on every new CD result; helpers clear their own leftovers. |
+| 1.0.231 | **E.18 gets its pairs.** The lines of the chosen reference count as the song's lyrics. |
+| 1.0.230 | **A language model on Pav, measured.** E.18 keeps Pav for itself and measures a small model on its card against the word overlap. |
+| 1.0.229 | **A language from the text.** M.8 gives every song without a language the language of its read text or lyrics, when that is clear. |
+| 1.0.228 | **A small zip for the helpers.** The register, the update zips and the owner's own folders stay out of the program the web helpers fetch. |
+| 1.0.227 | **Web helpers keep their rounds.** A release the storage refuses goes through the site and no longer stops the sync; a helper that never found the laptop scans once an hour; M.3 puts old K.6 copies aside. |
+| 1.0.226 | **The web server takes the new login.** PHP may look in the spool of a new login of the storage (SME's PHPBaseDir). |
+| 1.0.225 | **Stop buttons that show they hold.** "Stop na huidige rondes" red in the program and on the helpers (also when set for everyone), taken back at a new start; no extra lane after a stop. |
+| 1.0.224 | **A safe place for the login of the shares.** User and password in the settings, kept protected by Windows; given to Windows here, to the web server and sealed to every helper of the share (M.7). |
+| 1.0.223 | **The songs in numbers on the web site.** Without a code `index.php` shows charts of the songs (no makers, no names of files or computers); the program sends the counts once an hour. |
+| 1.0.222 | **Helpers under the stop buttons.** Without a project the helpers take the place of the sound clusters, only as many lines as fit; nothing runs over the buttons any more. |
+| 1.0.221 | **More room without a project.** No sound clusters without a project: the stop buttons get room, the helpers more lines (fallback `config\gui_layout.json`); a helper shows its own version (1.0.221); a silent computer's rounds come back after 10 minutes. |
+| 1.0.220 | **The last song files in the database.** K.6/K.1/K.10 per video, C.8's discs and the languages of the CDs in the register (M.6, second sweep); the day copy of the register no longer goes through memory. |
+| 1.0.219 | **Everything kept of a song in the database only.** Readings, KaraFun finishes and lyrics are asked and kept in the register; the helpers, Pav and the tests look there too; M.6 brings the old files in once and puts them aside. |
+| 1.0.218 | **One database of the songs.** Artist, song, file, reading, lyrics, link and event in the register; what was in loose files brought in once (M.6). |
+| 1.0.217 | **No scan at the start of a test.** K.6 plans its run once and goes on with only the rest; the lists of videos and discs come from the library. |
+| 1.0.216 | **Text readers on the card** (Pav's GTX 1650, 2.25x), rounds for the card first on that computer, processor kept under 70 % while the card works (new helper version). E.16 went. |
+| 1.0.215 | **The library** in the register (M.5): every song once, every file a version, kind, language, kept up to date by the program. E.17 runs a script on a helper without a new version. The helpers' cards judged. |
+| 1.0.214 | E.16 sees Pav's card also from an extra lane. |
+| 1.0.213 | E.16 with onnxruntime-gpu 1.22 (CUDA 12) for Pav's GTX 1650. |
+| 1.0.212 | E.16 says why the card was not used; the detection models measured at their size. |
+| 1.0.211 | E.16: measures whether K.6's text readers would go faster on Pav's graphics card. |
+| 1.0.210 | C.14 fixed: a small word stays small (la, y, e were made capitals); the originals put back and set right again. |
+| 1.0.209 | **Past a day limit.** Downloads go on through helpers with another internet address, one per address (M.4). The Hugging Face models are looked at daily for newer versions (said, not fetched). |
+| 1.0.208 | C.14: names of more words (New York), songs in German left as they are, every word of I, more words for God. The helpers no longer copy nakijken, updates, beheer, archief (new helper version). |
+| 1.0.207 | Two tasks for Pav at once no longer block each other; the first free lane of Pav takes its task (new helper version). |
+| 1.0.206 | **C.14: capitals at 100 %.** Only where a sentence begins, names from a list, God the same over the song; Pav lists and sets right; new songs at 100 % get the rules too. |
+| 1.0.205 | The line goes on beside a test that went first. A task for Pav keeps Pav free until it began; longer time-outs. |
+| 1.0.204 | A waiting test asked to go first moves to the front and keeps that after a restart. |
+| 1.0.203 | **Letters measured right, K.6 lighter.** Letter sizes by the small letters, the measure lined up (glyphs3); K.6 first the videos not at 100 %, 8 lines of those at 100 %; a test that went first stays first after a restart. |
+| 1.0.202 | **K.6 without copies.** The helpers read the videos on the storage; 200 rounds ahead; the rounds of the K tests first. |
 | 1.0.201 | **The program clears up.** Commands taken away when done; old updates, logs and left-overs aside (M.3, daily). K.6 takes its videos from the register; the listing of the videos by Pav. |
 | 1.0.200 | **KaraFun letters as a reader.** Learned per font with case and place, read words sure or not, measured in K.6; trusted (99 % over 500 words) it is a third reader for K.1. K.13 no empty set. |
 | 1.0.199 | **KaraFun towards 100 %.** Readers that agree confirm a word; CD lines by Pav; what holds each video in the register; K.13 the fixed KaraFun yardstick. |

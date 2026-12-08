@@ -39,7 +39,7 @@ def test_a_stop_from_afar_forgets_the_tests(tmp_path) -> None:
         pytest.skip("private part left out")
     from types import SimpleNamespace
 
-    from private import remote_start
+    from parts import remote_start
 
     logs = tmp_path / "logs"
     logs.mkdir()

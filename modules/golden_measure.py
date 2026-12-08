@@ -85,11 +85,15 @@ def _disc_lines(videos_folder: Path, name: str) -> list[tuple[float, str]]:
     from . import cdg_done, cdg_text
 
     discs = Path(videos_folder) / "karaokecd"
-    for path in (cdg_text.folder_of(discs) / (name + ".json"),
-                 cdg_done.read_folder(discs) / (name + ".timing.json")):
+    # v1.0.219: the reading from the register, else the timing at 100 %
+    for path in (None, cdg_done.read_folder(discs) / (name + ".timing.json")):
         try:
-            found = json.loads(path.read_text(encoding="utf-8"))
+            found = cdg_text.raw(discs, discs / (name + ".cdg")) \
+                if path is None else json.loads(path.read_text(
+                    encoding="utf-8"))
         except (OSError, ValueError):
+            continue
+        if not found:
             continue
         lines = (found.get("song") or found).get("lines") or []
         return [(float(line.get("start") or 0), " ".join(
@@ -107,11 +111,7 @@ def _video_lines(context, videos_folder: Path, name: str
     for video in karafun_check.karafun_videos(videos_folder):
         if video.stem == name:
             key = video_trial.video_key(videos_folder, video)
-            try:
-                lines = json.loads(karafun_check._kept_path(queue, key)
-                                   .read_text(encoding="utf-8"))["lines"]
-            except (OSError, ValueError, KeyError):
-                lines = None
+            lines = (karafun_check.finish_of(queue, key) or {}).get("lines")
             break
     if lines is None:
         try:

@@ -53,6 +53,9 @@ logger = logging.getLogger(__name__)
 
 _ROOT = Path(__file__).resolve().parents[1]
 FOLDER = _ROOT / "private"
+#: v1.0.255: parts that load the same way but go out with the program
+#: (the work queue over the internet, the command files, YouTube links).
+PUBLIC = _ROOT / "parts"
 #: Set to load nothing.
 OFF_VARIABLE = "KT_NO_PRIVATE"
 
@@ -85,6 +88,10 @@ class Registry:
     #: v1.0.84: parts that could not load because a part they need is
     #: missing (name -> the missing ones).
     missing: dict = field(default_factory=dict)
+    #: v1.0.255: where each part lies (name -> folder).
+    paths: dict = field(default_factory=dict)
+    #: v1.0.255: the private parts among :attr:`loaded`.
+    private: list[str] = field(default_factory=list)
 
 
 _registry: Registry | None = None
@@ -115,8 +122,13 @@ def reset() -> None:
         _registry = None
 
 
+def public_folder() -> Path:
+    return PUBLIC
+
+
 def installed() -> bool:
-    return bool(registry().loaded)
+    """Is a private part there (v1.0.255: the public parts do not count)."""
+    return bool(registry().private)
 
 
 def part_info(path: Path) -> dict:
@@ -181,7 +193,7 @@ def manual_pieces(language: str) -> list[tuple[str, str]]:
     out = []
     reg = registry()
     for name in reg.loaded:
-        path = folder() / name
+        path = reg.paths.get(name) or folder() / name
         info = reg.parts.get(name) or {}
         titles = info.get("title") or {}
         text = ""
@@ -199,22 +211,65 @@ def manual_pieces(language: str) -> list[tuple[str, str]]:
     return out
 
 
+def shadowed(public: Path | None = None, base: Path | None = None
+             ) -> list[Path]:
+    """v1.0.255: a part that went public still lying in ``private`` (an
+    install of an older private zip) goes aside, beside the program in
+    ``_to_delete`` (never deleted; on a helper it is removed), so only the
+    public one loads."""
+    import shutil
+    import time
+
+    public = Path(public or PUBLIC)
+    base = Path(base or folder())
+    moved = []
+    names = {path.name for path in part_folders(public)}
+    aside = base.parent.parent / "_to_delete" / \
+        f"private_now_public_{time.strftime('%Y%m%d_%H%M%S')}"
+    helper = bool(os.environ.get("KT_HELPER_HOME"))
+    for path in part_folders(base):
+        if path.name in names:
+            try:
+                if helper:
+                    # a helper keeps no folder to throw away: the old
+                    # copy came from the share and is gone there too
+                    shutil.rmtree(path)
+                else:
+                    aside.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(path), str(aside / path.name))
+                moved.append(path)
+            except OSError:
+                pass
+    return moved
+
+
 def _load() -> Registry:
     found = Registry()
+    bases = []
+    if (PUBLIC / "__init__.py").is_file():
+        bases.append(PUBLIC)
     base = folder()
-    if not enabled() or not (base / "__init__.py").is_file():
+    if enabled() and (base / "__init__.py").is_file():
+        bases.append(base)
+        try:
+            moved = tidy_old_layout(base) + shadowed(PUBLIC, base)
+            if moved:
+                logger.info(t("log_plugins_old_layout"), len(moved))
+        except OSError:
+            pass
+    if not bases:
         return found
-    parent = str(base.parent)
-    if parent not in sys.path:
-        sys.path.insert(0, parent)
-    try:
-        moved = tidy_old_layout(base)
-        if moved:
-            logger.info(t("log_plugins_old_layout"), len(moved))
-    except OSError:
-        pass
-    folders = part_folders(base)
-    present = {path.name for path in folders}
+    for place in bases:
+        parent = str(place.parent)
+        if parent not in sys.path:
+            sys.path.insert(0, parent)
+    folders = []
+    for place in bases:
+        for path in part_folders(place):
+            if path.name not in found.paths:
+                found.paths[path.name] = path
+                folders.append(path)
+    present = set(found.paths)
     for path in folders:
         found.parts[path.name] = part_info(path)
     for path in folders:
@@ -226,7 +281,7 @@ def _load() -> Registry:
             logger.warning(t("log_plugin_needs"), path.name,
                            ", ".join(lacking))
             continue
-        name = f"{base.name}.{path.name}"
+        name = f"{path.parent.name}.{path.name}"
         try:
             module = importlib.import_module(name)
             from . import translations
@@ -236,6 +291,8 @@ def _load() -> Registry:
             if callable(register):
                 register(found)
             found.loaded.append(path.name)
+            if path.parent != PUBLIC:
+                found.private.append(path.name)
         except Exception:  # noqa: BLE001 - one plug-in, not the program
             logger.exception(t("log_plugin_failed"), path.name)
     if found.loaded:

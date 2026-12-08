@@ -104,6 +104,7 @@ def traced_mb() -> float | None:
 
 
 _OWN = (os.sep + "modules" + os.sep, os.sep + "private" + os.sep,
+        os.sep + "parts" + os.sep,
         os.sep + "tools" + os.sep)
 
 

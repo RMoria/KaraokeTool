@@ -106,6 +106,11 @@ STALE_S = 1800.0
 #: v1.0.100: a claim whose worker went on to other things comes back
 #: after this long without a beat.
 ORPHAN_S = 180.0
+#: v1.0.221 (the owner, 4 December: Ede-I fell asleep during an update,
+#: the Ninkears are off at night): a claim whose computer said nothing at
+#: all - no beat and no status - for this long comes back (not only after
+#: :data:`STALE_S`).
+GONE_S = 600.0
 #: v1.0.100: a .tmp file in the queue this old is a leftover.
 TMP_LEFTOVER_S = 3600.0
 #: v1.0.28: how often a working worker writes its status (what it does,
@@ -135,6 +140,10 @@ STOP_HELPERS = "stop_helpers.json"
 #: "before" | "", "moment": <for before>, "at": <when>}``. Never removed
 #: (the web site would keep a removed file): taken back is command "".
 HELPERS_COMMAND = "helpers_command.json"
+#: v1.0.230 (the owner, 4 December: the LLM test on Pav alone, no other
+#: lanes or tasks beside it): a computer kept for the rounds marked
+#: ``exclusive``; it lapses after its ``until``.
+RESERVED = "reserved.json"
 HELPER_COMMANDS = ("stop", "finish", "before")
 
 
@@ -205,7 +214,20 @@ def _write_json(path: Path, data) -> None:
     spare = path.with_name(path.name + f".{os.getpid()}.tmp")
     spare.write_text(json.dumps(data, ensure_ascii=False, default=_plain),
                      encoding="utf-8")
-    os.replace(spare, path)
+    # v1.0.230 (4 December: order.json refused now and then - a helper
+    # was reading it at that moment): a few short tries
+    for attempt in range(5):
+        try:
+            os.replace(spare, path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                try:
+                    spare.unlink()
+                except OSError:
+                    pass
+                raise
+            time.sleep(0.2 * (attempt + 1))
 
 
 def _text(key: str) -> str:
@@ -619,6 +641,29 @@ class Queue:
         except OSError:
             pass
 
+    def reserve(self, host: str, code: str, hours: float) -> None:
+        """v1.0.230: ``host`` only for the rounds marked ``exclusive``
+        (``""``: free again)."""
+        if not host:
+            try:
+                (self.root / RESERVED).unlink()
+            except OSError:
+                pass
+            return
+        _write_json(self.root / RESERVED, {
+            "host": host, "code": code, "until": time.time() + hours * 3600})
+
+    def reserved(self) -> dict | None:
+        try:
+            found = json.loads((self.root / RESERVED).read_text(
+                encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(found, dict) or not found.get("host") or \
+                float(found.get("until") or 0) < time.time():
+            return None
+        return found
+
     def helpers_command(self, since: float) -> dict | None:
         """The command for the helpers, when it was written after
         ``since`` (on the share's clock, as :meth:`helpers_asked_to_stop`);
@@ -937,7 +982,10 @@ class Queue:
                 self._clear_claim(job)
                 seen.pop(job, None)
                 continue
-            if now - last[1] >= STALE_S:
+            gone = STALE_S > now - last[1] >= GONE_S and \
+                not (self.claimed / f"{job}.answered").exists() and \
+                self._holder_gone(beat)
+            if now - last[1] >= STALE_S or gone:
                 stored = _read_json(path)
                 stored = stored if isinstance(stored, dict) else {}
                 if self._run_over(stored.get("run")):
@@ -956,7 +1004,7 @@ class Queue:
                     back.append(job)
                 except OSError:
                     continue
-                self._say_back(job, beat, "silent")
+                self._say_back(job, beat, "gone" if gone else "silent")
                 self._forget_beat(job)
                 self._unmark_twins(job)
                 seen.pop(job, None)
@@ -983,7 +1031,8 @@ class Queue:
         logging.getLogger(__name__).info(
             _text("log_round_back"), label, beat.get("worker") or "?",
             _text({"moved_on": "round_back_moved_on",
-                   "silent": "round_back_silent"}[why]))
+                   "silent": "round_back_silent",
+                   "gone": "round_back_gone"}[why]))
 
     def fail_orphaned_pinned(self, silent_s: float = PINNED_SILENT_S
                              ) -> list[str]:
@@ -1049,6 +1098,24 @@ class Queue:
         except OSError:
             return False
         return time.time() - max(moments) >= STALE_S
+
+    def _holder_gone(self, beat: dict) -> bool:
+        """v1.0.221: is the computer of the worker that holds this claim
+        silent - none of its lanes said anything lately (asleep, off)?"""
+        holder = str(beat.get("worker") or "")
+        if not holder or holder.endswith(OWN_LANE):
+            return False
+        host = host_of(holder)
+        try:
+            statuses = self._holders
+        except AttributeError:
+            statuses = None
+        if statuses is None or time.monotonic() - statuses[0] > 30:
+            statuses = (time.monotonic(), {
+                str(status.get("worker", "")): status
+                for status in self.active_workers()})
+            self._holders = statuses
+        return not any(host_of(worker) == host for worker in statuses[1])
 
     def _holder_moved_on(self, beat: dict, path: Path) -> bool:
         """Is the worker that holds this claim alive and on something
@@ -1556,6 +1623,20 @@ class Queue:
             ordered = weight_order(found, weights, top,
                                    self.busy_by_run()
                                    if _shared_place(found) else None)
+        # v1.0.216 (the owner, 3 December: "Rondes die op de kaart kunnen
+        # krijgen voorrang die pc"): the lane with the card takes the
+        # rounds for the card first
+        if os.environ.get("KT_CARD_LANE") == "1":
+            ocr_card = os.environ.get("KT_OCR_ON_CARD") == "1"
+            ordered = [item for item in ordered
+                       if card_job(item[4], ocr_card)] + \
+                [item for item in ordered
+                 if not card_job(item[4], ocr_card)]
+        # v1.0.230: a computer kept for one test takes only its rounds
+        kept = self.reserved()
+        if kept and host_of(worker).lower() == kept["host"].lower():
+            ordered = [item for item in ordered
+                       if item[4].get("exclusive")]
         # a check of this very computer (``for``) is no round of a test:
         # it is done when it comes, not after the work it would check
         ordered = [item for item in ordered if item[4].get("for")
@@ -2027,6 +2108,8 @@ class Queue:
                         {"worker": worker, "host": host_name(),
                          "state": state, "device": device, "done": done,
                          "job": (job or {}).get("label", ""),
+                         # v1.0.249: a task the computer is kept for
+                         "exclusive": bool((job or {}).get("exclusive")),
                          "class": job_class(job) if job else "",
                          # v1.0.57 (B774): when the round began
                          "since": (job or {}).get("began_at"),
@@ -2728,6 +2811,43 @@ def _mtime(path: Path) -> float:
 
 def _safe(name: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
+
+
+#: v1.0.216: what makes a round one for the card: a separation, and (on a
+#: computer whose text readers run on the card) the rounds of PARSeq.
+CARD_NEEDS = frozenset({"demucs", "roformer"})
+OCR_CARD_NEEDS = frozenset({"parseq"})
+
+
+def ocr_on_card() -> bool:
+    """Has this computer the readers' onnxruntime of the card?"""
+    from importlib import metadata
+
+    try:
+        metadata.version("onnxruntime-gpu")
+        return True
+    except metadata.PackageNotFoundError:
+        return False
+
+
+def card_job(job: dict, ocr_card: bool = False) -> bool:
+    """B646 / v1.0.216: does this round go faster on the card? A
+    separation does; the text readers do on a card computer that has
+    their onnxruntime (Pav's GTX 1650: 2.25x); a render and the rest are
+    processor work."""
+    needs = set(job.get("needs") or ())
+    if "processor" in needs:
+        return False
+    return bool(needs & CARD_NEEDS) or \
+        (ocr_card and bool(needs & OCR_CARD_NEEDS))
+
+
+def meant_for(job: dict, worker: str) -> bool:
+    """v1.0.207: whether the round is meant for this worker's computer
+    (``for``: a computer, not one lane of it)."""
+    target = str(job.get("for") or "").strip().lower()
+    return bool(target) and "," not in target and \
+        target == host_of(worker).lower()
 
 
 def host_of(worker: str) -> str:
@@ -3492,6 +3612,20 @@ def _helper_for(queue: "Queue", job: dict) -> bool:
 _CHILD_CRASH_FILE = None
 
 
+def _below_normal() -> None:
+    """v1.0.250: a round of the program's own runs below the window (the
+    owner: the window and the stop button first)."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x4000)
+    except Exception:  # noqa: BLE001 - then at normal priority
+        pass
+
+
 def _child_start() -> None:
     """v1.0.27: a process of the pool writes its stacks into the
     program's crash log when it dies natively (``KT_CRASH_LOG``, set by
@@ -3499,6 +3633,7 @@ def _child_start() -> None:
     within seconds, without a word."""
     global _CHILD_CRASH_FILE
     _own_numba_cache()
+    _below_normal()
     path = os.environ.get("KT_CRASH_LOG")
     if not path:
         return
@@ -4675,6 +4810,16 @@ HEAVY_HELPERS = 2
 _HELPERS_SEEN = {"at": 0.0, "count": 0}
 
 
+#: v1.0.250: the rounds the program's computer takes itself beside the
+#: helpers (light, little processor: lyrics, reading and finishing a disc,
+#: finishing a video).
+LIGHT_HERE = frozenset({"lyrics", "cdg:read", "cdg:finish", "vid:finish"})
+
+
+def light_round(job: dict) -> bool:
+    return job_class(job) in LIGHT_HERE
+
+
 def _helpers_there(queue: "Queue") -> int:
     """How many other computers' lanes said something lately (looked at
     once a minute)."""
@@ -5368,8 +5513,10 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
         # work goes on - let it do fewer rounds itself): a heavy round is
         # left to the helpers while at least HEAVY_HELPERS of them are there.
         # v1.0.156 (the owner: first the window and the stop button, then
-        # handing out rounds, own rounds last): every round is, then
-        if _helpers_there(queue) >= HEAVY_HELPERS:
+        # handing out rounds, own rounds last): every round is, then -
+        # v1.0.250 (the owner, 8 December: the program's computer only
+        # hands out, it could do light rounds too): except a light one
+        if _helpers_there(queue) >= HEAVY_HELPERS and not light_round(job):
             return False
         return job.get("id") not in crashed_here and local_accept(job)
 
@@ -5394,11 +5541,15 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
                 pause_now()
             while not broken[0] and not finishing() and \
                     not pausing() and \
-                    len(running) < local_lanes and (
-                    may_work_here(queue) or helpers_idle(queue)) and \
-                    not helper_could_take(queue) and \
+                    len(running) < local_lanes and \
                     not resting():                        # v1.0.81/82
-                job, _newer = smart.claim(version, local_accept)
+                # v1.0.250: with the helpers at work, light rounds only
+                free = (may_work_here(queue) or helpers_idle(queue)) and \
+                    not helper_could_take(queue)
+                job, _newer = smart.claim(
+                    version, local_accept if free else
+                    (lambda found: local_accept(found) and
+                     light_round(found)))
                 if job is None:
                     break
                 on_local(job)

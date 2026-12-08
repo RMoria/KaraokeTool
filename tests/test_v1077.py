@@ -82,9 +82,12 @@ def test_a_complete_disc_gets_its_timing_and_moves(tmp_path) -> None:
         {"file": "Other.cdg", "complete": ""}])
     target = tmp_path / "karaokecd_read"
     assert moved == [disc.name]
+    # v1.0.219: the reading goes along in the register, the move is an
+    # event there (no verplaatst.csv)
     assert sorted(p.name for p in target.iterdir()) == [
-        "Artist - Song.cdg", "Artist - Song.json", "Artist - Song.mp3",
-        "Artist - Song.timing.json", "Artist - Song.txt", "verplaatst.csv"]
+        "Artist - Song.cdg", "Artist - Song.mp3",
+        "Artist - Song.timing.json", "Artist - Song.txt"]
+    assert cdg_text.raw(target, target / "Artist - Song.cdg")["song"]
     timing = json.loads((target / "Artist - Song.timing.json").read_text(
         encoding="utf-8"))
     assert timing["lines"][0]["start"] == 1.0 and \

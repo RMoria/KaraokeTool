@@ -70,6 +70,15 @@ def running(code: str, done: int | None = None, total: int | None = None,
         entry["at"] = time.time()
 
 
+def after(code: str, count: int) -> None:
+    """v1.0.235 (the owner, 7 December: "Geef bij C.11 het volledige nog
+    te doen werk. De 1000 komt van de rondes van 500"): how many items wait
+    beyond what the block counts now (the portions not taken yet); the
+    block then says what is left in all."""
+    with _LOCK:
+        _entry(str(code))["after"] = max(0, int(count))
+
+
 #: v1.0.114: told when a test gets its run number (the window says it).
 _LISTENERS: list = []
 
@@ -109,7 +118,8 @@ def name_of(entry: dict) -> str:
 def done(code: str) -> None:
     with _LOCK:
         entry = _entry(str(code))
-        entry.update(state=DONE, left_s=0.0, phase="", at=time.time())
+        entry.update(state=DONE, left_s=0.0, phase="", at=time.time(),
+                     after=0)
 
 
 def forget(code: str) -> None:
@@ -232,6 +242,9 @@ def chip_text(entry: dict) -> str:
     if total:
         share = int(100 * min(entry.get("done", 0), total) / total)
         parts.append(f"{entry.get('done', 0)}/{total} ({share}%)")
+    if entry.get("after"):
+        parts.append(t("board_left_in_all").format(
+            left=max(0, total - entry.get("done", 0)) + entry["after"]))
     seconds, rough = estimate(entry)
     if seconds:
         parts.append(("± " if rough else "") + duration_text(seconds))

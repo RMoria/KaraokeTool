@@ -36,7 +36,7 @@ def test_the_share_says_its_helper_version(tmp_path) -> None:
 
 
 def test_the_web_site_offers_the_helper_version() -> None:
-    text = (ROOT / "private" / "relay" / "__init__.py").read_text(
+    text = (ROOT / "parts" / "relay" / "__init__.py").read_text(
         encoding="utf-8")
     if "start_publisher" not in text:
         return

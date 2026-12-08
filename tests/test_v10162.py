@@ -43,7 +43,7 @@ def test_the_last_line_sung_again_is_kept() -> None:
 
 def test_every_helper_of_the_share_gets_its_own_key(tmp_path,
                                                     monkeypatch) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     queue = work_queue.Queue(tmp_path / "kt_work").ensure()
     queue.register_helper("BarWin10", {"via": "share"})
     queue.register_helper("Ninkear", {"via": "web"})

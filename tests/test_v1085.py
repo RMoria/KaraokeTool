@@ -52,7 +52,7 @@ def test_the_helper_keeps_every_site(tmp_path) -> None:
 
 
 def test_the_web_installer_keeps_a_backup() -> None:
-    php = (ROOT / "private" / "relay" / "web_relay" / "index.php")
+    php = (ROOT / "parts" / "relay" / "web_relay" / "index.php")
     if not php.is_file():
         pytest.skip("private parts not here")
     text = php.read_text(encoding="utf-8")
@@ -67,7 +67,7 @@ def test_the_helper_reads_the_address_at_every_look() -> None:
 
 
 def test_the_program_switches_sites(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     raw = {"url": "https://groenzwartereiger.nl/karaoketool/",
            "key": "k1", "helper_key": "h1", "enabled": True,
            "server": {"data": "/mnt/old"}}

@@ -51,13 +51,13 @@ def test_the_main_lines_come_last() -> None:
     source = Path(media_mirror.__file__).read_text(encoding="utf-8")
     assert source.rstrip().endswith("sys.exit(3)")
     assert source.index('if __name__ == "__main__"') > \
-        source.index("def login(")
+        source.index("def _answers(")
 
 
 @pytest.mark.skipif(os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"),
                     reason="private part left out")
 def test_a_refusing_site_is_tried_every_hour(tmp_path) -> None:
-    from private import relay
+    from parts import relay
 
     class Site:
         seen = "1.0.179"

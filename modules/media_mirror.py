@@ -33,10 +33,8 @@ small copies of the videos (``video_clips``). Then every file here that
 is there the same is removed here; what is not there yet waits for the
 next copy. An unreachable storage is tried again at the next copy (at
 every start and every hour), until done or ``"enabled": false``.
-**The login** (:func:`login`): ``config/storage_login.json`` (user and
-password, from the settings) is given to Windows for the storage when it
-does not answer; the program puts it in its work folder for the helpers
-of the share (never on the web site, never in a log).
+**The login** (v1.0.224: :mod:`modules.storage_login`, kept safe): given
+to Windows for the storage when it does not answer.
 """
 from __future__ import annotations
 
@@ -292,7 +290,10 @@ def main(argv=None) -> int:
         test_child._build_context({"root": str(root)})).sources
     logger.info(t("log_mirror_begins"), target,
                 ", ".join(str(folder) for folder in sources.values()))
-    login(paths.config_dir, target)
+    # v1.0.224: the saved login, kept safe (modules.storage_login)
+    from . import storage_login
+
+    storage_login.reconnect(paths.config_dir, target)
     try:
         Path(target).mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -400,7 +401,6 @@ def stop() -> None:
 # -------------------------------------------------- v1.0.177: the move
 
 MOVE = "storage_move.json"
-LOGIN = "storage_login.json"
 #: The groups that move together, by their names on the storage.
 GROUPS = {"media": ("karaokevideo",) + READ_FOLDERS, "clips": (CLIPS,)}
 
@@ -520,47 +520,11 @@ def move(sources: dict[str, Path], target: str, config_dir: Path,
     return freed
 
 
-def login_of(folder: Path) -> dict:
-    try:
-        found = json.loads((Path(folder) / LOGIN).read_text(
-            encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return found if isinstance(found, dict) and found.get("user") else {}
-
-
 def share_of(target: str) -> str:
     """``\\\\server\\share`` of a path on the storage."""
     parts = [part for part in str(target).replace("/", "\\").split("\\")
              if part]
     return "\\\\" + "\\".join(parts[:2]) if len(parts) >= 2 else ""
-
-
-def login(folder: Path, target: str | None, run=None) -> bool:
-    """Give Windows the user and password of ``folder/storage_login.json``
-    for the storage when it does not answer. Never logs the password."""
-    found = login_of(folder)
-    if not found or not sys.platform.startswith("win"):
-        return False
-    share = share_of(target) if target else str(found.get("share") or "")
-    if not share or _answers(share):
-        return False
-    from . import proc
-
-    run = run or (lambda args: subprocess.run(
-        args, capture_output=True, text=True, errors="replace", timeout=60,
-        **proc.no_window_kwargs()))
-    try:
-        result = run(["net", "use", share, str(found.get("password") or ""),
-                      f"/user:{found['user']}", "/persistent:yes"])
-    except (OSError, subprocess.SubprocessError):
-        logger.warning(t("log_storage_login_failed"), share)
-        return False
-    good = getattr(result, "returncode", 1) == 0
-    (logger.info if good else logger.warning)(
-        t("log_storage_login") if good else t("log_storage_login_failed"),
-        share)
-    return good
 
 
 def _answers(path: str, wait_s: float = 8.0) -> bool:
@@ -576,23 +540,6 @@ def _answers(path: str, wait_s: float = 8.0) -> bool:
     thread.start()
     thread.join(wait_s)
     return bool(found and found[0])
-
-
-def publish_login(config_dir: Path, queue_root: Path) -> None:
-    """The login for the helpers of the share, in the work folder (the
-    relay never sends this file)."""
-    found = login_of(config_dir)
-    path = Path(queue_root) / LOGIN
-    try:
-        if found:
-            found["share"] = share_of(target_of(config_dir) or "")
-            path.write_text(json.dumps(found), encoding="utf-8")
-        elif path.exists():
-            path.unlink()
-    except OSError:
-        pass
-
-
 
 
 # ------------------------------------------- v1.0.182: M.1 in the window

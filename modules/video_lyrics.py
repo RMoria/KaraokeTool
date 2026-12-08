@@ -516,7 +516,10 @@ OCR_ENGINES = ("rapid1", "rapid3", "rapid3_latin", "parseq", "together")
 
 
 def make_ocr(kind: str = "rapid1") -> Ocr:
-    """A text reader by name."""
+    """A text reader by name (v1.0.216: on the card in a round there)."""
+    from . import ocr_card
+
+    ocr_card.use_card_if_asked()
     if kind == "rapid1":
         return RapidOcr()
     if kind in ("rapid3", "rapid3_latin"):

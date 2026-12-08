@@ -376,7 +376,7 @@ def listing(collection: str) -> dict:
 
 
 def check(collection: str, discs_folder: str, ours: list,
-          names: list) -> dict:
+          names: list, readings: bool = True) -> dict:
     """v1.0.198: a task for the computer of the storage - the discs
     ``names`` (new or changed) looked at once: a double of ours (moved
     aside), waiting (a disc of its name is ours), or read and kept (and
@@ -396,7 +396,7 @@ def check(collection: str, discs_folder: str, ours: list,
                     files, collection / SHA_FILE, only=names)
     moved = {item["file"]: item["same_as"] for item in found}
     taken = {disc.name.lower() for disc in mine}
-    kept = cdg_text.kept_stems(discs_folder)
+    kept = cdg_text.kept_stems(discs_folder) if readings else set()
     rows = {}
     for number, name in enumerate(names, 1):
         if number % 2000 == 0:
@@ -415,6 +415,8 @@ def check(collection: str, discs_folder: str, ours: list,
                "double_of": ""}
         if name.lower() in taken:
             row["reason"] = WAITING
+        elif not readings:
+            row["reason"] = ASK
         else:
             row["reason"] = cdg_text.kept_reason(
                 discs_folder, disc, cdg.READER_VERSION) \
@@ -425,6 +427,33 @@ def check(collection: str, discs_folder: str, ours: list,
                     "complete") or ""
         rows[name] = row
     return {"rows": rows, "doubles": found}
+
+
+#: v1.0.219: a reason the program's computer fills in from the register.
+ASK = "?"
+
+
+def read_reasons(collection: Path, discs_folder: Path, rows: dict) -> int:
+    """v1.0.219: for the rows the computer of the storage left (:data:`ASK`)
+    whether the disc was read and kept (and complete), from the register;
+    how many."""
+    from . import cdg, cdg_text
+
+    count = 0
+    for name, row in rows.items():
+        if row.get("reason") != ASK:
+            continue
+        disc = Path(collection) / name
+        row["reason"] = cdg_text.kept_reason(
+            discs_folder, disc, cdg.READER_VERSION,
+            now={"size": int(row["size"]),
+                 "mtime": round(float(row["mtime"]), 1)})
+        if not row["reason"]:
+            reading = cdg_text.raw(discs_folder, disc) or {}
+            row["complete"] = (reading.get("compare") or {}).get(
+                "complete") or ""
+        count += 1
+    return count
 
 
 def register(context, cancelled) -> tuple[Path, list[dict]]:
@@ -467,12 +496,13 @@ def register(context, cancelled) -> tuple[Path, list[dict]]:
                         "discs_folder": str(discs_folder),
                         "ours": [str(discs_folder),
                                  str(cdg_done_read(discs_folder))],
-                        "names": sorted(new)}
+                        "names": sorted(new), "readings": False}
                 got = storage_host.ask(context, "c11_check", args,
                                        cancelled, CODE)
                 if got is None:
                     got = check(**args)
                 rows = dict(got.get("rows") or {})
+                read_reasons(collection, discs_folder, rows)
                 spoken = cdg_survey.load_languages(discs_folder)
                 for name, row in rows.items():
                     if spoken.get(name):
@@ -718,6 +748,10 @@ def run(context, report, cancelled) -> str:
     rest = list(everything[len(chosen):])
     names = [name]
     going = [list(chosen)]
+    # v1.0.235: the block says all that is left, not only these portions
+    from . import test_board
+
+    test_board.after(CODE, len(rest))
 
     # v1.0.190: the interim pass - now (what was read so far) and every
     # INTERIM_EVERY portions
@@ -729,6 +763,7 @@ def run(context, report, cancelled) -> str:
             return []
         part, next_name, _left = portions.take(queue_root, CODE, rest, size)
         del rest[:len(part)]
+        test_board.after(CODE, len(rest))
         names.append(next_name)
         going.append(list(part))
         if len(going) % INTERIM_EVERY == 1:
@@ -742,8 +777,11 @@ def run(context, report, cancelled) -> str:
         def kept_one(disc) -> None:
             from . import cdg
 
+            from . import __version__
+
             song_db.tick(path, song_db.COLLECTION, disc.name, reason="",
-                         reader=cdg.READER_VERSION, read_at=time.time())
+                         reader=cdg.READER_VERSION, read_at=time.time(),
+                         version=__version__)
 
         def failed_one(disc) -> None:
             song_db.tick(path, song_db.COLLECTION, disc.name, reason=FAILED)

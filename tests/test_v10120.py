@@ -177,7 +177,7 @@ def test_the_storage_watch_waits_three_looks() -> None:
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
     root = Path(__file__).resolve().parents[1]
-    script = (root / "private" / "relay" / "server_setup.sh.in").read_text(
+    script = (root / "parts" / "relay" / "server_setup.sh.in").read_text(
         encoding="utf-8")
     assert "kt_nas_fails" in script and 'MAILTO=\\"\\"' in script
     assert "TimeoutSec=180" in script and "/sbin/e-smith" in script

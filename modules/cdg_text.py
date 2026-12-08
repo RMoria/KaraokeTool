@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Sequence
@@ -58,22 +59,56 @@ def folder_of(discs_folder: Path) -> Path:
     return Path(discs_folder) / FOLDER
 
 
+def place_of(discs_folder) -> str:
+    """v1.0.219: the place of the readings of a folder of discs in the
+    register (:mod:`modules.song_store`): ``karaokecd``,
+    ``karaokecd_read`` (beside the discs at 100 %) or ``collection``."""
+    name = Path(str(discs_folder).replace("\\", "/")).name.lower()
+    return name if name in _PLACES else "collection"
+
+
+#: The places with a name of their own (C.9's new readings: ``nacontrole``
+#: under ``karaokecd_read``); a reading put aside: :data:`ASIDE`.
+_PLACES = ("karaokecd", "karaokecd_read", "nacontrole")
+_BESIDE = ("karaokecd_read", "nacontrole")
+ASIDE = "aside"
+
+
+def _legacy_path(discs_folder: Path, disc: Path) -> Path:
+    """Where a reading was kept as a file before v1.0.219."""
+    if place_of(discs_folder) in _BESIDE:
+        return Path(discs_folder) / (Path(disc).stem + ".json")
+    return folder_of(discs_folder) / (Path(disc).stem + ".json")
+
+
 def kept_stems(discs_folder: Path) -> set[str]:
-    """v1.0.183: the names of the discs that have a kept reading, from one
-    listing of the folder."""
+    """v1.0.183: the names of the discs that have a kept reading (v1.0.219:
+    from the register)."""
     import os
 
-    try:
-        return {entry.name[:-5] for entry in os.scandir(folder_of(
-            discs_folder)) if entry.name.endswith(".json")}
-    except OSError:
-        return set()
+    from . import song_store
+
+    found = {Path(name).stem for name in
+             song_store.names(place_of(discs_folder))}
+    if song_store.legacy():
+        folder = discs_folder if place_of(discs_folder) in _BESIDE \
+            else folder_of(discs_folder)
+        try:
+            found |= {entry.name[:-5] for entry in os.scandir(folder)
+                      if entry.name.endswith(".json")
+                      and not entry.name.endswith(".timing.json")}
+        except OSError:
+            pass
+    return found
 
 
 def paths(discs_folder: Path, disc: Path) -> tuple[Path, Path]:
+    """The reading's file of before (v1.0.219: in the register now) and
+    the karaoke text beside the discs (a file still: the owner may change
+    it)."""
     place = folder_of(discs_folder)
-    return place / (Path(disc).stem + ".json"), place / (Path(disc).stem
-                                                         + ".txt")
+    return _legacy_path(discs_folder, disc), \
+        place / (Path(disc).stem + ".txt")
 
 
 def _digest(path: Path) -> str:
@@ -89,12 +124,47 @@ def stamp(disc: Path) -> dict:
     return {"size": info.st_size, "mtime": round(info.st_mtime, 1)}
 
 
+def _keep(discs_folder: Path, disc: Path, data: dict, source: str,
+          at=None) -> bool:
+    """A reading into the register, with what says what it is of."""
+    from . import song_store
+
+    mark = data.get("disc") or {}
+    song = data.get("song") if isinstance(data.get("song"), dict) else {}
+    return song_store.put(
+        place_of(discs_folder), Path(disc).name, data, source,
+        size=mark.get("size"), mtime=mark.get("mtime"),
+        reader=str(data.get("reader_version") or ""),
+        lines=len(song.get("lines") or []), at=at)
+
+
+def raw(discs_folder: Path, disc: Path) -> dict | None:
+    """v1.0.219: the kept reading of ``disc`` as it is (no look at whether
+    the disc changed): from the register; until M.6 swept the files of
+    before in, from its file once (then into the register)."""
+    from . import song_store
+
+    place, name = place_of(discs_folder), Path(disc).name
+    found = song_store.get(place, name)
+    if found is not None or not song_store.legacy() or \
+            song_store.known(place, name):
+        return found if isinstance(found, dict) else None
+    target = _legacy_path(discs_folder, disc)
+    try:
+        found = json.loads(target.read_text(encoding="utf-8"))
+        moment = target.stat().st_mtime
+    except (OSError, ValueError):
+        return None
+    if not isinstance(found, dict):
+        return None
+    _keep(discs_folder, disc, found, "file", at=moment)
+    return found
+
+
 def is_kept(discs_folder: Path, disc: Path, reader: str = "") -> bool:
     """v1.0.81: was ``disc`` read and kept (as :func:`load` would find
-    it), from the head of the kept file only - the disc's stamp and the
-    reader's version come first in it. C.3 read 1.5 GB of kept readings
-    to know which discs to read (16 minutes at its start on 22 October,
-    the helpers waiting)."""
+    it), without opening the reading (v1.0.219: what the register says of
+    it)."""
     return not kept_reason(discs_folder, disc, reader)
 
 
@@ -103,34 +173,49 @@ NOT_READ, UNREADABLE, NO_LINES, OTHER_DISC, OLD_READER = \
     "none", "unreadable", "no_lines", "stamp", "reader"
 
 
-def kept_reason(discs_folder: Path, disc: Path, reader: str = "") -> str:
+def _head(discs_folder: Path, disc: Path):
+    """``(size, mtime, reader, lines)`` of the kept reading; ``None``."""
+    from . import song_store
+
+    place, name = place_of(discs_folder), Path(disc).name
+    found = song_store.head(place, name)
+    if found is not None and found[0] is not None and found[3] is not None:
+        return found
+    data = raw(discs_folder, disc)           # brought in without its head
+    if data is None:
+        return None
+    if song_store.here():
+        _keep(discs_folder, disc, data, "file")
+    mark = data.get("disc") or {}
+    song = data.get("song") if isinstance(data.get("song"), dict) else {}
+    return (mark.get("size"), mark.get("mtime"),
+            str(data.get("reader_version") or ""),
+            len(song.get("lines") or []))
+
+
+def kept_reason(discs_folder: Path, disc: Path, reader: str = "",
+                now: dict | None = None) -> str:
     """``""`` when ``disc`` was read and kept, else why not (v1.0.194, the
-    owner, 1 December: 4,500 discs handed out, 1,832 readings more)."""
-    target, _text = paths(discs_folder, disc)
-    try:
-        with target.open("rb") as handle:
-            head = handle.read(4096).decode("utf-8", "replace")
-    except OSError:
+    owner, 1 December: 4,500 discs handed out, 1,832 readings more).
+    ``now``: the disc's stamp when known (v1.0.219)."""
+    found = _head(discs_folder, disc)
+    if found is None:
         return NOT_READ
-    size = re.search(r'"size":\s*(\d+)', head)
-    mtime = re.search(r'"mtime":\s*([\d.]+)', head)
-    version = re.search(r'"reader_version":\s*"([^"]*)"', head)
-    if not (size and mtime and version):
-        return "" if load(discs_folder, disc, reader) is not None \
-            else UNREADABLE
+    size, mtime, version, lines = found
+    if size is None or mtime is None:
+        return UNREADABLE
     # v1.0.96: a disc that read no line at all is read again (the reader
     # now also knows discs that sing by drawing their letters again)
-    if re.search(r'"song":\s*\{\s*"lines":\s*\[\s*\]', head):
+    if not lines:
         return NO_LINES
     try:
-        now = stamp(disc)
+        now = now or stamp(disc)
     except OSError:
         return NOT_READ
-    if int(size.group(1)) != now["size"] or \
-            abs(float(mtime.group(1)) - now["mtime"]) > 0.05:
+    if int(size) != int(now["size"]) or \
+            abs(float(mtime) - float(now["mtime"])) > 0.05:
         return OTHER_DISC
-    if reader and version.group(1).split(":")[0] != \
-            str(reader).split(":")[0]:
+    if reader and str(version).split(":")[0] != str(reader).split(":")[0]:
         return OLD_READER
     return ""
 
@@ -139,26 +224,23 @@ def adopt_renamed(discs_folder: Path, discs) -> int:
     """v1.0.100 (30 October: 2338 renamed discs read again by C.3): a disc
     without a reading takes the reading of a disc that is gone and had the
     same size and time - the same disc under a new name. Returns how many
-    readings moved to their new name."""
-    place = folder_of(discs_folder)
-    missing = [Path(disc) for disc in discs
-               if not paths(discs_folder, disc)[0].exists()]
-    if not missing or not place.is_dir():
+    readings moved to their new name (v1.0.219: in the register)."""
+    from . import song_store
+
+    place = place_of(discs_folder)
+    kept = song_store.names(place)
+    present = {Path(disc).name for disc in discs}
+    missing = [Path(disc) for disc in discs if Path(disc).name not in kept]
+    if not missing:
         return 0
-    present = {Path(disc).stem for disc in discs}
-    orphans: dict[tuple, Path] = {}
-    for path in place.glob("*.json"):
-        if path.stem in present:
+    orphans: dict[tuple, str] = {}
+    for name in sorted(kept - present):
+        found = song_store.head(place, name)
+        if not found or found[0] is None or found[1] is None:
             continue
-        try:
-            kept = json.loads(path.read_text(encoding="utf-8"))
-            mark = kept.get("disc") or {}
-            key = (int(mark["size"]), float(mark["mtime"]))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        if (Path(discs_folder) / name).exists():
             continue
-        if (Path(discs_folder) / str(kept.get("file") or "")).exists():
-            continue
-        orphans.setdefault(key, path)
+        orphans.setdefault((int(found[0]), float(found[1])), name)
     moved = 0
     for disc in missing:
         try:
@@ -169,30 +251,68 @@ def adopt_renamed(discs_folder: Path, discs) -> int:
         source = orphans.pop(key, None)
         if source is None:
             continue
-        target, text = paths(discs_folder, disc)
+        data = song_store.get(place, source) or {}
+        data["file"] = Path(disc).name
+        song_store.move(place, source, place, Path(disc).name)
+        _keep(discs_folder, disc, data, "renamed")
+        _old, text = paths(discs_folder, disc)
+        old_text = folder_of(discs_folder) / (Path(source).stem + ".txt")
         try:
-            kept = json.loads(source.read_text(encoding="utf-8"))
-            kept["file"] = Path(disc).name
-            target.write_text(json.dumps(kept, ensure_ascii=False),
-                              encoding="utf-8")
-            source.unlink()
-            old_text = source.with_suffix(".txt")
             if old_text.exists():
                 os.replace(old_text, text)
-            moved += 1
         except OSError:
-            continue
+            pass
+        moved += 1
     return moved
+
+
+def move_reading(discs_folder: Path, disc: Path, to_folder: Path,
+                 to_name: str) -> bool:
+    """v1.0.219: the reading of ``disc`` goes along with it (to 100 %, to
+    another name)."""
+    from . import song_store
+
+    return song_store.move(place_of(discs_folder), Path(disc).name,
+                           place_of(to_folder), to_name)
+
+
+def drop_reading(discs_folder: Path, disc: Path) -> None:
+    from . import song_store
+
+    song_store.remove(place_of(discs_folder), Path(disc).name)
+
+
+def keep_raw(discs_folder: Path, disc: Path, data: dict,
+             source: str = "kept") -> None:
+    """v1.0.219: a reading kept as it is (in the register; a computer
+    without it keeps its file)."""
+    if not _keep(discs_folder, disc, data, source):
+        target = _legacy_path(discs_folder, disc)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data, ensure_ascii=False, indent=1),
+                          encoding="utf-8")
+
+
+def put_aside(discs_folder: Path, disc: Path) -> None:
+    """v1.0.219: a reading replaced or sent back is kept aside in the
+    register (place :data:`ASIDE`, the date before its name) - as its file
+    went to ``_to_delete`` before."""
+    from . import song_store
+
+    data = raw(discs_folder, disc)
+    if data is None:
+        return
+    name = f"{time.strftime('%Y%m%d')} {place_of(discs_folder)} " \
+        f"{Path(disc).name}"
+    song_store.put(ASIDE, name, data, "aside")
 
 
 def load(discs_folder: Path, disc: Path, reader: str = "") -> dict | None:
     """What was kept of ``disc``; ``None`` when nothing was, the disc
     changed, or (with ``reader``) it was read with another reader
     version."""
-    target, _text = paths(discs_folder, disc)
-    try:
-        kept = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    kept = raw(discs_folder, disc)
+    if kept is None:
         return None
     try:
         if kept.get("disc") != stamp(disc):
@@ -582,18 +702,23 @@ def karaoke_text(song: dict) -> str:
 
 def save(discs_folder: Path, disc: Path, song: dict, numbers: dict,
          reader: str, artist: str, title: str) -> str:
-    """Write ``.json`` and ``.txt``; returns ``"own"`` when the owner's
-    own ``.txt`` was left alone, else ``"written"``."""
+    """The reading into the register (v1.0.219; a computer without it - a
+    helper - keeps its file as before) and the ``.txt`` beside the discs;
+    returns ``"own"`` when the owner's own ``.txt`` was left alone, else
+    ``"written"``."""
+    from . import song_store
+
     song.pop("unknown_pieces", None)   # v1.0.104: kept in the ledger
     target, text_path = paths(discs_folder, disc)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        before = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        before = {}
+    text_path.parent.mkdir(parents=True, exist_ok=True)
+    before = raw(discs_folder, disc) or {}
     own = text_path.exists() and before.get("text_sha1") \
         and _digest(text_path) != before["text_sha1"]
     sentence_case(song)
+    # v1.0.232: and the capitals by the rules of C.14, as it comes in
+    from . import case_rules
+
+    case_rules.apply_new(song)
     if not own:
         text_path.write_text(karaoke_text(song), encoding="utf-8")
     data = {"disc": stamp(disc), "file": Path(disc).name,
@@ -601,8 +726,10 @@ def save(discs_folder: Path, disc: Path, song: dict, numbers: dict,
             "reader_version": reader, "song": song, "compare": numbers,
             "text_sha1": before.get("text_sha1") if own
             else _digest(text_path)}
-    target.write_text(json.dumps(data, ensure_ascii=False, indent=1),
-                      encoding="utf-8")
+    if not _keep(discs_folder, disc, data, "read"):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data, ensure_ascii=False, indent=1),
+                          encoding="utf-8")
     return "own" if own else "written"
 
 

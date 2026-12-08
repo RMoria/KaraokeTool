@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def _relay():
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
-    return pytest.importorskip("private.relay")
+    return pytest.importorskip("parts.relay")
 
 
 def test_every_override_takes_the_queues_arguments() -> None:

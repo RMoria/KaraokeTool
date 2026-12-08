@@ -53,7 +53,7 @@ def test_a_private_part_can_watch() -> None:
 def _remote():
     if not plugins.installed():
         pytest.skip("private parts not installed")
-    return pytest.importorskip("private.remote_start")
+    return pytest.importorskip("parts.remote_start")
 
 
 class _Window:

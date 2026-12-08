@@ -12,8 +12,8 @@ and have a very reliable timing, set fast, to hold new ideas against.
   in the name) and the languages (Dutch first, then English, as far as
   there are). :data:`SIZE` songs. From ``karaokecd_read`` (the discs
   finished) and the collection's discs the interim pass of C.11 found
-  complete. Done by the computer of the storage when there is one
-  (:mod:`modules.storage_host`, ``c13_choose``).
+  complete. v1.0.219: by the program itself - the readings are in the
+  register (:mod:`modules.song_store`).
 * **Fixed**: the names in ``config\\vaste_set_cd.txt`` and, per song, its
   lines and word times as they were then in the folder ``vaste_set_cd``
   (beside the control files). Nothing changes them afterwards; the owner
@@ -86,15 +86,11 @@ def _raw(discs_folder: Path, disc: Path) -> dict | None:
     # v1.0.197 (3459 of 6387 found no reading): also the reading beside a
     # finished disc (C.9), and that of a second disc of the song, kept
     # under its own name ("Artist - Title (2)")
-    places = [cdg_text.paths(discs_folder, disc)[0],
-              disc.with_suffix(".json")]
-    places += [cdg_text.folder_of(discs_folder) / f"{disc.stem} ({n}).json"
-               for n in range(2, 5)]
-    for place in places:
-        try:
-            found = json.loads(place.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
+    # (v1.0.219: in the register)
+    places = [(discs_folder, disc.name), (disc.parent, disc.name)]
+    places += [(discs_folder, f"{disc.stem} ({n}).cdg") for n in range(2, 5)]
+    for folder, name in places:
+        found = cdg_text.raw(Path(folder), Path(folder) / name)
         if isinstance(found, dict) and found.get("song"):
             return found
     return None
@@ -154,7 +150,7 @@ def fits(kept: dict | None, name: str) -> str:
 def candidates(discs_folder: str, read_folder: str, collection: str,
                complete: list, target: str, keep: list | None = None,
                size: int = SIZE) -> dict:
-    """On the computer of the storage (or here): the discs that fit, the
+    """The discs that fit, the
     set chosen from them, and its references written to ``target``.
     Names back."""
     from . import cdg_survey, test_board
@@ -352,7 +348,7 @@ def _complete_in_collection(context) -> list[str]:
 
 def run(context, report, cancelled) -> str:
     from . import (__version__, cd_collection, cdg_done, cdg_fonts,
-                   cdg_truth, storage_host, test_board, video_trial)
+                   cdg_truth, test_board, video_trial)
 
     discs_folder = Path(video_trial.videos_folder(context)) / \
         cdg_truth.CD_FOLDER
@@ -375,10 +371,7 @@ def run(context, report, cancelled) -> str:
                 "collection": str(collection),
                 "complete": _complete_in_collection(context),
                 "target": str(place), "keep": list(names or [])}
-        found = storage_host.ask(context, "c13_choose", args, cancelled,
-                                 CODE)
-        if found is None:
-            found = candidates(**args)
+        found = candidates(**args)
         if cancelled():
             return t("c13_stopped")
         names = list(found.get("chosen") or [])

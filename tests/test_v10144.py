@@ -67,7 +67,7 @@ def test_one_that_comes_back_is_there_again(tmp_path) -> None:
 def _relay():
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
-    return pytest.importorskip("private.relay")
+    return pytest.importorskip("parts.relay")
 
 
 def test_old_registrations_on_the_relay_are_not_taken() -> None:

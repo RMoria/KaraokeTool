@@ -20,7 +20,7 @@ def _nl():
 
 def test_too_many_ends_the_looking(tmp_path) -> None:
     nl = _nl()
-    from private import youtube
+    from parts import youtube
 
     def refuse():
         raise urllib.error.HTTPError("u", 429, "x", {}, None)
@@ -190,51 +190,14 @@ def test_a_file_on_the_storage_gets_no_mirror_entry(tmp_path) -> None:
     assert "mirror" not in payload
 
 
-def test_the_login_is_given_without_saying_the_password(
-        tmp_path, monkeypatch, caplog) -> None:
-    import logging
-
-    from modules import media_mirror as mm
-
-    (tmp_path / mm.LOGIN).write_text(json.dumps(
-        {"user": "rob", "password": "geheim\"x"}))
-    monkeypatch.setattr(mm.sys, "platform", "win32")
-    monkeypatch.setattr(mm, "_answers", lambda path, wait_s=8.0: False)
-    asked = []
-
-    class Done:
-        returncode = 0
-
-    with caplog.at_level(logging.DEBUG):
-        assert mm.login(tmp_path, r"\\10.0.0.242\g\kt_media",
-                        run=lambda args: asked.append(args) or Done())
-    assert asked[0][:3] == ["net", "use", r"\\10.0.0.242\g"]
-    assert "/user:rob" in asked[0]
-    assert "geheim" not in caplog.text
-    assert mm.share_of(r"\\10.0.0.242\g\kt_media") == r"\\10.0.0.242\g"
-
-
-def test_the_helpers_get_the_login_beside_the_share(tmp_path) -> None:
-    from modules import media_mirror as mm
-
-    config = tmp_path / "config"
-    config.mkdir()
-    (config / mm.CONFIG).write_text(json.dumps(
-        {"target": r"\\10.0.0.242\g\kt_media"}))
-    (config / mm.LOGIN).write_text(json.dumps({"user": "u",
-                                               "password": "p"}))
-    work = tmp_path / "kt_work"
-    work.mkdir()
-    mm.publish_login(config, work)
-    found = json.loads((work / mm.LOGIN).read_text())
-    assert found["share"] == r"\\10.0.0.242\g" and found["user"] == "u"
+# v1.0.224: the login - tests/test_v10224.py (modules.storage_login)
 
 
 @pytest.mark.skipif(os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"),
                     reason="private part left out")
 def test_the_web_site_gets_a_file_of_the_storage_under_kt_data(
         tmp_path) -> None:
-    from private import relay
+    from parts import relay
 
     publisher = relay.Publisher.__new__(relay.Publisher)
     publisher._media_target = r"\\10.0.0.242\g\kt_media"

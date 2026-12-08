@@ -4140,10 +4140,49 @@ def running_again(logs_dir: Path) -> list[str]:
         if isinstance(found, dict) else []
 
 
-def add_running(logs_dir: Path, code: str) -> None:
-    """v1.0.86: ``code`` was put in line of the run that goes on."""
+def add_running(logs_dir: Path, code: str, first: bool = False) -> None:
+    """v1.0.86: ``code`` was put in line of the run that goes on.
+    v1.0.203: ``first`` - it was asked to go first (beside what runs),
+    and does so again after a restart (:func:`running_first`)."""
     _change_running(logs_dir, lambda codes: codes if code in codes
                     else codes + [code])
+    if first:
+        _change_first(logs_dir, lambda firsts: firsts if code in firsts
+                      else firsts + [code])
+
+
+def _change_first(logs_dir: Path, change) -> None:
+    import json
+
+    path = Path(logs_dir) / RUNNING_FILE
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(found, dict):
+        return
+    found["first"] = change([str(c) for c in found.get("first") or ()])
+    try:
+        spare = path.with_name(path.name + ".tmp")
+        spare.write_text(json.dumps(found), encoding="utf-8")
+        spare.replace(path)
+    except OSError:
+        pass
+
+
+def running_first(logs_dir: Path) -> list[str]:
+    """v1.0.203: the tests of the run on record that went first."""
+    import json
+
+    try:
+        found = json.loads((Path(logs_dir) / RUNNING_FILE).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(found, dict):
+        return []
+    codes = set(found.get("codes") or ())
+    return [str(c) for c in found.get("first") or () if c in codes]
 
 
 def paused_actions(logs_dir: Path, starting: Sequence[str]

@@ -7,7 +7,9 @@ lyrics, :meth:`modules.cdg_glyphs.Table._fill`) gets ``<name>.timing.json``
 (its lines, words and syllables with their times) beside its ``.txt``,
 and goes with its music and its kept reading to ``karaokecd_read`` beside
 the videos folder - the tests read only ``karaokecd``. Videos made of it
-stay where they are. ``verplaatst.csv`` there says what came when.
+stay where they are. What came when is an event in the register
+(v1.0.219, ``moved_100``; it was ``verplaatst.csv``), where the kept
+reading goes along to its new place (:mod:`modules.song_store`).
 
 A disc is only moved when nothing of it is in the way at the place it
 goes; nothing is overwritten.
@@ -35,7 +37,6 @@ logger = logging.getLogger(__name__)
 
 FOLDER = "karaokecd_read"
 REVIEW = "nakijken.csv"
-MOVED = "verplaatst.csv"
 AUDIO = (".mp3", ".wav", ".ogg", ".flac")
 
 
@@ -102,7 +103,8 @@ def write_review(discs_folder: Path, rows: Sequence[dict],
 
 
 def _parts(discs_folder: Path, name: str) -> list[Path]:
-    """The files of one disc: the disc, its music, its reading."""
+    """The files of one disc: the disc, its music, its text (and its
+    reading while it is a file still - v1.0.219: in the register)."""
     from . import cdg_text
 
     disc = Path(discs_folder) / name
@@ -124,9 +126,14 @@ def _aside(discs_folder: Path, files: Sequence[Path]) -> None:
     folder = Path(discs_folder).parent.parent / "_to_delete" / TWINS / \
         time.strftime("%Y%m%d")
     folder.mkdir(parents=True, exist_ok=True)
+    from . import cdg_text
+
     for path in files:
         if not path.exists():
             continue
+        if path.suffix.lower() == ".cdg":       # v1.0.219: its reading
+            cdg_text.put_aside(path.parent, path)
+            cdg_text.drop_reading(path.parent, path)
         place, number = folder / path.name, 1
         while place.exists():
             number += 1
@@ -139,8 +146,16 @@ _TWIN = re.compile(r" \((\d+)\)$")
 
 def twin_base(stem: str) -> str:
     """v1.0.124: a second disc of a song kept beside the first
-    ("Artist - Title (2)") is that song."""
-    return _TWIN.sub("", str(stem))
+    ("Artist - Title (2)") is that song. v1.0.235 (the owner: "omgekeerde
+    namen ... Gayner, Gloria"): at 100 % the artist in order ("Gloria
+    Gaynor - ...", "The Beatles - ...")."""
+    base = _TWIN.sub("", str(stem))
+    artist, sep, rest = base.partition(" - ")
+    if sep and rest:
+        from .library import in_order
+
+        base = f"{in_order(artist)}{sep}{rest}"
+    return base
 
 
 def settle_twin(discs_folder: Path, disc: Path, target: Path) -> bool:
@@ -192,7 +207,7 @@ def settle_others(discs_folder: Path, base: str, size: int) -> list[str]:
 def move_complete(discs_folder: Path, rows: Sequence[dict]) -> list[str]:
     """Every disc of ``rows`` marked complete: its timing written, and it
     moved to :func:`read_folder`. Returns the names moved."""
-    from . import cdg_text
+    from . import case_rules, cdg_text, song_store
 
     target = read_folder(discs_folder)
     moved = []
@@ -224,26 +239,31 @@ def move_complete(discs_folder: Path, rows: Sequence[dict]) -> list[str]:
         try:
             target.mkdir(parents=True, exist_ok=True)
             size = disc.stat().st_size
+            # v1.0.206: the capitals by the rules (C.14)
+            song = timing(kept["song"])
+            case_rules.fix_song(song, case_rules.load_keep(
+                case_rules.PROGRAM_CONFIG))
             (target / (base + ".timing.json")).write_text(
-                json.dumps(timing(kept["song"]), ensure_ascii=False,
+                json.dumps(song, ensure_ascii=False,
                            indent=1), encoding="utf-8")
             # v1.0.124: a second disc of a song takes the song's name
             for part in parts:
                 shutil.move(str(part), str(
                     target / (base + part.name[len(disc.stem):])))
+            # v1.0.219: the reading goes along, in the register
+            cdg_text.move_reading(discs_folder, disc, target,
+                                  base + disc.suffix)
         except OSError as exc:
             logger.warning(t("log_cdg_done_failed"), disc.name, exc)
             continue
         moved.append(disc.name)
         settle_others(discs_folder, base, size)
+        # v1.0.215: the library follows at once (M.5)
+        from . import library
+
+        library.touch(disc, target / (base + disc.suffix))
+        song_store.event(str(target / (base + disc.suffix)), "moved_100",
+                         str(disc))
     if moved:
-        new = not (target / MOVED).exists()
-        with (target / MOVED).open("a", encoding="utf-8-sig",
-                                   newline="") as handle:
-            writer = csv.writer(handle, delimiter=";")
-            if new:
-                writer.writerow(["at", "file"])
-            stamp = time.strftime("%Y-%m-%d %H:%M")
-            writer.writerows([stamp, name] for name in moved)
         logger.info(t("log_cdg_done_moved"), len(moved), target)
     return moved

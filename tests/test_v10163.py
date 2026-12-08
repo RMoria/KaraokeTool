@@ -58,7 +58,7 @@ def test_c9_gives_a_complete_disc_its_new_reading(tmp_path) -> None:
         "b.cdg": {"complete": "yes", "changed_words": 1}})
     assert done == ["a.cdg"]
     assert (read / "a.txt").read_text(encoding="utf-8") == "The\n"
-    kept = json.loads((read / "a.json").read_text(encoding="utf-8"))
+    kept = cdg_text.raw(read, read / "a.cdg")          # v1.0.219
     assert kept["song"]["lines"][0]["words"][0]["text"] == "The"
     assert kept["artist"] == "X"
     assert (read / "a.timing.json").exists()

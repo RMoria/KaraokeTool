@@ -54,7 +54,7 @@ def test_tests_are_added_first_or_after() -> None:
 
 def test_a_start_file_while_tests_run_puts_them_in_line(
         tmp_path, monkeypatch) -> None:
-    remote = pytest.importorskip("private.remote_start")
+    remote = pytest.importorskip("parts.remote_start")
     # without the private parts loaded their texts are not in the table
     monkeypatch.setattr(remote, "t", lambda key: key + " %s")
     folder = tmp_path / "commands"

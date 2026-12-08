@@ -75,15 +75,10 @@ def send_back(main: Path, rows: dict) -> list[str]:
         if row.get("complete") == "yes":
             continue
         disc = read / name
-        new_file = place / (disc.stem + ".json")
-        if not disc.is_file() or not new_file.is_file() or \
-                (Path(main) / name).exists():
-            continue
-        try:
-            new = json.loads(new_file.read_text(encoding="utf-8"))
-            old = json.loads((read / (disc.stem + ".json")).read_text(
-                encoding="utf-8"))
-        except (OSError, ValueError):
+        # v1.0.219: both readings from the register
+        new = cdg_text.raw(place, disc)
+        old = cdg_text.raw(read, disc) or {}
+        if not disc.is_file() or not new or (Path(main) / name).exists():
             continue
         try:
             for ext in (".cdg",) + cdg_done.AUDIO:
@@ -95,8 +90,11 @@ def send_back(main: Path, rows: dict) -> list[str]:
                           str(new.get("reader_version") or ""),
                           str(old.get("artist") or ""),
                           str(old.get("title") or ""))
+            cdg_text.put_aside(read, disc)
+            cdg_text.drop_reading(read, disc)
+            cdg_text.drop_reading(place, disc)
             aside.mkdir(parents=True, exist_ok=True)
-            for ext in (".json", ".txt", ".timing.json"):
+            for ext in (".txt", ".timing.json"):
                 part = read / (disc.stem + ext)
                 if part.exists() and not (aside / part.name).exists():
                     shutil.move(str(part), str(aside / part.name))
@@ -136,22 +134,26 @@ def take_new(main: Path, rows: dict) -> list[str]:
                 row.get("changed_words") or 0):
             continue
         stem = Path(name).stem
-        new_file, old_file = place / (stem + ".json"), read / (stem + ".json")
+        disc = read / name
         text_file, timing_file = read / (stem + ".txt"), \
             read / (stem + ".timing.json")
-        try:
-            new = json.loads(new_file.read_text(encoding="utf-8"))
-            old = json.loads(old_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        # v1.0.219: both readings from the register
+        new, old = cdg_text.raw(place, disc), cdg_text.raw(read, disc)
+        if not new or not old:
             continue
         if text_file.exists() and old.get("text_sha1") and \
                 cdg_text._digest(text_file) != old["text_sha1"]:
             continue                        # the owner's own text
         song = new.get("song") or {}
         cdg_text.sentence_case(song)
+        # v1.0.232: the capitals by the rules of C.14 (they were not)
+        from . import case_rules
+
+        case_rules.apply_new(song)
         try:
             aside.mkdir(parents=True, exist_ok=True)
-            for part in (old_file, text_file, timing_file):
+            cdg_text.put_aside(read, disc)
+            for part in (text_file, timing_file):
                 if part.exists() and not (aside / part.name).exists():
                     shutil.copy2(part, aside / part.name)
             text_file.write_text(cdg_text.karaoke_text(song),
@@ -161,8 +163,7 @@ def take_new(main: Path, rows: dict) -> list[str]:
                         reader_version=new.get("reader_version")
                         or old.get("reader_version"),
                         text_sha1=cdg_text._digest(text_file))
-            old_file.write_text(json.dumps(data, ensure_ascii=False,
-                                           indent=1), encoding="utf-8")
+            cdg_text.keep_raw(read, disc, data, "c9")
             timing_file.write_text(json.dumps(
                 cdg_done.timing(song), ensure_ascii=False, indent=1),
                 encoding="utf-8")
@@ -180,8 +181,8 @@ def run(context, report, cancelled) -> str:
     folder = video_trial.videos_folder(context)
     main = Path(folder) / cdg_truth.CD_FOLDER
     read = cdg_done.read_folder(main)
-    discs = sorted(p for p in read.glob("*.cdg")
-                   if (read / (p.stem + ".json")).exists())
+    kept = cdg_text.kept_stems(read)            # v1.0.219: the register
+    discs = sorted(p for p in read.glob("*.cdg") if p.stem in kept)
     if not discs:
         return t("c9_none").format(folder=read)
     table = cdg_glyphs.Table.load(cdg_glyphs.table_path(
@@ -196,11 +197,7 @@ def run(context, report, cancelled) -> str:
     place = read / PLACE
 
     def keep(disc, song, numbers, row, reader) -> None:
-        try:
-            old = json.loads((read / (disc.stem + ".json")).read_text(
-                encoding="utf-8"))
-        except (OSError, ValueError):
-            old = {}
+        old = cdg_text.raw(read, disc) or {}
         # v1.0.130: the task's answers, and what is still open for it
         cdg_survey.with_task(main, disc, song, numbers, row)
         changed = changes(old.get("song") or {}, song)
@@ -210,10 +207,9 @@ def run(context, report, cancelled) -> str:
         if changed or numbers.get("complete") != "yes":
             try:
                 place.mkdir(parents=True, exist_ok=True)
-                (place / (disc.stem + ".json")).write_text(json.dumps(
-                    {"file": disc.name, "reader_version": reader,
-                     "song": song, "compare": numbers},
-                    ensure_ascii=False), encoding="utf-8")
+                cdg_text.keep_raw(place, disc, {
+                    "file": disc.name, "reader_version": reader,
+                    "song": song, "compare": numbers}, "c9")
                 (place / (disc.stem + ".txt")).write_text(
                     cdg_text.karaoke_text(song), encoding="utf-8")
             except OSError as exc:
@@ -233,8 +229,7 @@ def run(context, report, cancelled) -> str:
     if ready and not cancelled():
         cdg_survey.finish_on_helpers(
             main, ready, table, queue, "", CODE, report, cancelled, keep,
-            sources={disc.name: read / (disc.stem + ".json")
-                     for disc in ready})
+            sources={disc.name: read for disc in ready})
     progress.save()
     rows = progress.rows()
     if not cancelled():

@@ -25,6 +25,7 @@ def _fresh(monkeypatch, root: Path) -> None:
     import sys
 
     monkeypatch.setattr(plugins, "FOLDER", root)
+    monkeypatch.setattr(plugins, "PUBLIC", root.parent / "no_public_parts")
     monkeypatch.delenv(plugins.OFF_VARIABLE, raising=False)
     for name in [n for n in sys.modules if n == "private" or
                  n.startswith("private.")]:
@@ -96,17 +97,21 @@ def test_every_private_part_is_a_folder_with_its_manual() -> None:
         pytest.skip("private parts not here")
     assert not [p.name for p in base.glob("*.py") if p.name != "__init__.py"]
     parts = plugins.part_folders(base)
-    assert {p.name for p in parts} >= {"relay", "youtube", "lyrics_sites"}
+    assert {p.name for p in parts} >= {"lyrics_sites"}
+    # v1.0.255: the relay and the YouTube links went public
+    assert {p.name for p in plugins.part_folders(ROOT / "parts")} >= \
+        {"relay", "youtube", "remote_start"}
     for part in parts:
         info = plugins.part_info(part)
         assert info.get("name") == part.name
         assert set(info.get("title") or {}) == {"nl", "en"}
         for need in info.get("needs") or []:
-            assert (base / need / "__init__.py").is_file()
+            assert (base / need / "__init__.py").is_file() or \
+                (ROOT / "parts" / need / "__init__.py").is_file()
         for language in ("nl", "en"):
             assert (part / f"manual_{language}.md").read_text(
                 encoding="utf-8").strip(), (part.name, language)
-    assert (base / "relay" / "web_relay" / "index.php").is_file()
+    assert (ROOT / "parts" / "relay" / "web_relay" / "index.php").is_file()
 
 
 # -- the manual --------------------------------------------------------------
@@ -302,16 +307,18 @@ def test_the_name_gives_artist_title_and_version() -> None:
 
 
 def test_a_reading_gets_the_same_names(tmp_path) -> None:
-    reading = tmp_path / "A - B (duet).json"
-    reading.write_text(json.dumps({"disc": {"size": 1, "mtime": 2},
-                                   "file": "A - B (duet).cdg",
-                                   "artist": "A", "title": "B (duet)"}))
-    assert song_tags.tidy_reading(reading, "A - B (duet).cdg")
-    data = json.loads(reading.read_text())
+    from modules import cdg_text
+
+    disc = tmp_path / "A - B (duet).cdg"
+    cdg_text.keep_raw(tmp_path, disc, {"disc": {"size": 1, "mtime": 2},
+                                       "file": "A - B (duet).cdg",
+                                       "artist": "A", "title": "B (duet)"})
+    assert song_tags.tidy_reading(tmp_path, disc)
+    data = cdg_text.raw(tmp_path, disc)          # v1.0.219: the register
     assert (data["artist"], data["title"], data["version"]) == \
         ("A", "B", "duet")
     assert list(data)[0] == "disc"
-    assert not song_tags.tidy_reading(reading, "A - B (duet).cdg")
+    assert not song_tags.tidy_reading(tmp_path, disc)
 
 
 def test_the_tags_are_rewritten(tmp_path) -> None:
@@ -373,13 +380,13 @@ def test_the_window_has_the_settings_button() -> None:
     assert "helper_settings.button(self, settings_home)" in \
         inspect.getsource(helper_window.HelperWindow.__init__)
     helper = (ROOT / "tools" / "helper.py").read_text(encoding="utf-8")
-    assert 'lambda: state["ended"], Options, StopBefore, HOME)' in helper
+    assert 'lambda: state["ended"], Options, StopBefore, HOME,' in helper
 
 
 # -- the server script --------------------------------------------------------
 
 def test_the_server_script_comes_from_the_settings(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     from modules import translations
 
     translations.add(relay.TRANSLATIONS)
@@ -408,7 +415,7 @@ def test_the_server_script_comes_from_the_settings(tmp_path) -> None:
 
 
 def test_the_script_speaks_both_languages() -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     keys = set(re.findall(r"@(relay_sh_\d+)@", relay.SCRIPT_TEMPLATE
                           .read_text(encoding="utf-8")))
     assert keys

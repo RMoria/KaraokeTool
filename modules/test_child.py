@@ -63,7 +63,25 @@ CODES = ("C.10", "K.6", "E.3", "E.13", "E.14", "E.15",
          # v1.0.182: the CDs at 100 % read again
          "C.12",
          # v1.0.196: the fixed yardstick of CDs; v1.0.199: of KaraFun
-         "C.13", "K.13")
+         "C.13", "K.13",
+         # v1.0.206: the capitals of the songs at 100 %
+         "C.14",
+         # v1.0.215: a script on a helper; v1.0.230: the LLM on Pav
+         "E.17", "E.18",
+         # v1.0.232: the lyrics of the songs that have none
+         "C.15",
+         # v1.0.237: help for the problem words
+         "E.19",
+         # v1.0.242: what else the language model can do
+         "E.20",
+         # v1.0.243: its rounds for the program
+         "C.16",
+         # v1.0.248: the problem words by the text around them
+         "E.21",
+         # v1.0.249: learning the timing from its own measurements
+         "E.22",
+         # v1.0.254: every site's text of a song
+         "C.17")
 CONFIG = "test_child.json"
 #: Switched on by the program (gui.run_gui); tests run in-process.
 ENABLED = False
@@ -84,7 +102,8 @@ STOP_HARD_S = 30.0
 OK, PAUSED, STOPPED_EARLY, FAILED = "ok", "paused", "stopped_early", \
     "failed"
 #: The board calls the child passes on.
-BOARD_CALLS = ("running", "run_number", "waiting", "done", "forget")
+BOARD_CALLS = ("running", "run_number", "waiting", "done", "forget",
+               "after")
 
 
 class ChildFailed(RuntimeError):

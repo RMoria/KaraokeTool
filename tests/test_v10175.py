@@ -10,7 +10,7 @@ import pytest
 def test_a_refused_source_is_left_and_asked_again_tomorrow(tmp_path) -> None:
     import importlib
 
-    from private import youtube
+    from parts import youtube
 
     nl = importlib.import_module("private.karafun_download.nl_karaoke")
 

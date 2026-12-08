@@ -55,7 +55,9 @@ def test_other_queries_for_lyrics() -> None:
     found = lyrics_fetch.search_variants("Beatles, The",
                                          "House Of The Rising Sun, The")
     assert ("The Beatles", "The House Of The Rising Sun") in found
-    assert lyrics_fetch.search_variants("Adele", "Hello") == []
+    # v1.0.237: with "The" in front, and the name turned round last
+    assert lyrics_fetch.search_variants("Adele", "Hello") == [
+        ("Adele", "The Hello"), ("Hello", "Adele")]
     asked = []
 
     def one(artist, title, **kwargs):

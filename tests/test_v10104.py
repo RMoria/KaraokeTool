@@ -185,12 +185,12 @@ def test_a_helper_registers_at_its_installation(tmp_path,
 def test_the_site_marks_and_removes_duplicate_keys() -> None:
     from pathlib import Path as P
 
-    php = (P(__file__).resolve().parents[1] / "private" / "relay"
+    php = (P(__file__).resolve().parents[1] / "parts" / "relay"
            / "web_relay" / "index.php").read_text(encoding="utf-8")
     for needle in ("function duplicate_keys", "function note_seen",
                    "dedupe_keys", "'last_used'", "kt_work/helpers/"):
         assert needle in php
-    setup = (P(__file__).resolve().parents[1] / "private" / "relay"
+    setup = (P(__file__).resolve().parents[1] / "parts" / "relay"
              / "server_setup.sh.in").read_text(encoding="utf-8")
     assert "soft,echo_interval=10" in setup
 

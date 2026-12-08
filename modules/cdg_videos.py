@@ -469,14 +469,11 @@ def song_facts(discs: Path, disc: Path, result: dict, quality: str) -> dict:
         duration, (int, float)) else ""
     facts["duet"] = "yes" if len(singers) > 1 or "duet" in str(
         facts.get("version", "")).lower() else ""
-    try:
-        from . import cdg_text
+    from . import cdg_survey
 
-        languages = json.loads((cdg_text.folder_of(discs) /
-                                "languages.json").read_text(encoding="utf-8"))
-        facts["language"] = str(languages.get(Path(disc).name, ""))
-    except (OSError, ValueError):
-        facts["language"] = ""
+    # v1.0.220: from the register
+    facts["language"] = str(cdg_survey.load_languages(discs).get(
+        Path(disc).name, ""))
     return facts
 
 

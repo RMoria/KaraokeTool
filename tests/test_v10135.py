@@ -51,7 +51,7 @@ def test_the_helper_runs_without_a_window() -> None:
 
 def test_the_web_site_offers_a_linux_installer() -> None:
     root = Path(__file__).resolve().parents[1]
-    page = root / "private" / "relay" / "web_relay" / "index.php"
+    page = root / "parts" / "relay" / "web_relay" / "index.php"
     if not page.exists():
         pytest.skip("private part left out")
     text = page.read_text(encoding="utf-8")
@@ -91,6 +91,6 @@ def test_a_removed_web_helper_revokes_only_its_own_key(tmp_path,
         encoding="utf-8")
     assert "--leave-web" in (root / "helper" / "install_helper.sh"
                              ).read_text(encoding="utf-8")
-    page = root / "private" / "relay" / "web_relay" / "index.php"
+    page = root / "parts" / "relay" / "web_relay" / "index.php"
     if page.exists():
         assert "case 'leave':" in page.read_text(encoding="utf-8")

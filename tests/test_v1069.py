@@ -72,7 +72,7 @@ def test_the_publisher_mirrors_the_web_helpers_often() -> None:
 
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
-    from private import relay
+    from parts import relay
 
     source = inspect.getsource(relay.Publisher)
     assert "def mirror_workers" in source

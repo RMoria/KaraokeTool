@@ -58,6 +58,9 @@ def actions() -> tuple:
         # v1.0.196: the fixed yardstick of CDs at 100 %
         TestAction("C.13", "c13_name", "c13_hint",
                    True, _cdg_yardstick, on_request=True),
+        # v1.0.206: the capitals of the songs at 100 %
+        TestAction("C.14", "c14_name", "c14_hint",
+                   True, _case_rules, on_request=True),
         # v1.0.79: the KaraFun videos towards 100 %
         TestAction("K.1", "karafun_check_name", "karafun_check_hint",
                    True, _karafun_check, on_request=True),
@@ -97,6 +100,33 @@ def actions() -> tuple:
                    True, _counterpart, on_request=True),
         TestAction("E.15", "e15_name", "e15_hint",
                    True, _glyph_answers, on_request=True),
+        # v1.0.215: a script on one helper, without a new version
+        TestAction("E.17", "e17_name", "e17_hint",
+                   True, _helper_script, on_request=True),
+        # v1.0.230: a small language model on Pav's card, Pav kept for it
+        TestAction("E.18", "e18_name", "e18_hint",
+                   True, _llm_trial, on_request=True),
+        # v1.0.232: the lyrics of the songs that have none yet
+        TestAction("C.15", "c15_name", "c15_hint",
+                   True, _lyrics_missing, on_request=True),
+        # v1.0.237: help for the problem words (Word, word list, gap)
+        TestAction("E.19", "e19_name", "e19_hint",
+                   True, _word_help, on_request=True),
+        # v1.0.242: what else the language model on Pav can do
+        TestAction("E.20", "e20_name", "e20_hint",
+                   True, _llm_more, on_request=True),
+        # v1.0.243: the language model's rounds for the program
+        TestAction("C.16", "c16_name", "c16_hint",
+                   True, _llm_rounds, on_request=True),
+        # v1.0.248: the problem words by the text around them
+        TestAction("E.21", "e21_name", "e21_hint",
+                   True, _problem_words, on_request=True),
+        # v1.0.249: learning the timing from its own measurements
+        TestAction("E.22", "e22_name", "e22_hint",
+                   True, _timing_learn, on_request=True),
+        # v1.0.254: every site's text of a song
+        TestAction("C.17", "c17_name", "c17_hint",
+                   True, _lyrics_versions, on_request=True),
     ) + _private()
 
 
@@ -166,6 +196,66 @@ def _karafun_yardstick(context, report, cancelled) -> str:
     from . import karafun_yardstick
 
     return karafun_yardstick.run(context, report, cancelled)
+
+
+def _helper_script(context, report, cancelled) -> str:
+    from . import helper_script
+
+    return helper_script.run(context, report, cancelled)
+
+
+def _word_help(context, report, cancelled) -> str:
+    from . import word_help
+
+    return word_help.run(context, report, cancelled)
+
+
+def _lyrics_missing(context, report, cancelled) -> str:
+    from . import lyrics_missing
+
+    return lyrics_missing.run(context, report, cancelled)
+
+
+def _lyrics_versions(context, report, cancelled) -> str:
+    from . import lyrics_versions
+
+    return lyrics_versions.run(context, report, cancelled)
+
+
+def _timing_learn(context, report, cancelled) -> str:
+    from . import timing_learn
+
+    return timing_learn.run(context, report, cancelled)
+
+
+def _problem_words(context, report, cancelled) -> str:
+    from . import problem_words
+
+    return problem_words.run(context, report, cancelled)
+
+
+def _llm_rounds(context, report, cancelled) -> str:
+    from . import llm_rounds
+
+    return llm_rounds.run(context, report, cancelled)
+
+
+def _llm_more(context, report, cancelled) -> str:
+    from . import llm_more
+
+    return llm_more.run(context, report, cancelled)
+
+
+def _llm_trial(context, report, cancelled) -> str:
+    from . import llm_trial
+
+    return llm_trial.run(context, report, cancelled)
+
+
+def _case_rules(context, report, cancelled) -> str:
+    from . import case_rules
+
+    return case_rules.run(context, report, cancelled)
 
 
 def _golden_measure(context, report, cancelled) -> str:

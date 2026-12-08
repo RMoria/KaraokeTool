@@ -267,7 +267,7 @@ def test_an_update_waits_for_work_that_says_so(tmp_path) -> None:
                     ("1", "true", "yes"), reason="private part left out")
 def test_the_status_says_what_runs(tmp_path) -> None:
     from modules import test_board
-    from private import remote_start
+    from parts import remote_start
 
     test_board.clear()
     test_board.running("C.11", done=3, total=9, phase="lezen")
@@ -291,7 +291,8 @@ def test_a_host_that_is_busy_is_waited_for(monkeypatch, tmp_path) -> None:
     stops = []
 
     def run_jobs(queue, jobs, version, handlers, on_answer, stop, **k):
-        for moment in (100.0, 700.0, 1800.0, 3700.0):
+        # v1.0.204: 30 minutes away, 3 hours busy (were 10 and 60)
+        for moment in (100.0, 1900.0, 3700.0, 10900.0):
             clock[0] = moment
             if stop():
                 stops.append(moment)
@@ -306,12 +307,12 @@ def test_a_host_that_is_busy_is_waited_for(monkeypatch, tmp_path) -> None:
         {"worker": "Pav-mixed", "host": "Pav", "state": "working"}])
     assert sh.ask(context, "c11_check", {}, lambda: False, "C.11",
                   now=lambda: clock[0]) is None
-    assert stops == [3700.0]
+    assert stops == [10900.0]
     # Pav away: done here after WAIT_TAKEN_S
     stops.clear()
     clock[0] = 0.0
     monkeypatch.setattr(queue, "active_workers", lambda: [])
     sh.ask(context, "c11_check", {}, lambda: False, "C.11",
            now=lambda: clock[0])
-    assert stops == [700.0]
+    assert stops == [1900.0]
     test_board.clear()

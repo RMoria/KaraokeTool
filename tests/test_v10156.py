@@ -21,9 +21,10 @@ def test_the_first_run_comes_first_then_the_weight() -> None:
 
 
 def test_the_program_leaves_its_rounds_to_the_helpers() -> None:
+    # v1.0.250: all but the light rounds
     source = inspect.getsource(wq._run_jobs)
-    assert "if _helpers_there(queue) >= HEAVY_HELPERS:\n            return " \
-        "False" in source
+    assert "if _helpers_there(queue) >= HEAVY_HELPERS and not " \
+        "light_round(job):" in source
 
 
 def test_more_rounds_for_the_web_helpers() -> None:
@@ -31,7 +32,7 @@ def test_more_rounds_for_the_web_helpers() -> None:
 
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         return
-    from private import relay
+    from parts import relay
 
     assert relay.Publisher.WEB_AHEAD == 20
     assert "PER_HELPER * lanes" in inspect.getsource(relay.Publisher.room)

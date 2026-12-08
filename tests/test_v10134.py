@@ -56,13 +56,18 @@ def test_memory_and_network_faults_are_known() -> None:
 def test_c8_takes_only_what_c3_read(tmp_path) -> None:
     from modules import cdg_truth, work_queue
 
+    from modules import cdg_text
+
     queue = work_queue.Queue(tmp_path / "kt_work").ensure()
-    disc = tmp_path / "Band (with vocals) - Song.cdg"
+    read = tmp_path / "karaokecd_read"
+    read.mkdir()
+    disc = read / "Band (with vocals) - Song.cdg"
     disc.write_bytes(b"\0" * 96)
     with pytest.raises(cdg_truth.NotReadYet):
         cdg_truth.read_disc(queue, disc, fresh=False)
-    disc.with_suffix(".json").write_text(json.dumps({"song": {"lines": [
-        {"words": [{"text": "hello"}]}]}}), encoding="utf-8")
+    # v1.0.219: the reading beside a disc at 100 % is in the register
+    cdg_text.keep_raw(read, disc, {"song": {"lines": [
+        {"words": [{"text": "hello"}]}]}})
     song = cdg_truth.read_disc(queue, disc, fresh=False)
     assert song["lines"][0]["words"][0]["text"] == "hello"
 

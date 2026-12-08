@@ -85,7 +85,7 @@ def test_a_removed_helper_is_forgotten_at_once(tmp_path) -> None:
 def _relay():
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
-    return pytest.importorskip("private.relay")
+    return pytest.importorskip("parts.relay")
 
 
 def test_a_web_helper_tells_the_site_who_left(monkeypatch) -> None:

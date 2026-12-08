@@ -9,7 +9,16 @@ itself (:class:`ShareLayout`) instead of a box layout - every block its
 own width while there is room, what is too much taken off the widest
 first, never wider than the row and never asking the window to be wider.
 When even the least width each does not fit, the last blocks give way to
-a block "+N" whose tooltip names them."""
+a block "+N" whose tooltip names them.
+
+v1.0.221 (the owner, 4 December: without a project the room of the sound
+clusters to the helpers - more rows, wider blocks with more to read; "Het
+ging eerder al eens fout met het aanpassen van de GUI lay-out ... zorg dat
+er een fallback naar de situatie nu mogelijk is"): a row may have more
+lines (:attr:`ShareLayout.lines`, set from outside; 1 is the row as it
+was, line for line the same code). The blocks go over the lines in their
+order, each line divided as one row; :func:`lines_for` says how many
+lines let every block show its whole text, up to a most."""
 from __future__ import annotations
 
 from PySide6.QtCore import QRect, QSize, Qt
@@ -114,6 +123,8 @@ class ShareLayout(QLayout):
         super().__init__(parent)
         self._items: list = []
         self.more: Chip | None = None
+        #: v1.0.221: how many lines the blocks go over (1: one row).
+        self.lines = 1
         self.setContentsMargins(0, 0, 0, 0)
 
     # -- what a layout must have ------------------------------------------
@@ -153,12 +164,32 @@ class ShareLayout(QLayout):
         heights = [item.sizeHint().height() for item in shown]
         if self.more is not None:
             heights.append(self.more.sizeHint().height())
+        line = max(heights or [0])
+        return line * self.lines + SPACING * (self.lines - 1)
+
+    def line_height(self) -> int:
+        heights = [item.sizeHint().height() for item in self._shown()]
+        if self.more is not None:
+            heights.append(self.more.sizeHint().height())
         return max(heights or [0])
 
     def setGeometry(self, rect: QRect) -> None:  # noqa: N802
         super().setGeometry(rect)
         shown = self._shown()
-        height = self._height(shown)
+        if self.lines <= 1:
+            self._place(shown, rect, self.line_height(), True)
+            return
+        # v1.0.221: the blocks over the lines, in their order
+        height = self.line_height()
+        per_line = -(-len(shown) // self.lines) if shown else 0
+        for line in range(self.lines):
+            part = shown[line * per_line:(line + 1) * per_line]
+            top = rect.y() + line * (height + SPACING)
+            self._place(part, QRect(rect.x(), top, rect.width(), height),
+                        height, line == self.lines - 1)
+
+    def _place(self, shown, rect: QRect, height: int, last: bool) -> None:
+        """One line of blocks in ``rect`` (the "+N" block on the last)."""
         room = rect.width()
         hidden: list[str] = []
         count = len(shown)
@@ -182,7 +213,7 @@ class ShareLayout(QLayout):
             x += width + SPACING
         for item in shown[count:]:
             item.setGeometry(QRect(x, rect.y(), 0, 0))
-        if self.more is not None:
+        if self.more is not None and last:
             if hidden:
                 style = shown[count].widget().styleSheet()
                 if self.more.styleSheet() != style:
@@ -194,6 +225,22 @@ class ShareLayout(QLayout):
                     self.more.show()
             elif not self.more.isHidden():
                 self.more.hide()
+
+
+def lines_for(wanted: list[int], room: int, most: int) -> int:
+    """v1.0.221: the fewest lines (up to ``most``) over which blocks that
+    want ``wanted`` (in their order) each get their whole width in
+    ``room``."""
+    if not wanted or room <= 0:
+        return 1
+    for lines in range(1, max(1, most) + 1):
+        per_line = -(-len(wanted) // lines)
+        parts = [wanted[k:k + per_line] for k in range(0, len(wanted),
+                                                        per_line)]
+        if all(sum(part) + SPACING * (len(part) - 1) <= room
+               for part in parts):
+            return lines
+    return max(1, most)
 
 
 def make_row() -> tuple[QWidget, ShareLayout]:

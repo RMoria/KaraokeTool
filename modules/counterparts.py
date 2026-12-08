@@ -104,14 +104,39 @@ LINKS_FILE = "counterparts.json"
 
 
 def links(config_dir: Path) -> dict[str, list[str]]:
+    """The owner's links (his file, a setting); v1.0.219: as they are
+    read, also the songs' links in the register (table ``link``)."""
     try:
         found = json.loads((Path(config_dir) / LINKS_FILE).read_text(
             encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {str(k): [str(v) for v in values] for k, values in
-            found.items() if isinstance(values, list)} \
+    out = {str(k): [str(v) for v in values] for k, values in
+           found.items() if isinstance(values, list)} \
         if isinstance(found, dict) else {}
+    tie(out)
+    return out
+
+
+def tie(found: dict[str, list[str]]) -> int:
+    """v1.0.219: the links of the owner's file as the register's links of
+    kind ``counterpart`` (what is no longer in the file goes); how many."""
+    from . import library, song_store
+
+    db = song_store.connect()
+    if db is None:
+        return 0
+    rows = []
+    for project, videos in found.items():
+        for video in videos:
+            artist, title = library.names_of(str(video))
+            rows.append((library.key_of(artist, title), "counterpart",
+                         str(project), str(video)))
+    with db:
+        db.execute("DELETE FROM link WHERE kind='counterpart'")
+        db.executemany("INSERT OR REPLACE INTO link (song_key, kind, "
+                       "target, note) VALUES (?,?,?,?)", rows)
+    return len(rows)
 
 
 def find(context, videos_folder: Path) -> list[dict]:
@@ -254,15 +279,10 @@ def disc_state(disc: Path) -> dict:
     """What was kept of a disc: its numbers and its line starts."""
     from . import cdg_text
 
-    kept = cdg_text.load(disc.parent, disc)
-    if kept is None:
-        # a disc read completely lies in karaokecd_read with its reading
-        # beside it (modules.cdg_done)
-        try:
-            kept = json.loads(disc.with_suffix(".json").read_text(
-                encoding="utf-8"))
-        except (OSError, ValueError):
-            kept = {}
+    # a disc read completely lies in karaokecd_read with its reading
+    # (modules.cdg_done; v1.0.219: in the register, under that place)
+    kept = cdg_text.load(disc.parent, disc) or \
+        cdg_text.raw(disc.parent, disc) or {}
     song = kept.get("song") or {}
     numbers = kept.get("compare") or {}
     starts = [float(line["words"][0]["start"])
@@ -319,13 +339,8 @@ def disc_words(disc: Path) -> list[dict]:
     "words": [{"text", "start", "end"}]}`` (its own clock)."""
     from . import cdg_text
 
-    kept = cdg_text.load(disc.parent, disc)
-    if kept is None:
-        try:
-            kept = json.loads(disc.with_suffix(".json").read_text(
-                encoding="utf-8"))
-        except (OSError, ValueError):
-            kept = {}
+    kept = cdg_text.load(disc.parent, disc) or \
+        cdg_text.raw(disc.parent, disc) or {}
     out = []
     for line in (kept.get("song") or {}).get("lines") or []:
         words = [{"text": str(w["text"]), "start": float(w["start"]),

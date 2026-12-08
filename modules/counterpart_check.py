@@ -170,22 +170,16 @@ def _others(index: dict, stem: str, medium: str, cross: bool = True
 # -- the truth: the words two reviewers chose alike --------------------------------------------
 
 def kept_songs(discs_folder: Path) -> dict:
-    """``{answer file name: kept reading}`` of every disc read (those not
-    at 100 % and those at 100 %)."""
+    """``{answer file name: (folder, disc)}`` of every disc read (those not
+    at 100 % and those at 100 %; v1.0.219: the readings in the
+    register)."""
     from . import cdg_done, cdg_text, open_words
 
     found = {}
-    for folder in (cdg_text.folder_of(discs_folder),
-                   cdg_done.read_folder(discs_folder)):
-        try:
-            paths = list(Path(folder).glob("*.json"))
-        except OSError:
-            continue
-        for path in paths:
-            if path.name.endswith(TIMING):
-                continue
-            found.setdefault(open_words._file_name(open_words.CD, path.stem),
-                             path)
+    for folder in (Path(discs_folder), cdg_done.read_folder(discs_folder)):
+        for stem in sorted(cdg_text.kept_stems(folder)):
+            found.setdefault(open_words._file_name(open_words.CD, stem),
+                             (folder, folder / (stem + ".cdg")))
     return found
 
 
@@ -193,7 +187,7 @@ def truth_songs(tools: Path, discs_folder: Path, cancelled=lambda: False,
                 least: int = 2):
     """``(stem, song, {word id: truth})`` of every disc with words two
     reviewers chose alike."""
-    from . import open_words
+    from . import cdg_text, open_words
 
     kept = kept_songs(discs_folder)
     base = open_words.home(tools)
@@ -206,22 +200,19 @@ def truth_songs(tools: Path, discs_folder: Path, cancelled=lambda: False,
     for file_name in sorted(names):
         if cancelled():
             return
-        path = kept.get(file_name)
-        if path is None:
+        if file_name not in kept:
             continue
-        given = open_words.answers(tools, open_words.CD, path.stem)
+        folder, disc = kept[file_name]
+        given = open_words.answers(tools, open_words.CD, disc.stem)
         sure = {key: str(value.get("choice") or "")
                 for key, value in (given.get("answers") or {}).items()
                 if int(value.get("votes") or 1) >= least and
                 value.get("choice")}
         if not sure:
             continue
-        try:
-            song = json.loads(path.read_text(encoding="utf-8")).get("song")
-        except (OSError, ValueError):
-            continue
+        song = (cdg_text.raw(folder, disc) or {}).get("song")
         if isinstance(song, dict):
-            yield path.stem, song, sure
+            yield disc.stem, song, sure
 
 
 def truth_words(tools: Path, discs_folder: Path, cancelled=lambda: False):

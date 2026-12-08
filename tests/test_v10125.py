@@ -68,7 +68,7 @@ def test_a_cd_word_short_of_the_lyrics_is_taken_or_open() -> None:
     assert words[5]["text"] == "down" and words[5]["confirmed"] == "lyrics"
     assert "confirmed" not in words[6] and words[6]["short_of"] == "the"
     assert found == {"short_taken": 1, "short_open": 1, "differs": 0,
-                     "short_split": 0}
+                     "short_split": 0, "other_site": 0}
 
 
 def test_a_video_word_only_a_word_list_knows_is_put_right() -> None:

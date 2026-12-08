@@ -24,7 +24,7 @@ FILES = ("tools/helper.py", "helper/install_helper.bat",
          "modules/helper_settings.py", "modules/extra_lanes.py",
          "modules/keep_awake.py", "modules/run_code.py",
          "modules/local_copy.py", "modules/proc.py", "modules/chip_row.py",
-         "private/relay/__init__.py", "requirements.txt",
+         "parts/relay/__init__.py", "requirements.txt",
          "helper/keep_awake.ps1", "modules/tool_updates.py")
 
 

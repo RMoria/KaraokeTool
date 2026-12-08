@@ -83,12 +83,7 @@ def fits(found: dict | None) -> str:
 def _kept(queue, key: str) -> dict | None:
     from . import karafun_check
 
-    try:
-        found = json.loads(karafun_check._kept_path(queue, key).read_text(
-            encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return found if isinstance(found, dict) else None
+    return karafun_check.finish_of(queue, key)     # v1.0.219
 
 
 def complete_keys(context, queue) -> list[str]:

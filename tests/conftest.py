@@ -175,6 +175,33 @@ def _move_the_yardstick_note(panel, tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(panel, "_regression_module", loader)
 
 
+@pytest.fixture(scope="session")
+def _empty_register(tmp_path_factory):
+    from modules import library
+
+    path = tmp_path_factory.mktemp("register") / "kt_songs.db"
+    library.connect(path).close()
+    return path
+
+
+@pytest.fixture(autouse=True)
+def _a_register_of_its_own(tmp_path, _empty_register):
+    """v1.0.219: what is kept of the songs is in the register on the
+    program's computer (modules.song_store) - every test has one of its
+    own, so the tests look where the program looks."""
+    import shutil
+
+    from modules import song_store
+
+    # beside the test's folder, not in it (tests look at what is in it)
+    path = tmp_path.parent / f"{tmp_path.name}_register" / "kt_songs.db"
+    path.parent.mkdir(exist_ok=True)
+    shutil.copyfile(_empty_register, path)
+    song_store.use(path)
+    yield path
+    song_store.use(None)
+
+
 @pytest.fixture(autouse=True)
 def _keep_the_register_clean():
     """Put every neutralised model back after EVERY test (B536).
@@ -283,15 +310,11 @@ def demucs_installed(monkeypatch, tmp_path):
 def _private_files_stay_out(tmp_path_factory, monkeypatch):
     """v1.0.46 (B736): the YouTube part keeps its key and what it found in
     the program's ``config`` and ``cache`` - never during a test."""
-    module = sys.modules.get("private.youtube")
+    module = sys.modules.get("parts.youtube")
     if module is None:
         try:
-            from modules import plugins
-
-            if not plugins.installed():
-                return
-            import private.youtube as module
-        except Exception:  # noqa: BLE001 - no private parts here
+            import parts.youtube as module
+        except Exception:  # noqa: BLE001 - not there
             return
     folder = tmp_path_factory.mktemp("youtube")
     monkeypatch.setattr(module, "CONFIG_FILE", folder / "youtube.json")

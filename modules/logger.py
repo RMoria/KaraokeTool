@@ -14,7 +14,10 @@ from pathlib import Path
 _FILE_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 _CONSOLE_FORMAT = "%(levelname)-8s %(message)s"
 #: Format for the "Activity" panel in the GUI (compact, like the cmd).
-GUI_FORMAT = "%(levelname)-8s %(name)s | %(message)s"
+#: v1.0.236 (the owner, 7 December: the time of each activity line, short,
+#: at its start): the time first.
+GUI_FORMAT = "%(asctime)s %(levelname)-8s %(name)s | %(message)s"
+GUI_TIME = "%H:%M:%S"
 #: Loggers of libraries kept at WARNING (v1.0.94).
 QUIET = ("numba", "matplotlib", "PIL", "urllib3", "h5py", "fsspec",
          "llvmlite")

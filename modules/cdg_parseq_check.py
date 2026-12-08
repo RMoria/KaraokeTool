@@ -134,15 +134,16 @@ def report_text(rows: dict, twins: dict, failed: int) -> str:
 
 
 def run(context, report, cancelled) -> str:
-    from . import (__version__, cdg_done, cdg_truth, counterpart_check,
-                   karafun_check, test_panel, video_trial, work_queue)
+    from . import (__version__, cdg_done, cdg_text, cdg_truth,
+                   counterpart_check, karafun_check, test_panel, video_trial,
+                   work_queue)
     from .separation_trial import local_capabilities
 
     folder = Path(video_trial.videos_folder(context))
     discs_folder = folder / cdg_truth.CD_FOLDER
     read = cdg_done.read_folder(discs_folder)
-    discs = sorted(disc for disc in read.glob("*.cdg")
-                   if (read / (disc.stem + ".json")).exists())
+    kept = cdg_text.kept_stems(read)          # v1.0.219: the register
+    discs = sorted(disc for disc in read.glob("*.cdg") if disc.stem in kept)
     if not discs:
         return t("c10_none")
     report(2, t("c10_step_twins"))
@@ -165,11 +166,7 @@ def run(context, report, cancelled) -> str:
         for disc in discs:
             if cancelled():
                 break
-            try:
-                song = json.loads((read / (disc.stem + ".json")).read_text(
-                    encoding="utf-8")).get("song") or {}
-            except (OSError, ValueError):
-                continue
+            song = (cdg_text.raw(read, disc) or {}).get("song") or {}
             words = words_of(song)
             if not words:
                 continue
@@ -226,10 +223,8 @@ def run(context, report, cancelled) -> str:
         if disc is None or "read" not in result:
             failed[0] += 1
             return
-        try:
-            song = json.loads((read / (disc.stem + ".json")).read_text(
-                encoding="utf-8")).get("song") or {}
-        except (OSError, ValueError):
+        song = (cdg_text.raw(read, disc) or {}).get("song")
+        if song is None:
             failed[0] += 1
             return
         row, found = judge(song, result["read"])

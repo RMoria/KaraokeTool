@@ -73,11 +73,15 @@ def test_a_counterpart_without_lines_is_read_at_once() -> None:
 
 
 def test_c8_takes_what_c3_kept(tmp_path) -> None:
-    disc = tmp_path / "A - B.cdg"
+    from modules import cdg_text
+
+    read = tmp_path / "karaokecd_read"
+    read.mkdir()
+    disc = read / "A - B.cdg"
     disc.write_bytes(b"\0" * 24)
     assert cdg_truth.kept_reading(disc) is None
     song = {"lines": [{"start": 1.0, "words": [{"text": "hi",
                                                   "start": 1.0}]}]}
-    disc.with_suffix(".json").write_text(json.dumps({"song": song}))
+    cdg_text.keep_raw(read, disc, {"song": song})    # v1.0.219: register
     assert cdg_truth.kept_reading(disc) == song
     assert "kept_reading(disc)" in inspect.getsource(cdg_truth.read_disc)

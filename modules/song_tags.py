@@ -129,22 +129,19 @@ def retag(path: Path, wanted: dict) -> bool:
     return True
 
 
-def tidy_reading(path: Path, disc_name: str) -> bool:
-    """Artist, title and version of a reading (json) like the name."""
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
+def tidy_reading(discs_folder: Path, disc: Path) -> bool:
+    """Artist, title and version of a reading like the disc's name
+    (v1.0.219: the reading in the register)."""
+    from . import cdg_text
+
+    data = cdg_text.raw(discs_folder, disc)
     if not isinstance(data, dict):
         return False
-    wanted = parse_name(disc_name)
+    wanted = parse_name(Path(disc).name)
     if all(str(data.get(key) or "") == wanted[key] for key in KEYS):
         return False
     data.update(wanted)
-    spare = Path(path).with_name(Path(path).name + ".tmp")
-    spare.write_text(json.dumps(data, ensure_ascii=False, indent=1),
-                     encoding="utf-8")
-    spare.replace(path)
+    cdg_text.keep_raw(discs_folder, disc, data, "song_tags")
     return True
 
 
@@ -249,18 +246,13 @@ def run(context, report, cancelled) -> str:
             counts["failed"] += 1
             failed.append(path.name)
     done.save()
-    for folder, pattern in ((cdg_text.folder_of(discs), "*.json"),
-                            (cdg_done.read_folder(discs), "*.json")):
+    # v1.0.219: the readings in the register, of the discs that are there
+    for folder in (discs, cdg_done.read_folder(discs)):
         if cancelled() or not folder.is_dir():
             continue
-        for reading in folder.glob(pattern):
-            if reading.name in (DONE_FILE, "intro.json") or \
-                    reading.name.startswith("final_pass_") or \
-                    reading.name.endswith(".timing.json") or \
-                    not reading.with_suffix(".cdg").exists() and \
-                    not (discs / (reading.stem + ".cdg")).exists():
-                continue
-            if tidy_reading(reading, reading.stem + ".cdg"):
+        for stem in sorted(cdg_text.kept_stems(folder)):
+            disc = folder / (stem + ".cdg")
+            if disc.exists() and tidy_reading(folder, disc):
                 counts["readings"] += 1
     out = ["## " + t("song_tags_title"), "",
            t("song_tags_intro").format(files=len(files), **counts)]

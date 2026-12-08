@@ -76,11 +76,9 @@ def truth(tools: Path, discs: dict[str, Path], discs_folder: Path,
                 value.get("choice")}
         if not sure:
             continue
-        try:
-            song = json.loads(cdg_text.paths(discs_folder, discs[name])[0]
-                              .read_text(encoding="utf-8")).get("song") or {}
-        except (OSError, ValueError):
-            continue
+        # v1.0.219: the reading from the register
+        song = (cdg_text.raw(discs_folder, discs[name]) or {}).get(
+            "song") or {}
         words = []
         for line in song.get("lines") or []:
             for word in line.get("words") or []:

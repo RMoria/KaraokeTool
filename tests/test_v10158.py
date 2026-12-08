@@ -129,7 +129,8 @@ def test_c9_sends_what_is_not_complete_back(tmp_path) -> None:
         "b.cdg": {"complete": "yes"}})
     assert back == ["a.cdg"]
     assert (main / "a.cdg").exists() and (read / "b.cdg").exists()
-    assert not (read / "a.json").exists()
+    # v1.0.219: the old reading put aside in the register
+    assert cdg_text.raw(read, read / "a.cdg") is None
     kept = cdg_text.load(main, main / "a.cdg")
     assert kept["song"]["lines"][0]["words"][0]["text"] == "New"
     assert (read / cdg_recheck.SENT_BACK).exists()

@@ -21,6 +21,7 @@ A copy goes to the storage at every close of the program and every hour
 from __future__ import annotations
 
 import logging
+import shutil
 import sqlite3
 import threading
 import time
@@ -38,7 +39,8 @@ COLLECTION = "collection"
 KARAFUN = "karafun"
 #: The columns of a disc, beside ``place`` and ``name``.
 FIELDS = ("size", "mtime", "double_of", "reason", "reader", "read_at",
-          "complete", "language", "interim_at", "updated", "blockers")
+          "complete", "language", "interim_at", "updated", "blockers",
+          "version")
 #: ``reason`` of a disc read and kept; other values say why not
 #: (:mod:`modules.cdg_text`: none, unreadable, no_lines, stamp, reader;
 #: and ``failed``, ``waiting`` - a disc of that name is ours already).
@@ -58,7 +60,10 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
 _LOCK = threading.Lock()
-_ADDED = (("blockers", "TEXT DEFAULT ''"),)
+#: v1.0.217 (the owner, 3 December: which version read a video last, to
+#: read again with a newer one and a higher standard): ``version`` - the
+#: program's version of the last reading (only the last).
+_ADDED = (("blockers", "TEXT DEFAULT ''"), ("version", "TEXT DEFAULT ''"))
 
 
 def path_of(config_dir: Path) -> Path:
@@ -160,6 +165,33 @@ def reasons(db, place: str) -> dict[str, int]:
         "double_of='' GROUP BY reason", (place,))}
 
 
+#: v1.0.247 (8 December: the register emptied in the night and the empty
+#: one was copied over the good copies): a register with fewer songs than
+#: this share of the copy there is not copied over it.
+KEEP_SHARE = 0.95
+
+
+def _songs(path: Path) -> int | None:
+    try:
+        db = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro",
+                             uri=True, timeout=30.0)
+        try:
+            return int(db.execute("SELECT COUNT(*) FROM song").fetchone()[0])
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+
+
+def shrunk(path: Path, target: Path) -> bool:
+    """The register at ``path`` holds far fewer songs than the copy at
+    ``target`` (no copy there, or none readable: not)."""
+    if not Path(target).exists():
+        return False
+    old, new = _songs(target), _songs(path)
+    return bool(old) and new is not None and new < KEEP_SHARE * old
+
+
 def backup(path: Path, target_folder: Path | None) -> Path | None:
     """A copy of the register (consistent, also while it is written):
     ``kt_songs.db`` and one per weekday in ``target_folder``; when that
@@ -173,6 +205,9 @@ def backup(path: Path, target_folder: Path | None) -> Path | None:
         try:
             folder.mkdir(parents=True, exist_ok=True)
             target = folder / FILE
+            if shrunk(path, target):
+                logger.warning(t("log_db_backup_shrunk"), folder)
+                continue
             source = sqlite3.connect(str(path), timeout=60.0)
             try:
                 copy = sqlite3.connect(str(target))
@@ -183,7 +218,9 @@ def backup(path: Path, target_folder: Path | None) -> Path | None:
             finally:
                 source.close()
             day = folder / f"kt_songs_{time.strftime('%a').lower()}.db"
-            day.write_bytes(target.read_bytes())
+            # v1.0.220: in pieces (the register is 1.8 GB since M.6; the
+            # whole file in memory every hour before)
+            shutil.copyfile(target, day)
             logger.info(t("log_db_backup"), target)
             return target
         except (OSError, sqlite3.Error) as exc:

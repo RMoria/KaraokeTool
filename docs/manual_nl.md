@@ -179,6 +179,7 @@ De tests die er zijn:
 | C.11 | Cd-collectie op de opslag | Dubbelen (zelfde grootte en inhoud) naar _dubbel, een portie nieuwe cd's lezen, vreemde talen vanaf 10 liedjes in een eigen map. Niets wordt verwijderd. |
 | C.12 | Cd's op 100% opnieuw lezen | Leest de cd's in karaokecd_read die nog met een oudere lezer gelezen zijn opnieuw, zoals C.3, en zegt welke niet meer compleet zijn (nakijken_c12.csv). Er wordt niets verplaatst. |
 | C.13 | Vaste meetset van cd's | Kiest een keer 200 cd's die volledig aan hun gedownloade songtekst voldoen en waarvan elk woord zijn tijd van de cd zelf heeft, en zet die vast (config\vaste_set_cd.txt). Daarna meet hij elke keer wat het programma nu voor die liedjes heeft tegen die vaste regels en tijden (measures_c13.csv, een regel per versie). Er wordt niets veranderd. |
+| C.14 | Hoofdletters van de liedjes op 100% | Zoekt in alle liedjes op 100% (cd's en KaraFun) de woorden met een hoofdletter midden in een zin: lijst in nakijken\case\case_list.csv. Met config\case_keep.txt (namen, plaatsen) zet hij eerst alles goed: hoofdletter alleen aan het begin van een zin, bij I en bij de woorden van die lijst; God en de woorden voor hem zoals ze staan, overal in het lied hetzelfde. Originelen naar _to_delete. Werk door Pav. |
 | K.11 | Ondertitels van filmliedjes (proef) | Engelse en Nederlandse ondertitels van twee films van OpenSubtitles (config\opensubtitles.json), tegen de tekst van onze cd. Bestanden in logs\ondertitels_k11. |
 | K.12 | Nederlandse karaoke van YouTube | Zoekt in afspeellijsten (config\nl_afspeellijsten.txt) en met zoektermen (config\nl_zoektermen.txt, naast de eigen termen van het programma), in kanalen (config\nl_kanalen.txt, groeit vanzelf) en op Nederlandse artiesten die we hebben naar Nederlandse karaokevideo's die we nog niet hebben en downloadt ze; KaraFun naar karafun, de rest naar de videomap. |
 | K.10 | Kleurlezer KaraFun | Zoekt in KaraFun-video's met songtekst de regels aan de hand van hun kleuren (wanneer een regel komt, gezongen wordt en gaat) en leest elke regel in zijn eigen strook; meet K.1, de kleurlezer en die twee samen tegen de songtekst. K.1 neemt daarna de tijden en de gemiste regels over. |
@@ -189,6 +190,15 @@ De tests die er zijn:
 | E.13 | Tekstlezers samen | Van 40 CD's de woorden die twee beoordelaars gelijk kozen, opnieuw gelezen met elke tekstlezer (rapid1, rapid3, rapid3_latin, tesseract, en sinds 1.0.150 PARSeq) naast de eigen letterherkenning. Per lezer en per manier van samen beslissen (meerderheid, twee gelijk, allemaal gelijk, CD-lezing plus één): hoe vaak hij iets zegt en hoe vaak dat fout is. Alleen bruikbaar voor 100% als 'zeker en fout' bijna nul is. |
 | E.14 | Zelfde lied op 100% als controle | Wat een KaraFun-video of andere CD van hetzelfde lied die al op 100% staat zegt op de plek van een woord dat twee beoordelaars gelijk kozen (de woorden ernaast moeten gelijk zijn); goed of fout, per soort (video of andere CD) en of het de eigen lezing bevestigt. Plus hoeveel open woorden het zou invullen. Alleen meten. |
 | E.15 | CD-letters leren uit de antwoorden | De helft van de CD's met antwoorden leert de tekentabel bij; de woorden van de andere helft worden gelezen met de tabel zoals hij is en met de antwoorden erbij: goed, fout, onbekend. Alleen meten. |
+| C.15 | Songteksten erbij | Zoekt via de helpers de songteksten van alle liedjes in de database die er nog geen hebben (ook de collectie), eerst die met een uitgelezen cd of video; in porties van 500. |
+| E.19 | Hulp bij probleemwoorden | Meet op 150 nagemaakte leesfouten hoe vaak het juiste woord gekozen wordt: dichtstbijzijnde songtekstwoord, woordenlijst, Microsoft Word, een vul-het-gat-model en een combinatie. Op deze computer; uitkomst in nakijken\llm. |
+| E.20 | Wat het taalmodel nog meer kan | Het 7B-taalmodel op Pav (Pav alleen ervoor): hoort een songtekst bij het lied, taal, tikfouten in artiesten, omgedraaide namen, niet-gezongen regels, refrein, titels, woorden die op elkaar lijken. Uitkomst in nakijken\llm\e20.json. |
+| C.16 | Taalmodel-rondes | Het 7B-taalmodel op Pav: titels opschonen, taal van twijfelgevallen, tikfouten in artiesten, een stem op open woorden (nooit alleen beslissend). |
+| E.21 | Probleemwoorden via de tekst eromheen | Uitlijnen op de songtekst (letters die lezers verwarren goedkoper), herhalingen laten stemmen, tegenhangers op 100%; ook zonder songtekst. Op deze computer; uitkomst in nakijken\llm\e21.json. |
+| E.22 | Timing leren van de eigen metingen | Leert op de helft van de liedjes met een handtiming (Jamendo, eigen projecten) waar regels structureel te vroeg of te laat beginnen en toetst dat op de andere helft. Op deze computer; uitkomst in nakijken\timing\e22.json. |
+| C.17 | Songteksten van alle sites | Vraagt de sites die nog niet gevraagd zijn (lichte rondes, alle helpers), bewaart elke versie en kiest de tekst opnieuw met het gewicht per site. |
+| E.18 | Klein taalmodel op Pav | Houdt Pav vrij (geen andere rondes), wacht tot Pav klaar is en meet een klein taalmodel (Qwen2.5 3B) op de videokaart: herkent het hetzelfde lied en de taal, en hoe snel. Haalt het model zelf en ruimt het daarna op; uitkomst in nakijken\llm. |
+| E.17 | Script op een helper | Stuurt een script (config\script_task.json: host, script, card) naar één helper en draait het daar met het programma; de uitkomst komt in nakijken\scripts. Zo kan een meting zonder nieuwe versie. |
 
 De tests E.4, K.3 en K.4 horen bij privé-onderdelen en zijn er
 alleen als die geïnstalleerd zijn.
@@ -262,6 +272,114 @@ die naast hun antwoord bestanden geven, zoals scheidingen, worden wel
 opnieuw gedaan: die bestanden zijn na gebruik weg.)
 
 ### Helpers
+
+**Nieuw in 1.0.255.** De helpers via de website, de opdrachtbestanden en de YouTube-links zijn openbare onderdelen (map `parts`). De kleurlezer, het meten van het kleurfront en het leren van letters zijn algemeen voor karaokevideo's. C.16 wacht tot een half uur op een helper met een videokaart. Een opdrachtbestand `start.next.json` (of `start.json`) met `"from_version"` wacht tot het programma die versie draait; zo starten tests vanzelf na een installatie. De export naar GitHub neemt nooit databasebestanden, logboeken of half geschreven bestanden mee.
+
+**Nieuw in 1.0.254.** C.17 haalt bij alle helpers de songteksten op van sites die nog niet gevraagd zijn en bewaart elke versie. Het programma meet maandelijks hoe betrouwbaar elke site is (M.12) en gebruikt dat bij het kiezen van de tekst. Een twijfelwoord dat een andere site wel zo heeft, telt als gelezen.
+
+**Nieuw in 1.0.253.** Het taalmodel draait op elke helper met een geschikte kaart (vanaf 3,5 GB); de helper met de grootste kaart krijgt de taak, en het model past zich aan de kaart aan (7B, 14B of 32B).
+
+**Nieuw in 1.0.252.** Het taalmodel blijft op Pav bewaard tussen de rondes (alleen opnieuw ophalen als het ontbreekt; na 30 dagen ongebruikt opgeruimd). Elke soort taak heeft een eigen kleur in het helpervenster.
+
+**Nieuw in 1.0.251.** C.16 werkt in rondes van 4.000 woorden (blijft onder de grens van 3 uur per script); het helpervenster laat zien wat het taalmodel doet.
+
+**Nieuw in 1.0.250.** De computer van het programma doet naast de helpers zelf lichte rondes (songteksten, cd's lezen en afronden), met lage voorrang zodat het venster vlot blijft.
+
+**Nieuw in 1.0.249.** Een helper die voor één taak wordt vastgehouden, sluit zijn extra banen en start ze pas weer als hij vrij is. Het helpervenster laat zien wat het taalmodel doet, en zo'n taak heeft een eigen kleur. Test E.22 meet of het programma zijn timing kan bijstellen uit zijn eigen metingen.
+
+**Nieuw in 1.0.248.** Test E.21 meet probleemwoorden via de tekst eromheen: uitlijnen op de songtekst, herhalingen in het lied en hetzelfde lied elders op 100%.
+
+**Nieuw in 1.0.247.** Kan een gelezen cd niet op de opslag bewaard worden, dan wacht hij en wordt hij later alsnog bewaard. Een register met veel minder liedjes wordt niet over de reservekopie gezet.
+
+**Nieuw in 1.0.246.** Als de opslag niet goed antwoordt, haalt de bibliotheek (M.5) geen bestanden meer weg. Het register van voor de nacht van 8 december wordt eenmalig teruggezet (M.11). Titels die het taalmodel te veel inkortte, zijn teruggedraaid.
+
+**Nieuw in 1.0.245.** Kiest het taalmodel bij een open woord hetzelfde als de songtekst, dan telt dat als twee stemmen: het woord staat vast.
+
+**Nieuw in 1.0.244.** Het programma start C.16 zelf elke nacht rond 02:00 (als het dan aan staat).
+
+**Nieuw in 1.0.243.** C.16 laat het taalmodel op Pav titels opschonen, de taal van twijfelgevallen bepalen, tikfouten in artiesten beoordelen en een stem uitbrengen op open woorden. Site-regels als "17 jaar geleden toegevoegd" gaan uit de songteksten.
+
+**Nieuw in 1.0.242.** Test E.20 meet wat het taalmodel op Pav nog meer kan: of een songtekst bij het lied hoort, de taal, tikfouten in artiesten, omgedraaide namen, niet-gezongen regels, het refrein, titels opschonen en woorden die op elkaar lijken. Uitkomst in nakijken\llm\e20.json.
+
+**Nieuw in 1.0.241.** Tikfouten in artiestnamen worden samengevoegd volgens de nagekeken lijst (config\artiest_tikfouten_nagekeken.txt: "ja" of "nee" per paar); verkeerd samengevoegde artiesten staan weer apart; nieuwe namen worden bij binnenkomst getoetst. Twijfelgevallen komen in nakijken\namen\typos_new.txt.
+
+**Nieuw in 1.0.240.** E.19 vraagt Word nu per woord in de taal van het liedje; E.18 en E.19 meten ook zonder songtekst en tellen hoe vaak twee manieren het eens zijn en dan goed zitten. Pav blijft na E.18 niet meer gereserveerd.
+
+**Nieuw in 1.0.239.** De nagekeken omgedraaide namen (config\omgedraaid.txt) worden doorgevoerd; Orkestband-versies staan onder de echte artiest met "(orkestband)" achter de titel.
+
+**Nieuw in 1.0.238.** Een update wacht op E.18, en na een herstart stuurt E.18 geen tweede taak naar Pav.
+
+**Nieuw in 1.0.237.** E.19 meet hulp bij probleemwoorden (Microsoft Word, woordenlijst, vul-het-gat-model). Liedjes met titel en artiest omgedraaid worden samengevoegd met het goede lied; twijfelgevallen staan in nakijken\namen. Songteksten worden ook gezocht met "The" ervoor of weg en met de naam omgedraaid.
+
+**Nieuw in 1.0.236.** Elke regel bij Activiteit begint met de tijd. E.18 meet nu een groter taalmodel (7B) op Pav.
+
+**Nieuw in 1.0.235.** Artiesten staan onder één naam: omgedraaide namen ("Gaynor, Gloria"), met en zonder "The", en tikfouten worden samengevoegd (M.10; gevonden tikfouten staan in config\artiest_aliassen.txt om na te kijken). Op de website staan geen algemene namen als Children of Christmas meer bij de artiesten; index.php toont altijd de cijfers, het beheer zit op index.php?a=beheer. Het blokje van C.11 laat ook zien hoeveel cd's er in totaal nog te doen zijn.
+
+**Nieuw in 1.0.234.** Een helper blijft tijdens het bijwerken altijd wakker, ook als "Slaapstand uit" niet aangevinkt is.
+
+**Nieuw in 1.0.233.** E.18 meet het taalmodel ook op probleemwoorden en op verkeerd gesplitste regels, met de snelheid per woord en per zin.
+
+**Nieuw in 1.0.232.** Songteksten worden volledig uitgeschreven ("refrein x2" wordt het refrein twee keer), ook de teksten die al in de database staan (M.9). C.15 zoekt songteksten voor liedjes die er nog geen hebben. Nieuwe cd-resultaten krijgen meteen de hoofdletterregels. Helpers ruimen zelf op wat ze niet meer nodig hebben.
+
+**Nieuw in 1.0.231.** E.18 vindt nu de gekozen songteksten; zonder die fix mat hij niets.
+
+**Nieuw in 1.0.230.** E.18 meet een klein taalmodel op de videokaart van Pav. Tijdens die test doet Pav niets anders; daarna ruimt hij het model weer op.
+
+**Nieuw in 1.0.229.** Liedjes zonder taal krijgen bij het starten een taal uit hun uitgelezen tekst of songtekst (M.8), alleen als die duidelijk is.
+
+**Nieuw in 1.0.228.** Het programma voor de webhelpers is weer klein: de database en de update-zips gaan niet meer mee.
+
+**Nieuw in 1.0.227.** Als de nieuwe versie niet op de opslag gezet kan worden, gaat die via de website en lopen de rondes van de webhelpers gewoon door. Een webhelper zoekt de laptop nog maar één keer per uur in het netwerk. Oude kopieën van K.6 gaan na 7 dagen naar _to_delete.
+
+**Nieuw in 1.0.226.** De webserver kan het nieuwe wachtwoord van de opslag nu ontvangen. Maak de serverbestanden, draai kt_server_setup.sh nog een keer en klik op 'Opslaan en opnieuw verbinden'.
+
+**Nieuw in 1.0.225.** 'Stop na huidige rondes' is rood zolang de stop geldt, in het programma en op de helpers (ook als hij met de knop voor iedereen is gegeven); nog een keer klikken neemt hem terug. Bij een nieuwe start van het programma wordt een openstaande stop voor de helpers teruggenomen, zodat een helper die toen niet bereikt werd hem later niet alsnog krijgt. Na een stop starten de helpers geen extra baan meer.
+
+**Nieuw in 1.0.224.** In Instellingen staat 'Aanmelden bij de shares': vul gebruiker en wachtwoord in (je Microsoft-account) en kies 'Opslaan en opnieuw verbinden'. Het wachtwoord wordt versleuteld bewaard, komt in het wachtwoordbeheer van Windows, gaat naar de webserver en versleuteld naar elke helper van de share. Maak daarvoor één keer opnieuw de serverbestanden en voer kt_server_setup.sh opnieuw uit op de server.
+
+**Nieuw in 1.0.223.** De website laat zonder code de liedjes in cijfers zien: totalen, kwaliteit, talen, groei naar 100%, de artiesten met de meeste liedjes en wat er nu draait. Zonder merken en zonder namen van bestanden of computers. Het programma stuurt de cijfers elk uur. Maak daarvoor één keer opnieuw de serverbestanden en zet index.php op de server.
+
+**Nieuw in 1.0.222.** Zonder project staan de helpers nu onder de stopknoppen, op de plek van de klankclusters, en alleen zoveel rijen als daar passen. Ze lopen niet meer over de knoppen heen.
+
+**Nieuw in 1.0.221.** Zonder gekozen project verdwijnt het blok klankclusters. De stopknoppen krijgen dan ruimte en de helpers staan op meer rijen (maximaal 6), met bredere blokken waarop meer te lezen is. Terug naar het oude venster: zet in config\gui_layout.json {"helpers_wide": false}. Een helper toont nu zijn eigen versie (1.0.221). Rondes van een computer die 10 minuten niets meer zegt (slaapt of staat uit), gaan terug naar de anderen.
+
+**Nieuw in 1.0.220.** Ook de laatste losse bestanden per liedje staan nu in de database: wat K.6, K.1 en K.10 per video lazen, wat C.8 van een cd las en de taal van de cd's. M.6 haalt ze één keer binnen en zet de bestanden opzij. De dagelijkse kopie van de database gaat niet meer helemaal door het geheugen.
+
+**Nieuw in 1.0.219.** Wat er van een liedje bewaard wordt (cd-lezingen, KaraFun-afrondingen, songteksten) staat nu alleen nog in de database. Het programma, de helpers, Pav en de tests kijken daar. M.6 haalt bij de eerste start de oude bestanden nog één keer binnen en zet ze daarna opzij in _to_delete. De .txt-teksten, de timing op 100% en de plaatjes blijven bestanden.
+
+**Nieuw in 1.0.218.** De bibliotheek is nu één database (kt_songs.db): artiesten, liedjes, bestanden, wat er van een bestand is gelezen, songteksten, koppelingen en wat er met een bestand gebeurde. Bij de eerste start zet M.6 eenmalig de losse bestanden erin (cd-lezingen, KaraFun-afrondingen, songteksten, tegenhangers, verplaatsingen naar 100 procent). De lijst library.csv is vervallen.
+
+**Nieuw in 1.0.217.** Een test zoekt bij een (her)start niet meer alles opnieuw af. K.6 legt zijn plan één keer vast en gaat na een herstart meteen verder met wat nog niet gedaan is. De lijsten van KaraFun-video's en cd's komen uit de bibliotheek. Het register houdt per cd en KaraFun-video bij met welke programmaversie hij het laatst is uitgelezen.
+
+**Nieuw in 1.0.216.** Op een helper met een grafische kaart lezen RapidOCR en PARSeq (K.6, C.11) op de kaart: op Pav 2,25 keer zo snel. Die baan pakt eerst de rondes die op de kaart kunnen. Terwijl de kaart werkt blijft de processor onder 70 procent: geen extra banen erbij, boven 70 procent stopt de nieuwste na zijn ronde (temperatuur). E.16 is weg; metingen gaan met E.17. Nieuwe helperversie 1.0.216.
+
+**Nieuw in 1.0.215.** De bibliotheek (M.5): elk liedje één keer in het register, met al zijn bestanden als versies (100 procent, cdg, KaraFun, overige video; mp3 later), of er een eigen achtergrond kan, en de taal (een Nederlandse artiest telt als Nederlands). Het programma werkt hem meteen bij bij elke verhuizing naar 100 procent en elke download, en vergelijkt bij elke start de mappen op de opslag (door Pav). E.17 draait een script op een helper zonder nieuwe versie. M.2 kijkt van nieuwe helpers of hun grafische kaart beter geschikt is.
+
+**Nieuw in 1.0.214.** E.16 ziet de kaart van Pav ook vanaf een extra baan.
+
+**Nieuw in 1.0.213.** E.16 probeert de kaart van Pav (GTX 1650) met onnxruntime-gpu 1.22.
+
+**Nieuw in 1.0.212.** E.16 zegt welke kaart Pav heeft en waarom de lezers er (nog) niet op draaien.
+
+**Nieuw in 1.0.211.** E.16 meet of de tekstlezers van K.6 sneller zouden zijn op de grafische kaart van Pav. Er verandert niets.
+
+**Nieuw in 1.0.210.** C.14 maakt een klein woord nooit groot meer (de eerste keer werden la, y en e in Spaanse liedjes LA, Y en E); de originelen zijn teruggezet en opnieuw goedgezet.
+
+**Nieuw in 1.0.209.** Weigert YouTube het internetadres van de laptop voor die dag (daglimiet), dan gaat het KaraFun-downloaden verder via de helpers met een ander internetadres - per adres maar één helper tegelijk (M.4 op het bord). Elke dag kijkt M.2 ook of er van de modellen van Hugging Face (Whisper e.d.) een nieuwere versie is; dat staat dan in het log, het programma vervangt ze niet vanzelf. Een extra baan van een helper start meteen, zonder de versies na te kijken (nieuwe helperversie 1.0.209).
+
+**Nieuw in 1.0.208.** C.14: namen van meer woorden (New York) houden hun hoofdletters; Duitse liedjes blijven zoals ze zijn (zelfstandige naamwoorden met een hoofdletter); I'ma en I’m tellen als I. De helpers kopiëren bij een update niet meer de mappen nakijken, updates, beheer en archief (nieuwe helperversie).
+
+**Nieuw in 1.0.207.** Twee taken tegelijk voor Pav blokkeren elkaar niet meer. De eerste baan van Pav die vrijkomt pakt de taak (ook een extra baan); de andere banen maken af waar ze mee bezig zijn en pakken niets nieuws. Hiervoor krijgen de helpers een nieuwe versie (1.0.207).
+
+**Nieuw in 1.0.206.** C.14 kijkt de hoofdletters van alle liedjes op 100 procent na: alleen een hoofdletter aan het begin van een zin, bij I en bij namen uit config\case_keep.txt; God en de woorden voor hem zoals ze staan, maar overal in het lied hetzelfde. Nieuwe liedjes op 100 procent krijgen dezelfde regels.
+
+**Nieuw in 1.0.205.** Naast een test met voorrang loopt de rest van de rij gewoon door. Een taak voor Pav: Pav pakt niets anders op tot hij de taak begon. Pav krijgt er langer voor (30 minuten als hij weg is, 3 uur als hij bezig is).
+
+**Nieuw in 1.0.204.** Een test die al wacht en voorrang krijgt, gaat naar voren en houdt dat na een herstart.
+
+**Nieuw in 1.0.203.** De KaraFun-letters: de grootte van een lettertype gaat nu naar de kleine letters, en de meting lijnt de woorden uit (een gemiste spatie maakte alles erna fout). Het leren begint daarom opnieuw (glyphs3.json). K.6 doet eerst de video's die nog niet op 100 procent staan; van video's op 100 procent leest hij nog 8 regels in plaats van alle. Een test die voorrang had, houdt die na een herstart.
+
+**Nieuw in 1.0.202.** K.6 kopieert de video's niet meer eerst naar de laptop: de helpers lezen ze op de opslag. Daardoor staan er 200 rondes klaar in plaats van 20. Rondes van K-tests gaan voor alle andere.
 
 **Nieuw in 1.0.201.** Het programma ruimt zelf op (M.3, bij de start en daarna elke dag). Een opdracht in `commands` verdwijnt als hij is uitgevoerd. Oude updates (behalve de 2 nieuwste versies), logs ouder dan 30 dagen en restanten gaan naar `_to_delete\clear_up_<datum>`. K.6 haalt zijn video's uit het register en zoekt de opslag niet meer zelf af; de lijst van de video's maakt Pav.
 

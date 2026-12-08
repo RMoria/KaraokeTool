@@ -42,7 +42,7 @@ def test_walk_files_does_not_enter_skipped_folders(tmp_path) -> None:
 
 
 def test_release_zip_ends_with_a_loop(tmp_path) -> None:
-    relay = pytest.importorskip("private.relay")
+    relay = pytest.importorskip("parts.relay")
     root = _loop(tmp_path)
     names = zipfile.ZipFile(BytesIO(relay.release_zip(root))).namelist()
     assert sorted(names) == ["KaraokeTool/helper/helper_start.bat",

@@ -107,7 +107,7 @@ def _remote():
 
     if os.environ.get("KT_NO_PRIVATE"):
         pytest.skip("private part left out")
-    from private import remote_start
+    from parts import remote_start
     return remote_start
 
 

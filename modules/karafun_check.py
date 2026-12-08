@@ -92,6 +92,13 @@ def _listed(context, videos_folder: Path, code: str, cancelled
     return [folder / key for key in keys]
 
 
+def from_library(videos_folder: Path) -> list[Path] | None:
+    """v1.0.217: the videos under ``videos_folder`` the library knows."""
+    from . import library
+
+    return library.paths_under(videos_folder, ("karafun", "video"))
+
+
 def karafun_videos(videos_folder: Path, makers: dict | None = None,
                    context=None, code: str = CODE,
                    cancelled=lambda: False) -> list[Path]:
@@ -101,8 +108,14 @@ def karafun_videos(videos_folder: Path, makers: dict | None = None,
     from . import video_trial
 
     out = []
-    every = _listed(context, videos_folder, code, cancelled) \
-        if context is not None else video_trial.list_videos(videos_folder)
+    # v1.0.217 (the owner, 3 December: no scan at the start of a test):
+    # the videos from the library (modules.library), which the program
+    # keeps up to date; listed only while it has none
+    every = from_library(videos_folder)
+    if every is None:
+        every = _listed(context, videos_folder, code, cancelled) \
+            if context is not None else \
+            video_trial.list_videos(videos_folder)
     for video in every:
         key = video_trial.video_key(videos_folder, video)
         parts = [part.lower() for part in Path(key).parts[:-1]]
@@ -358,9 +371,9 @@ def check(read, reference, lexicon=frozenset(), off=(), vote: bool = True,
     colour = (readers or {}).get("colour")
     colour_counts = {}
     if colour:
-        from . import karafun_colour
+        from . import video_colour
 
-        colour_counts = karafun_colour.apply(lines, colour, lyric_lines)
+        colour_counts = video_colour.apply(lines, colour, lyric_lines)
         for line in lines:
             if line.get("kind") != "colour":
                 continue
@@ -554,16 +567,20 @@ def by_cd(lines: list, cd: list) -> int:
     return added
 
 
-def cd_index(videos_folder: Path, wanted: set | None = None) -> dict:
+def cd_index(videos_folder: Path, wanted: set | None = None,
+             timings: bool = True, readings: bool = True,
+             out: dict | None = None) -> dict:
     """v1.0.166: the karaoke CDs by song (``counterpart_check``'s key of
     artist and title): ``{key: [line [[plain word, read], ...]]}`` - the
     ones at 100 % (every word read) and the readings of the others (their
-    read words)."""
+    read words). v1.0.219: ``timings`` (files at 100 %, on the storage)
+    and ``readings`` (in the register, on the program's computer) apart,
+    added to ``out``."""
     from . import cdg_text, cdg_truth, counterpart_check, text_check
     from .cdg_glyphs import counts_as_read
 
     discs_folder = Path(videos_folder) / cdg_truth.CD_FOLDER
-    out: dict[str, list] = {}
+    out = {} if out is None else out
 
     def needed(stem: str) -> bool:
         # v1.0.199: only the songs asked for (the readings of 90,000 CDs
@@ -576,7 +593,8 @@ def cd_index(videos_folder: Path, wanted: set | None = None) -> dict:
                 lines)
 
     done = read_folder(Path(videos_folder)).parent / "karaokecd_read"
-    for path in sorted(done.glob("*.timing.json")) if done.is_dir() else []:
+    for path in sorted(done.glob("*.timing.json")) \
+            if timings and done.is_dir() else []:
         if not needed(path.name[:-len(".timing.json")]):
             continue
         try:
@@ -588,16 +606,13 @@ def cd_index(videos_folder: Path, wanted: set | None = None) -> dict:
              for w in line.get("words") or [] if text_check.plain(
                  w.get("text"))]
             for line in data.get("lines") or [] if isinstance(line, dict)])
-    place = cdg_text.folder_of(discs_folder)
-    for path in sorted(place.glob("*.json")) if place.is_dir() else []:
-        if not needed(path.stem):
+    for stem in sorted(cdg_text.kept_stems(discs_folder)) if readings \
+            else []:
+        if not needed(stem):
             continue
-        try:
-            song = json.loads(path.read_text(encoding="utf-8")).get(
-                "song") or {}
-        except (OSError, ValueError, AttributeError):
-            continue
-        add(path.stem, [
+        song = (cdg_text.raw(discs_folder, discs_folder / (stem + ".cdg"))
+                or {}).get("song") or {}
+        add(stem, [
             [[text_check.plain(w.get("text")), counts_as_read(w)]
              for w in line.get("words") or [] if text_check.plain(
                  w.get("text"))]
@@ -606,7 +621,8 @@ def cd_index(videos_folder: Path, wanted: set | None = None) -> dict:
     return out
 
 
-def cd_lines(videos_folder: str, stems: list) -> dict:
+def cd_lines(videos_folder: str, stems: list, readings: bool = True
+             ) -> dict:
     """v1.0.199 (the owner: what is read much of the storage, by Pav): a
     task for the computer of the storage - :func:`cd_index` of the songs
     of ``stems``."""
@@ -614,7 +630,8 @@ def cd_lines(videos_folder: str, stems: list) -> dict:
 
     test_board.running(CODE, phase=t("k1_cd_lines"))
     wanted = {counterpart_check._names(stem)[0] for stem in stems}
-    return {"cds": cd_index(Path(videos_folder), wanted)}
+    return {"cds": cd_index(Path(videos_folder), wanted,
+                            readings=readings)}
 
 
 def readers_dir(queue) -> Path:
@@ -622,18 +639,36 @@ def readers_dir(queue) -> Path:
     return finished_dir(queue).parent / "readers"
 
 
-def kept_readers(queue, key: str) -> dict:
-    """``{line appear (0.1 s): [plain words a reader read as they
-    stand]}`` of a video, from K.6; empty when K.6 did not read it."""
+#: v1.0.220: the places in the register of what K.6's readers read per
+#: video and of K.1's judgement per video (by the name of the video).
+READERS_PLACE, READS_PLACE = "k6_readers", "k1_read"
+
+
+def _readers_path(queue, key: str) -> Path:
+    """Where K.6's readers were kept as a file before v1.0.220."""
     from . import work_queue
 
-    try:
-        found = json.loads((readers_dir(queue) /
-                            f"{work_queue.job_id(key)}.json").read_text(
-            encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return readers_dir(queue) / f"{work_queue.job_id(key)}.json"
+
+
+def kept_readers(queue, key: str) -> dict:
+    """``{line appear (0.1 s): [plain words a reader read as they
+    stand]}`` of a video, from K.6; empty when K.6 did not read it
+    (v1.0.220: in the register)."""
+    from . import song_store
+
+    found = song_store.kept(READERS_PLACE, Path(key).name,
+                            _readers_path(queue, key))
     return found if isinstance(found, dict) else {}
+
+
+def keep_readers(queue, key: str, seen: dict) -> None:
+    """v1.0.220: what K.6's readers read of a video (and K.10's lines by
+    their colours), in the register."""
+    from . import song_store
+
+    song_store.keep(READERS_PLACE, Path(key).name, seen,
+                    _readers_path(queue, key), "k6")
 
 
 def _other_lyrics(read, artist: str, title: str, found: dict | None,
@@ -1273,12 +1308,23 @@ def _move_complete(videos_folder: Path, video: Path, lines, target: Path,
         sound = keep_sound(video, target, stem)
         if sound is None:
             return False
-        places[0].write_text("\n".join(line["text"] for line in lines)
-                             + "\n", encoding="utf-8")
-        places[1].write_text(json.dumps(timing(lines), ensure_ascii=False,
+        # v1.0.206: the capitals by the rules (C.14)
+        from . import case_rules
+
+        song = timing(lines)
+        case_rules.fix_song(song, case_rules.load_keep(
+            case_rules.PROGRAM_CONFIG))
+        places[0].write_text("\n".join(line["text"] for line in
+                                       song["lines"]) + "\n",
+                             encoding="utf-8")
+        places[1].write_text(json.dumps(song, ensure_ascii=False,
                                         indent=1), encoding="utf-8")
         home = Path(video).parent
         remember_and_keep(videos_folder, video, stem, sound.name)
+        # v1.0.215: the library follows at once (M.5)
+        from . import library
+
+        library.touch(video, places[1])
     except OSError as exc:
         logger.warning(t("log_karafun_move_failed"), Path(video).name, exc)
         return False
@@ -1440,19 +1486,41 @@ def fingerprint(read: dict, artist: str, title: str,
 
 
 def _kept_path(queue, key: str) -> Path:
+    """Where a finish was kept as a file before v1.0.219 (its sheet's
+    pages still lie beside it)."""
     from . import work_queue
 
     return finished_dir(queue) / f"{work_queue.job_id(key)}.json"
 
 
+#: v1.0.219: the place of K.1's finishes in the register (by the name of
+#: their video).
+FINISH_PLACE = "karafun"
+
+
+def finish_of(queue, key: str) -> dict | None:
+    """v1.0.219: K.1's finish of the video ``key`` as kept, from the
+    register (until M.6 swept the files of before in: from its file once,
+    then into the register)."""
+    from . import song_store
+
+    found = song_store.get(FINISH_PLACE, Path(key).name)
+    if found is None and song_store.legacy():
+        path = _kept_path(queue, key)
+        try:
+            found = json.loads(path.read_text(encoding="utf-8"))
+            song_store.put(FINISH_PLACE, Path(key).name, found, "file",
+                           at=path.stat().st_mtime)
+        except (OSError, ValueError):
+            return None
+    return found if isinstance(found, dict) else None
+
+
 def kept_finish(queue, key: str, print_: str) -> dict | None:
     """The finish kept for ``key``, when it was of the same reading."""
-    try:
-        found = json.loads(_kept_path(queue, key).read_text(
-            encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if found.get("fingerprint") != print_ or may_change(found):
+    found = finish_of(queue, key)
+    if found is None or found.get("fingerprint") != print_ or \
+            may_change(found):
         return None
     return found
 
@@ -1510,23 +1578,24 @@ def _read_path(queue, key: str) -> Path:
 def kept_read(queue, key: str, print_: str) -> dict | None:
     """v1.0.104 (the owner: a restart judged all ~5900 videos again): the
     judgement kept for this video, when nothing it depends on changed."""
-    try:
-        found = json.loads(_read_path(queue, key).read_text(
-            encoding="utf-8"))
-    except (OSError, ValueError):
+    from . import song_store
+
+    found = song_store.kept(READS_PLACE, Path(key).name,
+                            _read_path(queue, key))       # v1.0.220
+    if not isinstance(found, dict):
         return None
     return found.get("result") if found.get("print") == print_ and \
         "read" in (found.get("result") or {}) else None
 
 
 def keep_read(queue, key: str, print_: str, result: dict) -> None:
-    path = _read_path(queue, key)
+    """The judgement of a video kept (v1.0.220: in the register)."""
+    from . import song_store
+
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        spare = path.with_suffix(".tmp")
-        spare.write_text(json.dumps({"print": print_, "result": result},
-                                    ensure_ascii=False), encoding="utf-8")
-        spare.replace(path)
+        song_store.keep(READS_PLACE, Path(key).name,
+                        {"print": print_, "result": result},
+                        _read_path(queue, key), "k1")
     except OSError:
         pass
 
@@ -1569,6 +1638,10 @@ def place_pages(pages: Sequence[Path], place: Path, key: str) -> None:
 
 def keep_finish(queue, key: str, found: dict,
                 pages: Sequence[Path] = ()) -> None:
+    """A finish kept (v1.0.219: in the register; the pages of its sheet,
+    pictures, beside the queue as before)."""
+    from . import song_store
+
     path = _kept_path(queue, key)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1577,8 +1650,9 @@ def keep_finish(queue, key: str, found: dict,
         for number, page in enumerate(pages, 1):
             shutil.copyfile(page, path.with_name(f"{path.stem}_{number}.png"))
         found = dict(found, sheets=len(pages))
-        path.write_text(json.dumps(found, ensure_ascii=False),
-                        encoding="utf-8")
+        if not song_store.put(FINISH_PLACE, Path(key).name, found, "k1"):
+            path.write_text(json.dumps(found, ensure_ascii=False),
+                            encoding="utf-8")
     except OSError:
         pass
 
@@ -1932,15 +2006,19 @@ def run(context, report, cancelled, only: Sequence[str] | None = None,
     from . import storage_host
 
     stems = sorted({Path(video).stem for video in videos})
+    # v1.0.219: the storage's computer the CDs at 100 %, the readings
+    # here from the register
     got = storage_host.ask(context, "k1_cd_lines",
-                           {"videos_folder": str(folder), "stems": stems},
-                           cancelled, code)
+                           {"videos_folder": str(folder), "stems": stems,
+                            "readings": False}, cancelled, code)
+    from . import counterpart_check
+
+    wanted_cds = {counterpart_check._names(stem)[0] for stem in stems}
     cds = (got or {}).get("cds") if got else None
     if cds is None:
-        from . import counterpart_check
-
-        cds = cd_index(folder, {counterpart_check._names(stem)[0]
-                                for stem in stems})
+        cds = cd_index(folder, wanted_cds)
+    else:
+        cds = cd_index(folder, wanted_cds, timings=False, out=dict(cds))
 
     def cd_of(artist: str, title: str) -> list:
         from . import counterpart_check
@@ -2250,14 +2328,20 @@ def register(context, rows: list, review: list) -> int:
         if not name:
             continue
         found = blockers(row, opened.get(name))
+        from . import __version__
+
         out[name] = {"reason": found["reason"],
                      "complete": row.get("complete") or "",
                      "blockers": json.dumps(found["counts"]),
-                     "read_at": time.time()}
+                     "read_at": time.time(),
+                     # v1.0.217: the version that read it last
+                     "version": __version__}
     try:
         db = song_db.connect(song_db.path_of(context.paths.config_dir))
         try:
             song_db.put(db, song_db.KARAFUN, out)
+            # v1.0.217: a plan of K.6 made before this is made anew
+            song_db.set_meta(db, "k1_registered", time.time())
             logger.info(t("log_k1_register"), len(out), ", ".join(
                 f"{key or 'complete'}: {count}" for key, count in sorted(
                     song_db.reasons(db, song_db.KARAFUN).items())))

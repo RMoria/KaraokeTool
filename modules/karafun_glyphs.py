@@ -18,7 +18,7 @@ pieces are as many as the letters, each piece is a sample of its letter
   their case.
 * **A table per font.** The fonts differ above all in size: the samples
   go by the usual height of the line's letters (:func:`font_of`), every
-  size its own letters (``kt_data/karafun/glyphs2.json``,
+  size its own letters (``kt_data/karafun/glyphs3.json``,
   :func:`learn`).
 * **Words.** A gap wider than :data:`GAP_SPACE` times the usual one
   between letters is a space (:func:`read`).
@@ -51,11 +51,13 @@ MOST = 500
 ENOUGH = 20
 #: A font is read once this many letters have ENOUGH samples.
 LETTERS_LEAST = 20
-FILE = "glyphs2.json"
+#: v1.0.203: glyphs3 - sizes by the small letters and the measure by
+#: alignment: what glyphs2 held does not fit (and measured wrong).
+FILE = "glyphs3.json"
 #: The table's own numbers (not a font).
 MEASURE = "_measure"
-#: Line heights within this many pixels are one font (size).
-HEIGHT_STEP = 4
+#: Small-letter heights within this many pixels are one font (size).
+HEIGHT_STEP = 3
 #: A gap this many times the middle gap between letters is a space.
 GAP_SPACE = 1.8
 #: A letter is sure when its distance (share of the picture's pixels
@@ -99,16 +101,36 @@ def _rows(ink: np.ndarray, x0: int, x1: int) -> tuple[int, int]:
     return int(rows.min()), int(rows.max()) + 1
 
 
+#: v1.0.203: the small letters (x, o, n ...) are the lowest of those
+#: standing on the foot and those up to this many times as tall (dots,
+#: commas and dashes are left out: too low or not on the foot).
+SMALL_NEAR = 1.12
+
+
 def places(band: np.ndarray, pieces) -> tuple[float, float, list]:
-    """The height of the line's letters (from their foot to the top of
-    the tallest), their foot, and per piece ``[height, foot]`` measured in
-    that height from that foot."""
+    """The height of the line's small letters (``x``, ``o``, ``n``), their
+    foot, and per piece ``[height, foot]`` measured in that height from
+    that foot.
+
+    v1.0.203: measured by the small letters, not the tallest (a line
+    with a capital came out a size bigger than the same font without
+    one: on 3 December one font stood in five sizes, h11 to h15)."""
     ink = _ink(band)
     spans = [_rows(ink, a, b) for a, b in pieces]
-    # the foot most letters stand on, and the height of the tallest above
-    # it (a capital or a letter like l: nearly every line has one)
     foot = float(np.median([bottom for _top, bottom in spans]))
-    usual = max(foot - min(top for top, _bottom in spans), 1.0)
+    tallest = max(bottom - top for top, bottom in spans)
+    standing = sorted(bottom - top for top, bottom in spans
+                      if abs(bottom - foot) <= 0.15 * tallest
+                      and bottom - top >= 0.35 * tallest)
+    if not standing or standing[0] > 0.85 * standing[-1]:
+        # all letters of one height (OH YEAH, or only small ones): which
+        # height the small letters have cannot be seen - not read, not
+        # learned
+        return 0.0, foot, []
+    # the lowest of them, and those as low: the small letters
+    usual = max(float(np.median([height for height in standing
+                                 if height <= SMALL_NEAR * standing[0]])),
+                1.0)
     return usual, foot, [[(bottom - top) / usual, (bottom - foot) / usual]
                          for top, bottom in spans]
 
@@ -136,6 +158,8 @@ def samples(band: np.ndarray, text: str) -> list[list] | None:
     if not letters or not pieces or len(pieces) != len(letters):
         return None
     usual, _foot, where = places(band, pieces)
+    if not usual:
+        return None
     font = font_of(usual)
     return [[font, letter,
              np.packbits(_vector(band, a, b)).tobytes().hex(),
@@ -229,6 +253,8 @@ def read(table: dict, band: np.ndarray) -> list[tuple[str, bool]] | None:
     if not pieces:
         return None
     usual, _foot, where = places(band, pieces)
+    if not usual:
+        return None
     means = _font_for(table, usual)
     if not means:
         return None
@@ -271,14 +297,22 @@ def read(table: dict, band: np.ndarray) -> list[tuple[str, bool]] | None:
 def check_line(table: dict, band: np.ndarray, text: str) -> list[int]:
     """A line whose text is known, read with the table: ``[words right,
     words read sure]`` (a sure word that is wrong counts against it)."""
+    import difflib
+
     found = read(table, band)
     if not found:
         return [0, 0]
     truth = [_letters(word) for word in str(text).split() if _letters(word)]
-    sure = [(word, index) for index, (word, ok) in enumerate(found) if ok]
-    right = sum(1 for word, index in sure
-                if index < len(truth) and truth[index] == word)
-    return [right, len(sure)]
+    words = [word for word, _sure in found]
+    # v1.0.203: the words lined up with the text (a space missed or one
+    # too many shifted every word after it, and all counted wrong: 73 %
+    # on 3 December)
+    right = 0
+    matcher = difflib.SequenceMatcher(None, words, truth, autojunk=False)
+    for op, a0, a1, _b0, _b1 in matcher.get_opcodes():
+        if op == "equal":
+            right += sum(1 for _word, ok in found[a0:a1] if ok)
+    return [right, sum(1 for _word, ok in found if ok)]
 
 
 def measure(place: Path, checks: list) -> tuple[int, int]:

@@ -46,7 +46,7 @@ def test_lanes_on_the_relay_end_when_it_stays_away() -> None:
 
 
 def test_the_relay_queue_knows_how_long_it_is_down(tmp_path) -> None:
-    from private import relay
+    from parts import relay
 
     class Away:
         def ping(self):

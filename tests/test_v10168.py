@@ -5,7 +5,7 @@ missed lines over."""
 
 import numpy as np
 
-from modules import karafun_colour as kc
+from modules import video_colour as kc
 
 PINK = (240, 40, 180)
 

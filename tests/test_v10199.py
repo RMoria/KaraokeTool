@@ -119,9 +119,7 @@ def test_k13_chooses_once_and_measures(monkeypatch, tmp_path) -> None:
     for key, found in (("a.mp4", _finish()), ("b.mp4", _finish()),
                        ("c.mp4", _finish(estimated=True)),
                        ("d.mp4", _finish(lines=3))):
-        path = karafun_check._kept_path(queue, key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(found))
+        karafun_check.keep_finish(queue, key, found)       # v1.0.219
     config = tmp_path / "config"
     config.mkdir()
     context = types.SimpleNamespace(paths=types.SimpleNamespace(
@@ -132,7 +130,7 @@ def test_k13_chooses_once_and_measures(monkeypatch, tmp_path) -> None:
     # K.1 now reads one word otherwise: the measure says it
     worse = _finish()
     worse["lines"][0]["words"][0]["text"] = "other"
-    karafun_check._kept_path(queue, "a.mp4").write_text(json.dumps(worse))
+    karafun_check.keep_finish(queue, "a.mp4", worse)
     ky.run(context, lambda *a: None, lambda: False)
     with (place / ky.HISTORY).open(encoding="utf-8-sig") as handle:
         history = list(csv.DictReader(handle, delimiter=";"))

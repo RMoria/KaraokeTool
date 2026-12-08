@@ -6,7 +6,7 @@
 #   bash install_helper.sh /remove      remove it (and revoke its key)
 # The folder: $KT_HOME, else ~/.local/share/KaraokeToolHelper.
 set -u
-HELPER_VERSION="1.0.197"
+HELPER_VERSION="1.0.255"
 UPDATE=""
 [ "${1:-}" = "/update" ] && UPDATE=1
 SRC="${2:-}"
@@ -94,12 +94,18 @@ uv python install 3.13 || fail "Python 3.13"
 # The program
 mkdir -p "$APP"
 EXCLUDE=(venv venv_separator models input output cache logs config
-         _to_delete __pycache__ .git kt_work kt_data kt_code)
+         _to_delete __pycache__ .git kt_work kt_data kt_code
+         nakijken updates beheer archief web data karaokevideo)
 if command -v rsync >/dev/null 2>&1; then
     args=()
     for name in "${EXCLUDE[@]}"; do args+=(--exclude "/$name"); done
     rsync -a --delete "${args[@]}" --exclude "__pycache__" "$SRC/" "$APP/" \
         || fail "copying the program"
+    # v1.0.216: the owner's folders an earlier copy took along go again
+    for name in nakijken updates beheer archief web data; do
+        rm -rf "${APP:?}/$name"
+    done
+    rm -rf "${APP:?}/docs/verslagen" "${APP:?}/tools/karaokevideo"
 else
     args=()
     for name in "${EXCLUDE[@]}"; do args+=(--exclude "./$name"); done

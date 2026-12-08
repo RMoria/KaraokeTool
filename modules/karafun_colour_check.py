@@ -6,9 +6,9 @@ te krijgen. Test aan de hand van liedjes waar we songtekst van hebben",
 and on the measure of twenty videos: "ja gogo". Every KaraFun video K.1
 finished and whose lyrics are known goes to the helpers once: the lines
 found by their colours and read in their own strip
-(:mod:`modules.karafun_colour`). The program holds three texts against
+(:mod:`modules.video_colour`). The program holds three texts against
 the lyrics - K.1's, the colour reader's and the two together
-(:func:`modules.karafun_colour.combine`) - as the share of the lyrics'
+(:func:`modules.video_colour.combine`) - as the share of the lyrics'
 letters found in order. Nothing in K.1's result changes yet: the lines of
 the colour are kept (``kt_data/karafun/colour``) and
 ``karafun_check/colour_k10.csv`` has a row per video.
@@ -16,7 +16,6 @@ the colour are kept (``kt_data/karafun/colour``) and
 from __future__ import annotations
 
 import csv
-import json
 import logging
 import queue as queues
 import shutil
@@ -44,7 +43,7 @@ FOLDER = "colour"
 def run_round(job: dict, queue, stop) -> dict:
     import numpy as np
 
-    from . import karafun_colour as kc
+    from . import video_colour as kc
     from . import video_lyrics
     from .local_copy import fetched
 
@@ -114,10 +113,8 @@ def videos_with_lyrics(queue, videos_folder: Path, cancelled=lambda: False,
         if len(lyrics) < LEAST_LYRIC_LINES:
             continue
         key = video_trial.video_key(videos_folder, video)
-        try:
-            kept = json.loads(karafun_check._kept_path(queue, key)
-                              .read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        kept = karafun_check.finish_of(queue, key)       # v1.0.219
+        if kept is None:
             continue
         k1 = [{"start": (line.get("words") or [{}])[0].get("start"),
                "appear": line.get("read_appear", line.get("appear")),
@@ -129,7 +126,7 @@ def videos_with_lyrics(queue, videos_folder: Path, cancelled=lambda: False,
 
 def measure(item: dict, lines: list) -> tuple[dict, list]:
     """The three measures of a video and the lines together."""
-    from . import karafun_colour as kc
+    from . import video_colour as kc
 
     lyrics = item["lyrics"]
     for line in lines:
@@ -167,17 +164,14 @@ def measure(item: dict, lines: list) -> tuple[dict, list]:
 def keep_colour(queue, key: str, lines: list) -> None:
     """The lines by their colours for K.1, in the readers' file of the
     video (:func:`modules.karafun_check.kept_readers`, key ``colour``)."""
-    from . import karafun_check, work_queue
+    from . import karafun_check
 
     seen = karafun_check.kept_readers(queue, key)
     seen["colour"] = [{name: line.get(name) for name in
                        ("appear", "start", "end", "vanish", "box", "text")}
                       for line in lines if line.get("start") is not None]
-    place = karafun_check.readers_dir(queue)
     try:
-        place.mkdir(parents=True, exist_ok=True)
-        (place / f"{work_queue.job_id(key)}.json").write_text(
-            json.dumps(seen, ensure_ascii=False), encoding="utf-8")
+        karafun_check.keep_readers(queue, key, seen)     # v1.0.220
     except OSError as exc:
         logger.warning(t("log_report_write_failed"), exc)
 
@@ -206,14 +200,21 @@ def report_text(rows: list, failed: int, place: Path) -> str:
         file=place / OVERVIEW)
 
 
-def _kept_file(keep: Path, key: str) -> dict:
+#: v1.0.220: the place in the register of what K.10 read per video.
+PLACE = "k10_colour"
+
+
+def _old_file(keep: Path, key: str) -> Path:
     from . import work_queue
 
-    try:
-        found = json.loads((keep / f"{work_queue.job_id(key)}.json")
-                           .read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return keep / f"{work_queue.job_id(key)}.json"
+
+
+def _kept_file(keep: Path, key: str) -> dict:
+    """What K.10 read of a video (v1.0.220: in the register)."""
+    from . import song_store
+
+    found = song_store.kept(PLACE, Path(key).name, _old_file(keep, key))
     return found if isinstance(found, dict) else {}
 
 
@@ -287,7 +288,7 @@ def _tidy_copies(queue) -> int:
 
 def run(context, report, cancelled) -> str:
     from . import __version__, karafun_check, test_panel, video_trial
-    from . import work_queue
+    from . import song_store, work_queue
     from .media_mirror import Mirror
     from .separation_trial import local_capabilities
 
@@ -390,13 +391,10 @@ def run(context, report, cancelled) -> str:
         rows.append(dict(row, file=key))
         keep_colour(queue, key, result["lines"])
         try:
-            keep.mkdir(parents=True, exist_ok=True)
-            (keep / f"{work_queue.job_id(key)}.json").write_text(
-                json.dumps({"lines": result["lines"],
-                            "row": row,
-                            "colours": result.get("colours") or [],
-                            "together": together}, ensure_ascii=False),
-                encoding="utf-8")
+            song_store.keep(PLACE, Path(key).name, {
+                "lines": result["lines"], "row": row,
+                "colours": result.get("colours") or [],
+                "together": together}, _old_file(keep, key), "k10")
         except OSError as exc:
             logger.warning(t("log_report_write_failed"), exc)
 

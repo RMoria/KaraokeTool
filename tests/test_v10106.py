@@ -46,7 +46,7 @@ def test_the_helper_tidies_with_the_rule_at_every_start() -> None:
 def _private():
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         pytest.skip("private part left out")
-    from private import relay
+    from parts import relay
     return relay
 
 

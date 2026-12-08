@@ -5242,6 +5242,365 @@ What of the list is NOT in it, and why:
   pause lasts about two. Changing either without measuring is guessing;
   the yardstick (1.5.5/1.5.10) can say what it does.
 
+Included in v1.0.255 (gogo of 8 December; helper 1.0.255):
+
+- **C.16 waits for a card** (8 December: after the install of 1.0.253 no helper had come back yet and C.16 ended in 15 s): a round of the language model looks every 30 s for up to 30 minutes for a helper with a card (`llm_trial.HOST_WAIT_S`) before it gives up.
+- **Public parts** (the owner: what can go public goes public): the work queue over the internet (`relay`, with its web site and server script), the command files (`remote_start`) and the YouTube links (`youtube`) moved from `private/` to `parts/`. They load as before (`modules.plugins`, also without the private parts), travel with the code to the helpers, and go out with the program. A copy left in `private/` by an older private zip goes aside to `_to_delete` (`plugins.shadowed`). The YouTube settings keep what other parts put in the file; the channels of the private download part are its own.
+- **Generic video readers** (the owner: the colour reader works on CD videos and other videos too; the OCR lessons may go public as long as they are not tied to one maker): `karafun_colour`, `karafun_wipe` and `karafun_glyphs` are now `video_colour`, `video_wipe` and `video_glyphs`, described without a maker. Next: the maker-specific tests themselves to a private part.
+- **Tests start by themselves after an install** (the owner: "Start na installatie zelf de tests. Indien mogelijk altijd"): a `start.next.json` (an older program does not read it) or a `start.json` with `"from_version"` waits, left in place, until the program runs that version (`remote_start.take_next`, `version_reached`).
+- **The GitHub export** (`push_to_github.bat`) was checked against the program folder: it takes the program, the documents and the public parts, never the register, the queue, the work folders or the private parts. Belt and braces: database files and their journals, half-written files, script answers and logs (`.db`, `.db-wal`, `.db-shm`, `.sqlite`, `.part`, `.out`, `.log`) and the folders `llm_cache` and `unsaved` never go out, wherever they stand.
+- Tests: `tests/test_v10255.py`.
+
+Included in v1.0.254 (gogo of 8 December):
+
+- **Every site's text of a song, and its weight** (the owner: "Als een songtekst op meerdere sites voorkomt, allemaal downloaden en bewaren. Bij twijfelwoorden ook de eventuele andere gedownloade songteksten gebruiken. Houdt bij welke de meest betrouwbare zijn ... Alle helpers kunnen helpen hiermee"). Every site that is on was asked already and each text kept (64,902 songs with two or more versions); letras and azlyrics had no finder and are out of the settings. Now:
+  - **C.17** (`modules/lyrics_versions.py`): the songs whose text was not asked of every site that is on go to the helpers in light lyrics rounds (every helper, the web helpers, the program's computer), only the missing sites asked; the new texts are put beside the old ones and the song's text chosen again over all versions (`merge`).
+  - **M.12**: once a month (and at the start of C.17) every site measured against the discs at 100 % - how much of their words its texts hold (8 December: lrclib 0.85, ytmusic 0.82, qqmusic 0.80, genius 0.75, songteksten 0.73) - into `config\site_weights.json`; `lyrics_fetch.consensus` leans on it, the most trusted site first.
+  - **A word in doubt** that another site's text has on its place counts as read (`cdg_survey.mark_short_words`, `other_site`).
+- Tests: `tests/test_v10254.py`.
+
+Included in v1.0.253 (gogo of 8 December; helper 1.0.253):
+
+- **The language model on every computer that can carry it** (the owner: not Pav's - every computer with a fitting card, program or helper; not private, it will serve the transcription too; a bigger card a better model, or more at once when that saves time): a helper with an NVIDIA card of 3.5 GB or more says `llm` and `vram<GB>`; E.18/E.20/C.16 send their task to the helper with the most memory on its card (`llm_trial.choose_host`; a task still out keeps its computer), and keep that one free for it. The script (`tools/llm_host.py`, before `llm_trial_pav.py`) chooses the model by the card: 7B (4 GB, part on the processor), 14B (from 10 GB), 32B (from 21 GB); with room beside a model wholly on the card it asks up to four questions at once (`--parallel`, `side_by_side`). The open words are read from the storage's own disk only when the model runs on the computer of the storage. Not measured: there is no bigger card yet.
+- Tests: `tests/test_v10253.py`.
+
+Included in v1.0.252 (gogo of 8 December; helper 1.0.252):
+
+- **The language model kept on Pav between rounds** (the owner: "kan llama.cpp niet worden gecached?" - every round of C.16 fetched llama.cpp and the model of 4.5 GB again): `llm_cache` in the helper's folder; the model kept whole (its size as fetched, else fetched again), llama.cpp renewed once a week (the one kept still serves when renewing fails); the round's own folder still goes. The helper takes `llm_cache` away when no round used it for 30 days (`clear_leftovers`).
+- **A colour per kind of round in the helper's window** (the owner: each kind of helper task a colour of its own): the storage's tasks, lyrics, discs, videos, separating, whole songs, measures (`helper_window.colour_of`); the language model's task keeps its own.
+- Tests: `tests/test_v10252.py`.
+
+Included in v1.0.251 (gogo of 8 December; helper 1.0.251):
+
+- **The language model's progress shown in the helper** (1.0.250 on Pav showed none): a round runs from the code of its run, not from the helper's own copy, so the script's progress file landed beside that code; now always in the helper's folder (`helper_script.phase_path`: `%LOCALAPPDATA%\KaraokeToolHelper`).
+- **C.16 rounds of 4,000 open words** (8 December: a round of 10,000 ran past the three hours a script may take on a helper and was ended while it still worked): about 75 minutes with the model fetched; C.16 puts itself in line again while words are open.
+- **Beside the language model Pav takes its own tasks** (the owner: M.5 did not start - "Omdat dit een pav specifieke taak is mag deze naast de LLM"): 1.0.250 closed every extra lane of a kept computer, so the storage's tasks had no lane; now one extra lane stays or comes while a task for this computer (not the script it is kept for) waits (`helper._own_task_waiting`). Helper 1.0.251.
+- Tests: `tests/test_v10251.py`.
+
+Included in v1.0.250 (gogo of 8 December; helper 1.0.250, with 1.0.249 that was not installed yet):
+
+- **The program's computer takes light rounds beside the helpers** (the owner: "doet accerrob eigenlijk nog werk, of is die alleen maar aan het verdelen? Zou zelf ook (lichte) taken kunnen doen"; of the last 186 rounds MainPC did 0 - since v1.0.156 every round went to the helpers once two of them were there): with the helpers at work it takes light rounds (`work_queue.LIGHT_HERE`: lyrics, reading and finishing a disc, finishing a video), heavy ones stay with the helpers. Its rounds run in a process of their own (as since v1.0.26) and now below normal priority (`_below_normal`): the window and the stop button first.
+- Tests: `tests/test_v10250.py`.
+
+Included in v1.0.249 (gogo of 8 December, "bouw alles en neem mee in huidige versie"; helper 1.0.249):
+
+- **A computer kept for one task closes its extra lanes** (the owner, picture of Pav: the language model in extra lane 2, the other lanes waiting for work): while the reservation names this computer, the helper's grower closes the extra lanes one by one (each after its round) and starts none until Pav is free; the task's own lane finishes its round.
+- **The helper shows what the language model does** (the owner: globally, in the helper): the script on Pav writes what it is doing (`KT_PHASE` -> `script_phase.json` in the helper's folder: fetching llama.cpp, fetching the model, starting it, "titles 21/412", "open words 300/10000"); the window adds it to the round's line.
+- **A task the computer is kept for has a colour of its own** in the helper's window (the worker's status says `exclusive`).
+- **E.22: learning the timing from the program's own measurements** (`modules/timing_learn.py`; the owner, 7 December: can it learn the timing): the karaoke tracks have no singing, so not the CD/KaraFun timing - the songs measured front to back with a hand timing (JamendoLyrics 1.5.16, own projects 1.5.13): a shift learned on half the songs (one for every line, or per kind of line: heard, pause before, quality) held against the other half, and learned on Jamendo held against the own songs. Changes nothing in the program. `nakijken\timing\e22.json`.
+- `work_queue.ASIDE_TESTS` (no longer read since v1.0.237) gone with this helper change.
+- Not yet: the proof of cutting the letters loose (point 5).
+- Tests: `tests/test_v10249.py`.
+
+Included in v1.0.248 (gogo of 8 December, "bouw alles dat open staat, ook 4 en 5"):
+
+- **One module to lay a text on words read or heard** (`modules/lyric_align.py`; the owner, 4 December: what was learned in the transcription for the reading and the other way round): letters a reader confuses (`SEEN`: rn/m, cl/d, I/l, O/0 ...) or sounds a listener confuses (`HEARD`: d/t, b/p, ij/ei ...) cost less, `?` nothing; a line laid on a whole text with free ends (`align`), the text's word on one place (`word_at`). The reading measures it first (E.21); the transcription keeps its aligners until 1.5.x has measured it against them.
+- **E.21: the problem words by the text around them** (`modules/problem_words.py`, open since 4 December points 1-3): on the 150 words of E.19 - the line laid on the lyrics, the same line elsewhere in the song voting (a chorus), the same song read at 100 % elsewhere as the text, a combination, and the same without the lyrics. `llm_trial.problems` keeps where the word is in the disc (name, line, place, the disc's lines).
+- Not in this build: the proof of cutting the letters loose (point 5) and the measure of learning the timing - both first need a look at the reading and the pipeline (see the report).
+- Tests: `tests/test_v10248.py`.
+
+Included in v1.0.247 (gogo of 8 December):
+
+- **A reading that cannot be kept is not lost** (8 December 01:48-09:17: the storage did not answer and 7,357 discs the helpers had read were thrown away; the owner: part of it was probably his server's backup with an old password, now changed): C.3/C.11 park such a reading beside the work queue (`kt_work\unsaved\<code>`) and keep it as soon as the storage answers again (every 5 minutes, 500 at a time). The 7,357 lost ones stay "to be read" and C.11 reads them again.
+- **The model's earlier answers get the lyrics' mark**: the 2,949 choices of the first C.16 were made before v1.0.245; on Pav each answer file of before then is marked where the choice is the lyrics' word (no question asked again), so they count as two votes too.
+- **A much smaller register is not copied over its backup** (`song_db.shrunk`: under 95 % of the songs of the copy there): in the night the empty register was copied over the good `kt_songs.db` and the day's copy.
+- Tests: `tests/test_v10247.py`.
+
+Included in v1.0.246 (gogo of 8 December):
+
+- **The register emptied in the night** (the owner: "waarom er niets op index.php te zien is"): from 01:44 the share on Pav timed out; at 02:35 M.5's listing (asked of Pav, not answered, then done here on the share) came back empty and was taken as every file gone - 118,207 files marked gone, every song and artist deleted (`settle` drops a song without files). The web page counts the songs: nothing. Pav was restarted by the owner and `_backup` copied to `_backup_veilig`.
+  - **M.5 no longer believes such a list** (`library.too_many_gone`): more than 5 % of the files (and more than 200) gone in one look is a storage that did not answer - nothing is taken away, and it is said in the log.
+  - **M.11 puts the register back** (`modules/register_restore.py`), once at the start before M.5 looks: the files gone in that run present again (their "gone" out of the history), songs and artists from the newest copy of before 02:35 that holds them (`_backup_veilig`, else `_backup`), files whose song is not in that copy placed again (`library.put`).
+- **Titles cleaned wrongly by C.16 back** (113 of 188 took away more than karaoke words: "19-2000" -> "19", "Stars On 45" -> "Stars", "He Loves Me All The Way" -> "He Loves Me"): a title may lose only karaoke words, makers' codes of two letters (or a known three), disc numbers and the artist's words, with a sure karaoke word among them, never a number and never its first word (`llm_rounds.only_noise`, `clean_title`); `prune_titles` takes the others out of `titles_cleaned.json` (101 of 188 out) and M.11 puts their files back under their own name.
+- 1.0.245 (the model with the lyrics two votes) comes with it: it was not installed in the night.
+- Tests: `tests/test_v10246.py`.
+
+Included in v1.0.245 (gogo of 8 December):
+
+- **The language model choosing the lyrics' word counts as two** (the owner, asked whether it may - E.18: right 98 times in 100 where the model and the lyrics agreed; the risk: a screen that differs on purpose from the lyrics, "gonna" for "going to" - "Ja. Is goed"): on Pav an answer of C.16 that is the lyrics' word (the word that differs from what was read) is marked `"with": "lyrics"`; `open_words._weight` counts it as two votes, so it makes the word sure on its own. Another reviewer choosing otherwise still keeps it open.
+- Tests: `tests/test_v10245.py`.
+
+Included in v1.0.244 (gogo of 8 December):
+
+- **C.16 every night** (the owner: "laat het hoofdprogramma het starten. Rond 02:00 uur is goed. Later bouwen we het proces toch anders, nu is het nog 'tests'"): the window looks every minute (`llm_rounds.watch`); between 02:00 and 06:00, once a day, C.16 is put in line (`llm_rounds.due`, `config\c16_night.json`). Not running in that time: that night is skipped.
+- **C.16 goes on on Pav for now** (the owner: "Laat het nu voorlopig op pav doorlopen zodat alles wat open staat snel wordt behandeld en zoveel mogelijk naar 100% kan. Karafun heeft voorrang, daarna cdg en overig"): up to 10,000 open words a round (about 3 hours); while files are left, Pav stays kept and C.16 is put in line again. The open files of videos first, then discs, then the rest; the smallest (fewest open words) first.
+- **Beside it Pav takes only its own tasks** ("Naast de llm mag pav dan alleen pav-specifieke taken oppakken zoals bewerken van opslag"): the storage's tasks are marked `exclusive`, so a Pav kept for the model still takes them.
+- Tests: `tests/test_v10244.py`.
+
+Included in v1.0.243 (gogo of 7 December):
+
+- **E.20 looked at** (7 December 20:32, 7B on Pav): titles 94/100 (own rule 74), hearing 82/100 (guessing 31), language 95/100 (langdetect 88), misspelt artists 279/445 (always yes 343 - but a "yes" right 179 of 181), lyrics belong 151/200, turned names 84/185 (always "yes"), lines not sung 10/50, chorus 2/50. The 14 language doubts: all 14 answers right (looked over by Claude); real titles 49/50 (one made up: "Heart Of House" -> "Heart of Glass").
+- **C.16: the language model's rounds for the program** (`modules/llm_rounds.py`, Pav kept for it as for E.18): titles with karaoke words and disc numbers cleaned - only when every word of the answer was in the title (`clean_title`), the song under the clean title, new files following (`config\titles_cleaned.json`, `library.put`); the language of the songs M.8 left in doubt (`language_from='llm'`, kept by `settle`); misspelt artists not looked over: "yes" into the list looked over and carried out, "no" stays for Claude; a vote on the open words of discs and videos (`nakijken_taak\answers_llm`, up to 3,000 words a round) - one vote beside the reviewers, never deciding alone and teaching no rule.
+- **A site's own lines out of the lyrics** (7 December: 15,331 texts of songteksten and 6,409 chosen ones began with "17 jaar geleden toegevoegd" / "door <name>" and ended with "... voor het laatst gewijzigd"): `lyrics_fetch.site_lines` at the top and bottom of a text (in `clean_text` for every new text), M.9 (rules 2) over the register.
+- Left out (E.20): turned names, lines not sung, the chorus, lyrics belonging; hearing comes with the transcription.
+- Tests: `tests/test_v10243.py`.
+
+Included in v1.0.242 (gogo of 7 December):
+
+- **E.20: what else the language model can do** (the owner: "Nu we het model toch hebben, bedenk wat we er nog meer mee kunnen doen als verbetering" - "Test het model met alles wat je voorstelde (behalve parodie regels aanpassen, daar vanaf blijven)"): `modules/llm_more.py`, the 7B model on Pav (kept for it alone, as E.18 - the sending is shared: `llm_trial.send`), each part against a truth: do found lyrics belong to the song (its own, another of the same artist, any other); the language from the name and 12 words (discs that say the language; langdetect beside it); the misspelt artists and turned names Claude looked over; lines put in that are not sung (adverts, credits, chords); which lines "Repeat chorus" means; titles with karaoke words and disc numbers added (the program's own rule beside it); a heard word among words that sound alike. M.8's language doubts and real titles with brackets are asked too, the answers to be looked over. `nakijken\llm\e20.json`. The problem words without lyrics were measured in E.18 already (106/150); parody lines are left alone.
+- Tests: `tests/test_v10242.py`.
+
+Included in v1.0.241 (gogo of 7 December):
+
+- **Misspelt artists looked over and carried out** (the owner: "Ik zie nog Elvis en Elivs Presley. Ik dacht dat dit soort dingen al werd opgelost"): M.10's rule wanted the right name to have 5 times the songs (504 is not 5 x 110) and counted two swapped letters as two. Claude looked over 414 candidates of a wider search: `config\artiest_tikfouten_nagekeken.txt`, "ja | name = name" (336, with "Elvis" and the JXL names) and "nee" (78 two artists, and 8 put together wrongly before: Johnny Nash, Jon Anderson, David Zowie, John Sebastian, Johnny Halliday, The Christians, Cristian, Tim Jones). M.10 (rules 4) takes the wrong ones apart again by the names of their files (`library.split_wrong`), then puts the "ja" ones together; a "nee" pair is never one, also where an alias says so; chains of aliases are followed. Swapped letters count as one (`library.osa`); sure as before at 5 times (at least 20 songs), from 2 times (at least 5) listed in `nakijken\namen\typos_new.txt` to be looked over, not put together.
+- **New names checked as they come in**: a new artist a letter or two from one with 20 songs or more is that one (`library.typo_in`).
+- **E.18's reservation** (7 December 14:17: renewing it failed once on "access denied" and the thread stopped; renewed by hand with the owner's yes): a failure no longer stops the renewing; where the file cannot be replaced it is written over in place, and at the end set to lapse when it cannot go.
+- Tests: `tests/test_v10241.py`.
+
+Included in v1.0.240 (gogo of 7 December):
+
+- **E.19 looked at** (7 December 12:52, 150 words): combination 130, nearest lyric word 122, gap model 109, word list 77, **Word 0** - its suggestions came back empty in 0.06 s a word: the call on the application failed and was swallowed. Now the word is put in a document, the range set to the song's language and asked for its suggestions (`Range.GetSpellingSuggestions`); failures are counted and the first said in `e19.json`.
+- **Without lyrics** (the owner: "Probeer ook zonder songtekst of de juiste uitkomst komt, voor de liedjes zonder songtekst"): E.19 also measures word list, Word and gap model with the lyrics left out; E.18 asks every problem word a second time without the lyrics.
+- **A second opinion** (the owner: "Als 7b kan als 2de meting worden gebruikt"): E.18 keeps the words it chose and counts how often model and nearest lyric word agree and are right then, and who is right when they differ; E.19 the same for the lyric word and the gap model.
+- **Pav idle after E.18** (7 December: the reservation stayed until 15:03 and Pav took nothing for an hour): kept half an hour at a time, renewed every 10 minutes while E.18 runs, and taking it away is tried again until the file is gone.
+- Tests: `tests/test_v10240.py`.
+
+Included in v1.0.239 (gogo of 7 December):
+
+- **A list looked over is carried out** (the owner: "Zorg dat het wordt nagekeken, of doe het zelf. Niet alleen maar in een bestand zetten"): Claude looked over the 226 songs maybe turned round -> `config\omgedraaid.txt` (84 "omdraaien", 101 "blijft", 42 "twijfel"). M.10 (rules 3, `library.carry_out`) turns the 84 round (merged where the song is there already); kept and doubtful ones no longer come back on the list (`nakijken\namen\turned_maybe.txt` holds only what was not looked over); a new file named like a turned one goes the right way at once.
+- **Orchestra versions under the real artist**: "Orkestband Back Home - Golden Earring" is Golden Earring - "Back Home (orkestband)" (`library.band_key`), in the register and for new files.
+- Tests: `tests/test_v10239.py`.
+
+Included in v1.0.238 (gogo of 7 December):
+
+- **E.18 met itself** (7 December 09:29, the 7B run: "Permission denied ...llm_trial\llama\ggml-cuda.dll"): the update to 1.0.237 restarted the program while E.18 ran on Pav; the resumed E.18 sent a second task, which emptied the folder the first one's model server still used, and both failed (cleared on Pav with E.17). Now an update waits for E.18 as for other tasks on Pav (`update_hold`, at most its two hours); a resumed E.18 waits for its task still out (`llm_trial.open_job`) instead of sending another; on Pav every run has a folder of its own and first ends a model server left behind.
+- Tests: `tests/test_v10238.py`.
+
+Included in v1.0.237 (gogo of 7 December):
+
+- **E.19: help for the problem words without a big model** (the owner: "Bestaat er iets dat het interpreteren van de gelezen/gehoorde tekst beter kan maken. Al is het maar word autocorrect ofzo in de verschillende talen" - "met word bedoelde ik Microsoft Word (staat op MainPC)"; proofing installed for all but Italian): `modules/word_help.py`, on this computer, on 150 words of discs at 100 % made as a reader gets them wrong: the nearest lyric word (121/150 in E.18), the nearest word of the language's word list (rapidfuzz, "?" any letter), Microsoft Word's spelling suggestions in the song's language (PowerShell COM, no package), a gap-filling model (XLM-RoBERTa base, when transformers is there) choosing among all candidates in the line, and a combination (the lyric word when a letter away at most, else the gap model). Right per way and seconds a word, which Word languages had a dictionary; `nakijken\llm\e19.json`. Begins beside the tests that run.
+- **E.18 with the 7B model** (gogo before) runs on Pav; its outcome comes in the log.
+- **"Title - Artist" turned the right way** (the owner: "dat een naam artiest - songtitel moet zijn, die 2 zag ik nog wel eens omgedraaid"; register 7 December: 502 such songs, 276 certain): M.10 (rules 2) merges a song whose "title" is an artist with 3 songs or more and whose "artist" has 2 at most into the song known the right way round; the others it cannot be sure of are listed (`nakijken\namen\turned_maybe.txt`). A new file named the wrong way round goes to the song known the right way (`library.turned_round`).
+- **Lyrics asked in more ways** (the owner: Google shows "The Emperor's New Clothes" at once - Google itself may not be asked by a program): when no site has the song, `search_variants` also tries the title with and without "The", the apostrophe both ways, "&" as "and", and last the name turned round (10 ways at most).
+- Left for the next helper build: `work_queue.ASIDE_TESTS` is no longer read (the window keeps its own list).
+- Tests: `tests/test_v10237.py`.
+
+Included in v1.0.236 (gogo of 7 December):
+
+- **The time first in the activity lines** (the owner: "Geef in de GUI bij activiteiten ook kort de tijd van het gemelde weer, aan het begin"): `logger.GUI_FORMAT` begins with `%H:%M:%S`.
+- **E.18 with a 7B model** (the owner: "Ja probeer 7B"; the 3B of 7 December: same song 133/200 as the word overlap, problem words 85/150 against 121/150 for the nearest lyric word, 1.2 s a word, the card at 86 degrees): Qwen2.5-7B-Instruct at 4 bits (4.7 GB) does not fit the GTX 1650's 4 GB whole - 22 layers on the card, else 18, else 14, the rest on the processor (two threads). The line breaks are judged by where they fall ("|" or a new line): the 3B had 0 of 100, most likely the form of its answers.
+- Tests: `tests/test_v10236.py`.
+
+Included in v1.0.235 (gogo of 7 December):
+
+- **C.11 shows all the work left** (the owner: "Geef bij C.11 het volledige nog te doen werk. De 1000 komt van de rondes van 500"): its block counted only the portions out now (2 x 500); `test_board.after` keeps how many discs wait beyond them (C.11 tells it at every portion, the test's process passes it on) and the block says "nog N in totaal" (about 44,960 on 7 December).
+- **One artist under one name** (the owner: "Elvis heeft ook wel erg veel dus ik denk dat er dubbelen staan, ontdubbellen" and "omgekeerde namen ... Gayner, Gloria"): the key of an artist (`library.artist_norm`) takes the name in order ("Gaynor, Gloria" -> "Gloria Gaynor", "Beatles, The" -> "The Beatles"; not a name of more people such as "Earth, Wind & Fire"), without "The" in front ("Beatles" = "The Beatles": 247 + 163 songs, 142 the same) and through `config\artiest_aliassen.txt`. **M.10** (at the start, once per rules) puts every song under its new key; songs that meet are one song (their files, lyrics and links together). Then misspellings - an artist a letter or two from one five times bigger with 20 songs or more ("Elivs Presley" 110 -> "Elvis Presley" 504) - are written to the aliases file, marked for the owner to look over, and merged too. Elvis himself has 500 different titles: many, not doubles. Lyrics are looked up with the name in order, and a disc that goes to 100 % gets its artist in order in its name.
+- **No generic "artists" on the web site's top 20** (the owner: "Children, Standard, Christmas ... generieke dingen niet daar weergeven"): a name made only of the words of `words_generic_artist` (children, standard(s), traditional, nursery rhymes, christmas, singalong, ...) is left out there; the songs still count.
+- **The web site's door** (the owner: logged in once, index.php showed the management page, not the numbers): the cookie of the key no longer decides; index.php without anything is always the page of the numbers, with a link "Naar het beheer" for who has the key; the management is `?a=beheer` (or `?k=`). Only index.php: "Serverbestanden maken" and put it on the server.
+- Tests: `tests/test_v10235.py`.
+
+Included in v1.0.234:
+
+- **A helper's update keeps the computer awake, always** (the owner, 7 December: "Ede-I valt uit bij updaten van de helper wegens slaapstand"): `keep_awake.hold_during_update` and the installer's own keep-awake no longer ask for the tick "Slaapstand uit" (an update half done leaves a helper that does not start), and fetching the new version from the web site holds the computer awake too (`_fetch_awake`). The update to this version is still done by the old code: on Ede-I with the tick on, or awake by hand, once.
+- **E.18 failed again** (7 December 05:29): the newest llama.cpp release held only `nightly-tag.txt`; the script now looks through the last 30 releases for the first with the Windows CUDA builds.
+- Seen in the run: C.14 9 words in 2 of 8,317 songs; M.8 8,737 more languages (19,366 songs still without any text, for C.15); M.9 4,455 texts written out, 678 not wholly; C.15 1,057 rounds out.
+- HELPER_VERSION 1.0.234.
+- Tests: `tests/test_v10234.py`.
+
+Included in v1.0.233 (the planned build of 7 December, second):
+
+- **E.18 measures the problem words and whole lines** (the owner, 4 December: "Zet in de llm test ook een onderdeel met hele zinnen. Bij de gouden set zag dat er vreemd wordt gesplitst ook als dat niet nodig is"): from the discs at 100 % (the truth) `llm_trial.problems` makes 150 words as a reader gets them wrong (look-alike letters swapped, or a letter unknown; two readings) and 100 pairs of lines run together or cut in the wrong place. On Pav the model chooses the word with the lyrics, the lines before, the language and both readings - beside what the program does without a model (the nearest lyric word) - and sets the breaks right with the lyrics; right/wrong and seconds per word and per line in the log and `nakijken\llm\e18.json`. The target the owner set: 10,000 words a day is good; slower is said first.
+- Tests: `tests/test_v10233.py`.
+
+Included in v1.0.232 (the planned build of 7 December, first of several):
+
+- **Lyrics written out whole** (the owner, 4 December: "Laat een check lopen over de gedownload songteksten of alles volledig is uitgeschreven"): `lyrics_fetch.expand_repeats` - a heading over a part ("[Chorus]", "Refrein:") names it; a heading with nothing under it, "Repeat chorus", "Refrein 2x" is that part again; "Repeat" the stanza before; "line (x2)" the line twice. Every new download goes through it (`_tidy`, `clean_text`); **M.9** (`modules/lyrics_whole.py`, at the start, once per rules) does the register: 3,471 songs / 4,974 texts had such marks on 4 December. What cannot be filled in (the heading was dropped when it was fetched) is listed in `nakijken\songteksten\open_marks.csv`.
+- **C.15: lyrics for the songs without** (4 December: 12,904 songs with a reading had none, "The Beach Boys - God Only Knows" among them): only the discs C.3 reads were ever looked up, never the collection. C.15 (`modules/lyrics_missing.py`) has the helpers look up every song without lyrics, read ones first, 20 a round, portions of 500.
+- **The capitals of C.14 on every new result** (the owner: "Het programma moet het regelen voor alle nieuw binnenkomende resultaten"; C.14 is the broom for the old): `case_rules.apply_new` in `cdg_text.save` (every CD reading and its `.txt`) and in C.9's recheck (which wrote 100 % texts without them); KaraFun's finish and the move to 100 % had them already. C.14 runs again after this build for what came in since 3 December.
+- **A helper clears its own leftovers** (the owner: "alles wat niet meer nodig is en overblijfselen van de te grote kopieer actie"; on a helper the program removes, nothing aside): at its start, in its own copy (`app`) the folders a helper never needs (data, updates, beheer, nakijken, ...) and in its folder `web_src`, `web_src.zip` and `llm_trial` older than an hour (`clear_leftovers`). M.3 on the laptop: script outputs (`nakijken\scripts\*.out.json`) not touched for 30 days aside.
+- **E.18 failed** ("no CUDA build of llama.cpp for Windows"): the release names are "...-bin-win-cuda-cu12.4-x64.zip" / "cudart-llama-bin-win-cu12.4-x64.zip"; any CUDA 12 build for Windows x64 is taken now, and a failure names what was there.
+- HELPER_VERSION 1.0.232.
+- Tests: `tests/test_v10232.py`.
+
+Included in v1.0.231:
+
+- **E.18 found no pairs** (its first run, 4 December 18:54): the lyrics the program chose are the lines of `reference.json` - plain texts in a list, which `song_language.text_of` did not read - so every pair was left out. The lines are read now (M.8 gets them too), the pairs take the reference first, else the first site text with 30 words, and every pair comes back with its key, the model's answer and the word overlap (no text) in `nakijken\llm\e18.json`. On the register: 200 pairs in 0.6 s; the word overlap alone misjudges 53 of them (16 same songs under 0.35, 37 other songs above).
+- Tests: `tests/test_v10231.py`.
+
+Included in v1.0.230:
+
+- **E.18: a small language model on Pav, Pav kept for it** (the owner, 4 December: "Kan er op pav een kleine llm (qwen27 ofzo) draaien op de kaart voor lyrics check of wordt dat veel te langzaam?" and "Llm test exclusief laten draaien op pav, dus geen andere banen/taken bij die test"): a 27B model does not fit the GTX 1650 (4 GB), so Qwen2.5-3B-Instruct at 4 bits (about 2 GB) through llama.cpp's CUDA build. `modules/llm_trial.py` takes 200 pairs from the register (a disc read at 100 % with its own lyrics, or with another song's), keeps Pav (`work_queue.RESERVED`, `Queue.reserve`: Pav's lanes take only rounds marked `exclusive`; it lapses after 6 hours), waits until Pav's rounds are done, then sends `tools/llm_host.py` (task `script` with a data file, `KT_TRIAL`). Pav fetches llama.cpp and the model, asks "same song?" (and the language of the songs whose language the discs know), compares with the word overlap the program uses now, and clears everything away. Out: the log, the board and `nakijken\llm\e18.json`. Pav is free again at the end, also after a stop.
+- `_write_json` tries a refused replace a few times (4 December: `order.json` refused while a helper read it).
+- E.17 and E.18 begin at once beside the tests that run (`work_queue.ASIDE_TESTS`; E.17 waited an hour behind four long tests).
+- M.8 judges a portion first and then writes it in one short transaction (C.11 found the register locked once while M.8 held it: "database is locked", one disc's reading not kept).
+- Seen in 1.0.229's first run: M.8 gave 23,728 of 52,912 songs a language, 589 unsure, 28,595 without any text.
+- HELPER_VERSION 1.0.230 (the queue changed).
+- Tests: `tests/test_v10230.py`.
+
+Included in v1.0.229:
+
+- **M.8: the language of a song from what was read of it** (the owner, 4 December: "Maak een taak om aan de hand van de uitgelezen teksten een taal bij de liedjes te vinden voor alles waar het nog niet duidelijk is"): `modules/song_language.py`, after the library at every start: every song without a language takes the text read of its files (`reading`), else its lyrics (`lyrics`), through langdetect; set as `language_from='text'` only with at least 30 words and a chance of at least 0.9, else marked `unsure` and listed in `nakijken\taal\twijfel.csv` (tried again when its files change). Portions of 500, on the board as M.8. `library.settle` keeps a language from the text when the discs say nothing; a Dutch artist still makes his songs Dutch.
+- Tests: `tests/test_v10229.py`.
+
+Included in v1.0.228:
+
+- **The zip for the helpers is the program again** (the owner, 4 December: "Webhelpers kunnen nog steeds site niet bereiken"; E.17 on Pav: `releases\KaraokeTool.zip` was 3.2 GB): since the register moved into `data` (1.0.218) the release took it along (1.9 GB, and its backup), with the update zips - too big to fetch, to replace, or to build in memory. Folders of the program folder a helper never needs stay out (`TOP_LEAVE_OUT`: data, updates, archief, beheer, nakijken, tests, output, input), and no file over 100 MB goes in (`RELEASE_FILE_MAX`, said in the log).
+- HELPER_VERSION 1.0.228.
+- Tests: `tests/test_v10228.py`.
+
+Included in v1.0.227:
+
+- **The web site's sync goes on when the release is refused** (4 December, 15:56 to 17:00: `releases\KaraokeTool.zip` on the storage was open somewhere and could not be replaced - the error broke off every pass of the publisher, so the web helpers got no rounds and no new version; the owner deleted the zip by hand): the refusal is said once per version, the release then goes through the site itself, and else it is tried again next pass - the rest of the pass goes on (`log_relay_release_storage`).
+- **A web helper waits less** (the owner: "Ninkear... zijn webhelpers en kunnen dus nooit bij accerrob"): a helper that never found the laptop (`known.json` without `share`) scans its own networks once an hour (`SCAN_NEVER_S`), not before every try (up to two minutes each); the known places are still looked at first every time.
+- **M.3 puts old K.6 copies aside**: folders `files\k6\<16 hex>` (copies of local videos for K.6 rounds) older than 7 days that no waiting or claimed round names (289 folders, 6.8 GB of 23 November).
+- Folded in: the server script of 1.0.226 (replaced by hand in the running 1.0.225).
+- Not in the build (done beside it): `config\nederlandse_titels.txt` filled (40 titles with sources, doubts as comments); `beheer\k6_twijfel_20261204.txt` (321 videos, 688 words neither reader read); K.1 started for the videos K.6 confirmed.
+- HELPER_VERSION 1.0.227.
+- Tests: `tests/test_v10227.py`.
+
+Included in v1.0.226:
+
+- **The web server takes the new login** (4 December: `nas_login` answered 503 after the server script ran): SME lets PHP look only where the ibay's `PHPBaseDir` says (the ibay, the storage, `/tmp`) - the spool `/var/lib/kt_relay_spool` of 1.0.224 was outside it. The server script adds it (and so sets `PHPBaseDir` again, reloading PHP). Make the server files, run `kt_server_setup.sh` once more, then "Opslaan en opnieuw verbinden".
+- Tests: `tests/test_v10226.py`.
+
+Included in v1.0.225:
+
+- **"Stop na huidige rondes" red while it holds** (the owner, 4 December: "Laat de knop 'stoppen na huidige' on het hoofdprogramma en op de helpers rood worden als erop is gedrukt (ook als het vanuit de centrale hoofdprogramma knop wordt gedaan)"): in the program both buttons (the program's, and the one for everyone) are red while they hold and a second click takes them back (the program's was only greyed before); the helper window follows its flag `stop_after_current.flag` - set there or by the program's button - red, with "take back".
+- **A stop for the helpers taken back at a new start** ("Helpers die niet bereikt worden (webhelpers die nog niet lang weg zijn) moeten geen signaal meer krijgen als het hoofdprogramma opnieuw is gestart"): a command for the helpers still there when the program starts is taken back (command ""), on the share and the web site.
+- **No extra lane after a stop** ("Ik gaf 'stop na huidige rondes', probook starte daarna evengoed nog een nieuwe baan"): the lanes read the owner's command every 15 s and only then set the flag the helper looked at before adding a lane; it now reads the command itself first, adds nothing while a stop holds, and nothing in the minute after a command (`OWNER_QUIET_S`).
+- The two rows of stop buttons 1 px apart (room for a second line of helpers, never forced).
+- HELPER_VERSION 1.0.225.
+- Tests: `tests/test_v10225.py`.
+
+Included in v1.0.224:
+
+- **A safe place for the login of the shares, M.7** (the owner, 4 December: "ivm verdachte activiteit moest mijn microsoft wachtwoord worden gewijzigd. Zorg dat er in instellingen een veilige plek komt waar ik usernaam en wachtwoord kan invullen, zodat shares eventueel opnieuw kunnen worden geactiveerd, ook web-server"; Pav and MainPC share with that account). Settings, "Aanmelden bij de shares": user and password; the password kept protected by Windows (DPAPI, `modules/secret_box.py`: only the owner on this computer reads it back; a file of 1.0.177 with the password as it was is protected when read). "Opslaan en opnieuw verbinden" (`modules/storage_login.py`): Windows' own credential store gets it for the server of the storage (`cmdkey`), a share that does not answer is connected at once (`net use`); the web server gets it through the web site with the main key (`nas_login`, https, POST) - the site writes it in a spool outside the storage and the web folder (`/var/lib/kt_relay_spool`), the server's watch (root, every 2 minutes) puts it in `/root/.kt_nas_credentials` and mounts again; every helper of the share gets a task for its computer (`set_login`) with the login sealed with its own key of the web site (`secret_box.seal`: SHA-256 counter stream and HMAC) - in its own credential store, for the storage and its share of the queue. The queue and the web site never hold the password as it is: the copy in the work folder of 1.0.177 went (and a copy there is removed). Never in a log. After the update: make the server files and run `kt_server_setup.sh` once more (the spool and the new watch).
+- HELPER_VERSION 1.0.224 (the helper knows its home for the task; the storage group moved to the program's settings).
+- Tests: `tests/test_v10224.py`.
+
+Included in v1.0.223:
+
+- **The songs in numbers on the web site** (the owner, 4 December: "Pas op de website de index.php aan zodat die interessante grafieken en statistieken laat zien over de huidige bestanden (zonder karafun of andere merken te laten zien). Als deze niet direct uit de database kan lezen, kan er eentje op de server maken" and "die website laten zien als er geen code wordt meegegeven aan index.php"). The server cannot read the register (on the laptop, 1.8 GB), so the program puts the counts on the site once an hour (`modules/site_stats.py`, `kt_data/site_stats.json`; the relay's publisher - at home straight on the storage). `index.php` opened without any code draws them: totals, songs and files by quality, to 100 % a day (30 days), languages, the artists with the most songs, the computers and lanes at work and the running tests. A wrong code or a question without one still gets 404. No makers (the kinds by their quality - KaraFun's videos are "karaoke-video"; an "artist" that is a maker is left out), no file or computer names. After the update: make the server files again and copy `index.php`.
+- Tests: `tests/test_v10223.py`.
+
+Included in v1.0.222:
+
+- **The helpers in the place of the clusters** (the owner, 4 December, a picture: "helper knoppen en stop knoppen staan over elkaar"): the lines of 1.0.221 grew inside the bar of the buttons, and when the window had no room for that height the layout gave the bar less than its blocks - the helpers' lines ran over the stop buttons. Now, without a project, the helpers' row moves to the place of the sound clusters (`_helper_area`, a place the window divides itself, below the buttons) and takes only the lines that fit in it (`helper_lines_room`, at most `most_lines`, now 12). With a project, or with the fallback, the row goes back to the bar where it was.
+- Tests: `tests/test_v10221.py`, `tests/test_v10222.py`.
+
+Included in v1.0.221:
+
+- **Without a project no sound clusters** (the owner, 4 December, a picture: the stop buttons cut off at the bottom; "In de GUI kan het klankclusters gedeelte worden verborgen als er geen project geselecteerd is. Dan krijgen de stop knoppen meer ruimte. De overige ruimte die overblijft kan worden gevuld met helper-knoppen ... Het ging eerder al eens fout met het aanpassen van de GUI lay-out zo. Denk het eerst goed na en zorg dat er een fallback naar de situatie nu mogelijk is"). The slot of the clusters and fragments is hidden while no project is chosen; a spacer below takes what is left, so nothing above grows into it. The helpers' row may then go over more lines (`chip_row.ShareLayout.lines`; `lines_for`: the fewest lines, at most 6, that let every block show its whole text), at a fixed height the program sets itself - no height asked of Qt. One line is the row exactly as it was (the same code). Fallback: `config\gui_layout.json` `{"helpers_wide": false}` - the window as before, clusters always there and the helpers on one line; `most_lines` sets the most lines.
+- **A helper shows its own version** (the owner: Ede-I showed 1.0.220, the rest 1.0.216 - "Helper versie moet wel een vast nummer hebben"): the window title and the start message of a helper say `HELPER_VERSION`, not the program's; raised now with the helper changing, level with the program: 1.0.221.
+- **A round of a computer that fell silent comes back after 10 minutes** (the owner: Ede-I fell asleep, the Ninkears are off at night): no beat and no status of any lane of that computer for 10 minutes (`work_queue.GONE_S`) puts its rounds back; before, 30 minutes (`STALE_S`, still for a lane that is there but silent on its round).
+- Tests: `tests/test_v10221.py`.
+
+Included in v1.0.220:
+
+- **The last loose files of the songs in the register** (the owner, 4 December: "Kijk eerst hoe alles gaat en geef even de samenvatting, daarna gogo"). After M.6 (2:50: 39,968 CD readings, 8,617 KaraFun finishes, 53,300 songs of lyrics in; 53,085 files put aside on the storage, 61,918 here) these kept per song were files still: what K.6's readers read per video, K.1's judgement per video, what K.10 read per video, what C.8 read of a disc itself and the languages of the CDs (`languages.json`). Now in the register (places `k6_readers`, `k1_read`, `k10_colour`, `c8`; the language with the reading of each disc, column `reading.language`) through `song_store.kept`/`keep`; the library takes the language of a disc's reading where the register of the collection has none. M.6's second sweep brings the files in once and puts them aside. The learned tables (letters, labels, unknown pieces) and the fixed sets of C.13 and K.13 stay files: models and references, not what was kept of a song.
+- **The day copy of the register in pieces** (`shutil.copyfile`): it read the whole file into memory every hour - 1.8 GB since M.6.
+- Tests: `tests/test_v10220.py`.
+
+Included in v1.0.219:
+
+- **The register as the one database of the songs, step 2** (the owner, 3 December: "gogo" on step 2, with "Zorg in het stappenplan ook dat het programma, de helpers, de tests en alle andere dingen naar de juiste locatie kijken"). One way in: `modules/song_store.py`. What was read of a CD (C.3, C.11, C.9's new readings, the readings at 100 %), K.1's finishes and the lyrics of the sites are asked and kept only in the register (`reading`, by place and the file's name, with what says what it is of - size, time, reader, lines - so "is it read" opens nothing; `lyrics`, by the song's name in the cache and tied to the song). The karaoke text (`.txt`, the owner may change it), the timing at 100 % and the pictures of K.1's sheets stay files: they are products, not what was kept. `cdg_text`, `karafun_check.finish_of`/`keep_finish` and `lyrics_fetch.Box` are the only ways to them; a test fails when a module reads the places of before past them.
+- **Right place everywhere:** the program through `song_store`; a helper has no register - the readings travel with its round (the final pass gets them from the register), its lyrics go back in the answer and the program keeps them; the computer of the storage leaves the readings to the program (C.11's check and K.1's CD lines do the files only, the program adds what the register says; C.13 chooses its set in the program now, `c13_choose` went); every test has a register of its own (`tests/conftest.py`). A move to 100 % takes the reading along and is an event (`moved_100`; `verplaatst.csv` went), a reading replaced or sent back is kept aside in the register (place `aside`), a gone one leaves a mark so its file of before does not come back. The owner's `config\counterparts.json` stays his setting; the register's links follow it.
+- **M.6, the sweep** (once, after the first M.5 of the start): every loose file brought in where the register has nothing newer, then put aside so nothing reads it by mistake - on the storage by Pav (`pack_readings`, `set_aside`), here by the program (`_to_delete\clear_up_<date>\m6`); what v1.0.218 brought in that is no reading (tables, lists) out. Until then a reading not in the register yet is taken from its file once.
+- Tests: `tests/test_v10219.py`.
+
+Included in v1.0.218:
+
+- **The register as the one database of the songs, step 1** (the owner, 3 December: "Ik zag dat de bibliotheek een csv bestand is. Voeg alle bestanden samen in de database en maak de juiste koppelingen. Denk eerst een goede database structuur uit", then "Zover ik kan zien is het goed voor nu. Gogo"). `kt_songs.db` holds `artist` (once, with `dutch`), `song` (artist, title, language and where it came from - `disc` or the `artist` rule -, best kind), `file` (every file of a song: kind, place, status present/gone, background, sound, timing, `double_of`), `reading` (what was read of a file, packed JSON, by place and the file's name - the same name as its row in `discs`, so complete/reason/reader/version stay in one place), `lyrics` (per song and source, packed), `link` (a song tied to a project) and `event` (in, gone, another kind, moved to 100 %, with the version). The tables of 1.0.215 come over once without looking at the files; the language of a song is read from `discs` instead of being copied. `library.csv` went (an output twice).
+- **M.6, what was kept in files brought in once**: the CD readings of `cdg_text` beside the collection and `karaokecd` and the `verplaatst.csv` of the read folders (Pav packs them into one file, task `pack_readings`; the program reads it and throws the pack away), K.1's finished videos (by the name of their video), the lyrics cache and `counterparts.json`. Once (meta `m6_imported`), after the first M.5 of a start. The files go on being written beside it for now; step 2 (and the check that the program, the helpers, the tests and the rest look in the right place) is in `beheer\volgende_build.md`.
+- Tests: `tests/test_v10218.py`.
+
+Included in v1.0.217:
+
+- **No scan at the start of a test** (the owner, 3 December: "Waarom moet bij K iedere keer de lijst worden doorgenomen. Dat zou al in de database moeten staan en bijna direct klaar moeten zijn of het begin nummer al minder moeten zijn met alleen de rest"). At every start K.6 had Pav list the storage (8 minutes waiting and 85 s on 3 December), read the finish of K.1 of all 8383 videos again and built every round anew. Now: K.6 plans a run once (`plan_<version>.json`: per video the lines to read, the stretches without a line and the words of every line; made anew only when K.1 put its finishes in the register again, meta `k1_registered`) and keeps what came back a row per video (`rows_<version>.jsonl`); a start again takes both over - an answered video is not read again for its row - and the board shows how far it is at once. The 100 % videos of `karafun_read`: one look at the folder, not a question per video.
+- **The lists from the library**: the KaraFun videos (K.1, K.6, the KaraFun download, K.9-K.11) and the discs of `karaokecd` (C.3 and the tests of the CDs) come from the library (`library.paths_under`); listed only while it has none there. The look for new files (a flag, at the start) first brings the library in step (`library.sync`, not twice within 10 minutes).
+- **The version of the last reading** (the owner: "Houdt ook bij met welke versie (vanaf nu) een video is uitgelezen (alleen laatste). Dit om eventuele rerun met nieuwe versie te testen/verbeteren-met-hogere-standaard"): the register keeps per disc (C.11) and KaraFun video (K.1) the program's version that read it last (`discs.version`, beside the reader's version).
+- Tests: `tests/test_v10217.py`.
+
+Included in v1.0.216:
+
+- **The text readers on the card (HELPER_VERSION 1.0.216).** E.17 on Pav's GTX 1650 (3 December): with onnxruntime-gpu 1.22, cuDNN 9.1 and cuDNN's rule-of-thumb search without extra workspace, the models were 4.5-16x as fast; the real readers of K.6 (RapidOCR and PARSeq) 2.25x, the same words (cuDNN's default search made the card slower than the processor; the newest cuDNN failed on that card). A computer with a card installs that onnxruntime in its main environment (it works without a card too; cuDNN 9.1 for Whisper as well). In a round the mixed lane runs on the card (`KT_OCR_CARD`) every onnxruntime session of the readers gets the card with those settings (`modules/ocr_card.py`). Rounds with PARSeq count as rounds for the card there (`work_queue.card_job`).
+- **Rounds for the card first on that computer** (the owner: "Rondes die op de kaart kunnen krijgen voorrang die pc"): the lane of the card takes them before the program's order.
+- **Never processor and card both at full** (the owner: the temperature went too high with both at 100 %): while the card works (40 % or more) no extra lane comes, and above 70 % processor the newest goes after its round (`extra_lanes.CARD_BUSY`, `HOT_CPU`).
+- E.16 went (its measurement is a script for E.17 now: `nakijken\scripts\gpu_real_readers.py`).
+- Tests: `tests/test_v10216.py`.
+
+Included in v1.0.215:
+
+- **The library (M.5; the owner, 3 December: a list/database of every song we have, for rendering and the player later; where the files are; 100 %, cdg, KaraFun, other karaoke video, best effort from a loose mp3; 100 % and cdg take a background of our own; the language - a Dutch artist with an English song counts as Dutch; "zorg dat de bibliotheek en database zijn gekoppeld ... niet dubbel"; "als er nieuwe komen, dat alles meteen wordt verwerkt ... aanpassingen (bijvoorbeeld door verschuiving naar 100%) ... door het programma").** `modules/library.py`, in the register `kt_songs.db`: `songs` (a song once: artist, title, language, best kind) and `versions` (every file that plays it: kind, background of our own, sound and timing beside it, path). The kind from where the file is: `karaokecd_read` / `karafun_read` 100, `karaokecd` / `cd_collectie` cdg, `karaokevideo\karafun` KaraFun, the rest of `karaokevideo` other video; mp3 comes with asking for a song (later). The program tells it at once where it moves or makes a file (`library.touch`: to 100 % of a CD and of KaraFun, a KaraFun download); at every start the folders on the storage are compared with it by Pav (`lib_listing`, only what is new, changed or gone). `nakijken\library\library.csv` is an output of it.
+- **E.17, a script on a helper** ("en als het nodig is, zorg ervoor dat het minder vaak nodig is"): `config\script_task.json` names a helper and a script; it runs there with the program's code (with the card visible on request), the outcome in `nakijken\scripts`. Measurements no longer need a new version.
+- **The cards of the helpers** (the owner: under 5 % gain no GPU code; check new helpers for a better suited card, with the specs cuDNN needs): with M.2 each computer with a card not known yet is asked (`card_facts`, nvidia-smi) and judged: works with onnxruntime-gpu 1.22 (CUDA 12, cuDNN 9: compute 5.0+, Windows driver 528.33+), better suited than Pav's GTX 1650 (tensor cores: compute 7.0+ and no GTX 16; 6 GB+). `config\helper_cards.json` and the log.
+- Tests: `tests/test_v10215.py`.
+
+Included in v1.0.214:
+
+- **E.16, third run (3 December):** onnxruntime-gpu 1.22 said "no CUDA-capable device is detected": the task ran on an extra lane of Pav, which hides the card from its rounds (`CUDA_VISIBLE_DEVICES=-1`). The measurement on the card now runs without that.
+- Tests: `tests/test_v10214.py`.
+
+Included in v1.0.213:
+
+- **E.16, second run (3 December):** Pav's card is an NVIDIA GeForce GTX 1650 (4 GB, driver 621.01, compute 7.5); onnxruntime-gpu 1.32 had CUDA and loaded its libraries, yet ran every model on the processor without an error. Reading is 74 % of K.6's time (36.1 s against 12.4 s for 36 pictures). Now the environment of the card gets onnxruntime-gpu 1.22.0 (CUDA 12, with its libraries), and what onnxruntime says of CUDA on its way is kept.
+- Tests: `tests/test_v10214.py`.
+
+Included in v1.0.212:
+
+- **E.16, first run (3 December):** of the time of K.6, 79 % is reading (52.8 s against 13.8 s taking 36 pictures out), so the card could matter - but onnxruntime-gpu fell back to the processor for every model without saying why, and the detection models got a size that is no multiple of 32. Now E.16 says the card (nvidia-smi), the version of onnxruntime, the providers it has, whether the CUDA libraries load and why CUDA does not start; the detection models get 640 x 640, the direction models 48 x 192.
+- Tests: `tests/test_v10214.py` (with those of 1.0.211).
+
+Included in v1.0.211:
+
+- **E.16, the text readers of K.6 on Pav's card (a measurement; the owner, 3 December: "kijk of er bij pav of het nuttig is (of mogelijk is) om meer taken over de GPU te laten lopen", then "gogo" on measuring first).** Pav's card (4 GB) stood at 0-2 %; the heavy work now is K.6, whose readers (RapidOCR, PARSeq) run on onnxruntime on the processor. A task for Pav: where the time of K.6 goes (pictures taken out of 3 videos at 100 % vs read), and the readers' `.onnx` models timed on the processor and on the card in an environment of their own (`venv_gpu_measure` beside the helper, made once, `onnxruntime-gpu[cuda,cudnn]`). From both: how much faster a round of K.6 would be. Nothing changes; `nakijken\gpu\gpu_measure.json`.
+- Tests: `tests/test_v10212.py`.
+
+Included in v1.0.210:
+
+- **C.14: the keep list keeps a capital, it gives none.** The first run (3 December, 3992 songs, 53314 words) gave every small word of the list the list's form: "la" became "LA" (of L.A.) and "y" "Y" in every Spanish song, "e" "E". Now a word written small stays small; the list only says which capitals stay. A name of more words only where it has a capital already. The words for God are still the same over the whole song.
+- **Put back first**: `config\case_restore.txt` (the folder(s) a C.14 put the originals in) - C.14 puts those back (task `c14_restore`, only files that differ) before it sets right again, then takes the file away.
+- Tests: `tests/test_v10210.py`.
+
+Included in v1.0.209:
+
+- **Downloads past a day limit (M.4; the owner, 3 December: day limits go by the external internet address; web helpers have another one; of several helpers behind one address only one should get the work).** `modules/download_route.py`: a refusal for the day is kept per service and address (`config\download_limits.json`, 20 hours); the helpers say their address (a small task `net_ip` for each computer whose address is not known or older than a day, `config\helper_ips.json`). The KaraFun download: when YouTube refused the laptop's address (googlevideo twice) - or it is refused for today already - what is left goes to the helpers, one computer per address that is not blocked, one video at a time each (task `dl_youtube`; the video comes back in the round's files and is put in place and in the archive as on the laptop). A helper that is refused blocks its address and its video goes to the next. The tasks are of the storage's kind: their code travels with them, the helpers need no new version.
+- **The models looked at** (the owner: "worden ook alle modellen e.d. nagekeken op updates?" - no, only yt-dlp and ffmpeg): with M.2, once a day, every model in the Hugging Face cache (Whisper, ...) against its revision on Hugging Face; a newer one is said in the log and in `config\model_updates.json`, never fetched by itself (it would change every measurement). The Roformer models are files of a fixed name, RapidOCR and PARSeq come with their packages.
+- **An extra lane starts at once** (the owner: "Bij het opstarten van een nieuwe baan hoeft er geen versie check te worden gedaan"): only the first lane of a computer looks at the versions of yt-dlp and ffmpeg (HELPER_VERSION 1.0.209).
+- Tests: `tests/test_v10209.py`.
+
+Included in v1.0.208:
+
+- **C.14 after the first list (3 December: 4665 words with a capital inside a sentence in the songs at 100 %).** Names of more words on the keep list (`New York`, `Santa Claus`): those words keep the list's form together, alone they follow the rules ("a brand new day"). A song in German (`GERMAN`, 8 % of its words or more) is left as it is - its nouns have a capital - and not counted in the list. Every word of "I" with an apostrophe, typed or curled (I'ma, I’m, I`ve). More words for God as they stand (Hallelujah, Amen, Dios, Jah, Deo, ...).
+- **The helpers no longer copy the owner's folders (HELPER_VERSION 1.0.208).** The first helper update after the folders of C:/Muziek moved into KaraokeTool (v1.0.199) mirrored `nakijken` (~107,000 files), `updates`, `beheer` and `archief` to every helper over the network, and on 3 December the helpers stood still for that long. `install_helper.bat` / `.sh` leave out nakijken, updates, beheer, archief, web, data, verslagen and karaokevideo. What the update to 1.0.207 copied of them is removed from the helper's own copy of the program (the owner: "Als robocopy teveel heeft gekopieerd, zorg dat het wordt opgeruimd").
+- Tests: `tests/test_v10208.py`.
+
+Included in v1.0.207:
+
+- Two tasks waiting for Pav at once (K.6's listing and C.14's scan, 3 December) each shut the other out, so Pav took neither: keeping Pav free never shuts out a task of the storage.
+- **A task for one computer is taken by the first lane of it that is free** (the owner, 3 December: "Het is beter als de specifieke taak direct wordt opgepakt als er 1 baan vrij komt. Dan de andere banen 'pauzeren'"). An extra lane took light rounds only, so a task for Pav waited for its main lane while 3 extra lanes stood free; now any lane takes a round meant for its computer (`work_queue.meant_for`, in the helper: **HELPER_VERSION 1.0.207**). The other lanes take nothing new meanwhile (v1.0.205) and finish what they do.
+- Tests: `tests/test_v10207.py`.
+
+Included in v1.0.206:
+
+- **C.14, the capitals of the songs at 100 % (the owner, 3 December: the rules for 100 % sharpened - a capital only where a sentence begins; names, Jesus, places keep theirs; "God en afgeleiden, laten staan zoals het is, maar wel hetzelfde over het hele lied. Mama kan klein").** Pav looks through every `.timing.json` in `karaokecd_read` and `karafun_read` (task `c14_scan`) and lists the words with a capital inside a sentence: `nakijken\case\case_list.csv` (word, count, songs, kept, example, newest). With `config\case_keep.txt` (the words that keep their capital, as written there) it first sets every song right (task `c14_fix`; word, syllables, line and the `.txt`; the original first to `kt_media\_to_delete\case_<time>`): a capital at the start of a sentence and for I; the words of the list as the list writes them; the words for God (`GOD_WORDS`) the form most of them have in the song; every other word small. Without the list nothing changes.
+- New songs at 100 % get the same rules when they are written (`cdg_done.move_complete`, `karafun_check._move_complete`; before, a CD kept a capital as it was read inside a line, and KaraFun had no rule at all).
+- Tests: `tests/test_v10206.py`.
+
+Included in v1.0.205:
+
+- **A task for one computer keeps that computer free** (the owner, 3 December: "als je een taak voor specifiek bijvoorbeeld nu pav maakt, zorg dat de helper een melding krijgt verder niets op te pakken tot de specifieke taak is gestart. maak de time-out ook langer"). While a task of the storage waits, every other kind of waiting round is shut out for Pav (`storage_host.reserve`, through the shut-outs the helpers know already - no new helper), so the first lane of Pav that is free takes it; freed as soon as it is taken. A round for one computer goes before all in the program's order. The host has 30 minutes to take it when away (was 10), 3 hours when busy (was 1).
+- After a restart a test that went first (K.6) began first and the rest of the line (C.11) waited behind it: what runs only beside the line no longer holds the line up.
+- Tests: `tests/test_v10205.py`.
+
+Included in v1.0.204:
+
+- A test already waiting in line (put there by a resume) and asked to go first (start.json `"first": true`) moves to the front and is written down as first, so a restart keeps it (3 December: after 1.0.203 K.6 was asked first while it waited; it was skipped and `first` stayed empty).
+- Tests: `tests/test_v10204.py`.
+
+Included in v1.0.203:
+
+- **KaraFun letters, measured right (analysis 3 December: 16094 of 21998 sure words right, 73 %).** `check_line` compared word by number, so a space missed or added shifted every word after it; now the words are lined up with the text (difflib). The size of a font goes by its small letters (x, o, n), no longer by the tallest letter: one font stood in five sizes (h11-h15) by whether a line held a capital. A line of one height (OH YEAH) teaches nothing and is not read. New file `glyphs3.json` (glyphs2 measured wrong and its sizes do not fit): K.6 learns anew - one night of K.6 gave 500 samples a letter.
+- **K.6 less work a video.** First the videos not at 100 % yet (only the lines with a word other than the lyrics, as before); then those at 100 %, of which 8 lines (`LINES_AT_100`, spread, those whose colour is measured among them) instead of every line, and no looking for missing lines in stretches without one (a video at 100 % has them all).
+- **A test that went first goes first again after a restart** (2 December: K.6 waited behind C.11 after each update): `tests_running.json` keeps `first`; a resume puts them in line beside what runs.
+- Tests: `tests/test_v10203.py`, `tests/test_v10200.py`.
+
+Included in v1.0.202:
+
+- **K.6 reads the videos where they lie (the owner, 2 December: "Waarom moet er eerst een copy worden gemaakt").** The laptop copied every video from the storage into the work folder and the helper fetched it from there again: twice over the network, and the laptop the bottleneck (~200 videos an hour, 20 copies ahead). A video on the storage now goes in the round as its path there; the helper copies it to its own %TEMP% as before. A copy through the work folder only for a video on the laptop itself. With no copies, 200 rounds go out ahead (was 20). The clearing of an answered round's copy touches only a copy in `files\`, never the folder of a video on the storage.
+- **The rounds of the K tests first** ("C is wel veel werk, maar K is belangrijker"): the order the program puts down for the helpers (`round_order.FIRST_TESTS`) - the helpers stay as they are.
+- Tests: `tests/test_v10202.py`.
+
 Included in v1.0.201:
 
 - **M.3 clears up (the owner, 2 December: "Laat het vervolgens door het programma zelf doen. Als het een command krijgt en die is volledig uitgevoerd, moet die worden weggehaald").** A command carried out (start, stop, install, after_update, restart, close, no_resume) is taken away (`housekeeping.done_with`) instead of renamed to `*.taken.<time>.json`; the 250 receipts of before go. Everything else goes aside to `_to_delete\clear_up_<date>` beside the program folder: update zips older than the 2 newest versions (and their private zips), logs not written for 30 days, `c11_voorbereid.json` (old name) and folders `_parked_*` in the queue after 7 days. At every start and then once a day, on the board as M.3.

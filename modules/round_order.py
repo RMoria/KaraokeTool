@@ -28,11 +28,31 @@ logger = logging.getLogger(__name__)
 EVERY_S = 15.0
 
 
+#: v1.0.202 (the owner, 2 December: the CDs are much work, KaraFun
+#: matters more): the rounds of these tests go before every other.
+FIRST_TESTS = ("K.",)
+
+
+def first(job: dict) -> bool:
+    """A round of a test of :data:`FIRST_TESTS` (its label is
+    ``#<run> <code> ...``)."""
+    words = str(job.get("label") or "").split()
+    code = words[1] if len(words) > 1 and words[0].startswith("#") \
+        else (words[0] if words else "")
+    return code.startswith(FIRST_TESTS)
+
+
 def order(found: list, weights: dict, top: bool, busy: dict | None) -> list:
-    """The waiting rounds in the order they are to be taken."""
+    """The waiting rounds in the order they are to be taken: those for
+    one computer, those of :data:`FIRST_TESTS`, then as the helpers
+    would."""
     from . import work_queue
 
-    return work_queue.weight_order(found, weights, top, busy)
+    ordered = work_queue.weight_order(found, weights, top, busy)
+    # v1.0.204: a round for one computer (a task of the storage's)
+    # before all, then the K tests
+    return sorted(ordered, key=lambda item: (not item[4].get("for"),
+                                             not first(item[4])))
 
 
 def write(queue) -> int:

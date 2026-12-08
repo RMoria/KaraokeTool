@@ -244,8 +244,155 @@ class _Text(HTMLParser):
         return [re.sub(r"[ \t]+", " ", line).strip() for line in self.lines]
 
 
+#: v1.0.232 (the owner, 4 December: a song's text should be written out
+#: whole - "chorus x2" and the like are filled in by the program). The
+#: words of the marks live in the translation table, in every language:
+#: ``words_song_part`` (chorus, verse ...), ``words_repeat`` (repeat ...),
+#: ``words_to_the_end`` (to fade ...).
+_TIMES = r"(?:\(?\s*(?:x\s*(?P<t1>\d+)|(?P<t2>\d+)\s*x)\s*\)?)"
+_LINE_TIMES = re.compile(r"^(?P<text>.*\w.*?)\s*[\[(]?\s*(?:x\s*(?P<a>\d)"
+                         r"|(?P<b>\d)\s*x)\s*[\])]?\s*$", re.I)
+_MARKS: dict = {}
+
+
+def _marks() -> tuple:
+    """``(heading, repeat, any mark)`` as regexes, made once."""
+    if not _MARKS:
+        part = vocabulary("words_song_part") or "chorus"
+        again = vocabulary("words_repeat") or "repeat"
+        end = vocabulary("words_to_the_end") or "to fade"
+        _MARKS["heading"] = re.compile(
+            rf"^\W*(?:(?:{again})\s+)?(?P<part>{part})(?:\s*(?P<num>\d+))?"
+            rf"\b[^\w]*(?:{_TIMES})?\W*$", re.I)
+        _MARKS["repeat"] = re.compile(
+            rf"^\W*(?:{again})\b(?:\s+(?:{end}))?\s*(?:\d+)?\W*"
+            rf"(?:{_TIMES})?\W*$", re.I)
+        _MARKS["any"] = re.compile(
+            rf"(?im)^\W*(?:(?:{again})\b.*|(?:{part})\b[^a-z]{{0,12}})$"
+            r"|(?:\(?\s*(?:x\s*\d|\d\s*x)\s*\)?\s*$)")
+        _MARKS["chorus"] = {word for word in vocabulary(
+            "words_chorus").split("|") if word} or {"chorus"}
+    return _MARKS["heading"], _MARKS["repeat"], _MARKS["any"]
+
+
+def has_marks(text: str) -> bool:
+    return bool(_marks()[2].search(str(text)))
+
+
+def _times(found) -> int:
+    """How often a mark says (``x2``, ``2x``); once when it says none."""
+    for name in ("t1", "t2", "a", "b"):
+        if name in found.re.groupindex and found.group(name):
+            return max(1, min(8, int(found.group(name))))
+    return 1
+
+
+def _part_name(found) -> str:
+    part = re.sub(r"\W", "", found.group("part").lower())
+    _marks()
+    if part in _MARKS["chorus"]:
+        part = "chorus"
+    return part + (found.group("num") or "")
+
+
+def expand_repeats(lines: list[str]) -> tuple[list[str], int]:
+    """The text written out whole: a heading over a part ("[Chorus]",
+    "Refrein:") names that part; a heading with nothing under it, or
+    "Repeat chorus", "Refrein 2x", is that part again (as often as it
+    says); "Repeat" / "(repeat)" the part just before; "line (x2)" the
+    line twice. Returns the lines and how many marks could not be filled
+    in (a part never written out)."""
+    _heading, _repeat, _any = _marks()
+    parts: dict[str, list[str]] = {}
+    open_marks = 0
+    out: list[str] = []
+    index = 0
+    lines = [str(line) for line in lines]
+
+    def block_after(at: int) -> list[str]:
+        found = []
+        while at < len(lines) and lines[at].strip() and (
+                len(lines[at]) > 120 or not (
+                    _heading.match(lines[at].strip()) or
+                    _repeat.match(lines[at].strip()))):
+            found.append(lines[at])
+            at += 1
+        return found
+
+    while index < len(lines):
+        line = lines[index].strip()
+        if len(line) > 120:
+            # no mark - and the line patterns would take long on a page
+            out.append(lines[index])
+            index += 1
+            continue
+        heading = _heading.match(line) if line else None
+        repeat = _repeat.match(line) if line and not heading else None
+        if heading:
+            name = _part_name(heading)
+            times = _times(heading)
+            under = block_after(index + 1)
+            if under and not re.match(
+                    rf"^\W*(?:{vocabulary('words_repeat') or 'repeat'})\b",
+                    line, re.I):
+                parts[name] = under
+                if name.startswith("chorus"):
+                    parts.setdefault("chorus", under)
+                for _ in range(times):
+                    out.extend(under)
+                    out.append("")
+                index += 1 + len(under)
+                continue
+            again = parts.get(name) or (parts.get("chorus") if
+                                        name.startswith("chorus") else None)
+            if again:
+                for _ in range(times):
+                    out.extend(again)
+                    out.append("")
+            else:
+                open_marks += 1
+            index += 1
+            continue
+        if repeat:
+            times = _times(repeat)
+            # the stanza just written
+            back = list(out)
+            while back and not back[-1].strip():
+                back.pop()
+            start = len(back)
+            while start > 0 and back[start - 1].strip():
+                start -= 1
+            last = back[start:]
+            if last:
+                for _ in range(times):
+                    out.extend(last)
+                    out.append("")
+            else:
+                open_marks += 1
+            index += 1
+            continue
+        doubled = _LINE_TIMES.match(line) if line else None
+        if doubled and not WORDS_ONLY_DIGITS.match(doubled.group("text")):
+            text = doubled.group("text").rstrip(" ([")
+            out.extend([text] * _times(doubled))
+            index += 1
+            continue
+        if line:
+            out.append(lines[index])
+            index += 1
+            continue
+        out.append(lines[index])
+        index += 1
+    return out, open_marks
+
+
+WORDS_ONLY_DIGITS = re.compile(r"^\W*\d*\W*$")
+
+
 def _tidy(lines: list[str]) -> list[str]:
-    """Section marks ("[Chorus]"), runs of blank lines and the edges go."""
+    """Section marks ("[Chorus]"), runs of blank lines and the edges go.
+    v1.0.232: written out whole first (:func:`expand_repeats`)."""
+    lines, _open = expand_repeats(lines)
     out: list[str] = []
     for line in lines:
         if re.fullmatch(r"\[[^\]]*\]", line):
@@ -262,6 +409,42 @@ _DOMAIN = re.compile(r"\b[\w-]+\.(?:net|com|nl|org|de|fr|es|be|co\.uk|"
                      r"io|info)\b", re.I)
 
 
+#: v1.0.243 (7 December: 15,331 texts of a Dutch site and 6,409 chosen
+#: ones began with "17 jaar geleden toegevoegd" / "door <name>" and ended
+#: with "... voor het laatst gewijzigd"): a site's own lines at the top or
+#: the bottom of a text, and the short name line under the first.
+SITE_EDGE = 4
+
+
+def site_lines(lines: list[str]) -> list[str]:
+    """The text without the lines a site puts at its top and bottom
+    (``words_lyrics_site_noise``; a line of 3 words at most beginning with
+    ``words_lyrics_site_by`` right after one at the top)."""
+    noise = vocabulary("words_lyrics_site_noise")
+    if not noise:
+        return list(lines)
+    noise_re = re.compile(rf"(?<!\w)(?:{noise})(?!\w)", re.I)
+    by = vocabulary("words_lyrics_site_by")
+    by_re = re.compile(rf"(?:{by})\s", re.I) if by else None
+    filled = [n for n, line in enumerate(lines) if str(line).strip()]
+    edge = set(filled[:SITE_EDGE] + filled[-SITE_EDGE:])
+    drop = set()
+    for place, n in enumerate(filled):
+        if n not in edge:
+            continue
+        text = str(lines[n]).strip()
+        if noise_re.search(text) and len(normal_words(text)) <= 8:
+            drop.add(n)
+            after = filled[place + 1] if place + 1 < len(filled) else None
+            following = str(lines[after]).strip() if after is not None \
+                else ""
+            if by_re is not None and after in edge and \
+                    by_re.match(following + " ") and \
+                    len(following.split()) <= 3:
+                drop.add(after)
+    return [line for n, line in enumerate(lines) if n not in drop]
+
+
 def clean_text(lines: list[str], artist: str = "",
                title: str = "") -> list[str]:
     """v1.0.44 (B727): what a site puts around a song's text goes - a line
@@ -272,6 +455,7 @@ def clean_text(lines: list[str], artist: str = "",
     noise = vocabulary("words_lyrics_site_noise")
     noise_re = re.compile(rf"(?<!\w)(?:{noise})(?!\w)", re.I) \
         if noise else None
+    lines, _open = expand_repeats(site_lines(list(lines)))
     names = {"".join(normal_words(f"{artist} {title}")),
              "".join(normal_words(f"{title} {artist}")),
              "".join(normal_words(title))} - {""}
@@ -545,6 +729,32 @@ def _similarity(a: list[str], b: list[str]) -> float:
                                        " ".join(normal_words(" ".join(b)))))
 
 
+_WEIGHTS: dict = {}
+
+
+def site_weights() -> dict[str, float]:
+    """v1.0.254: ``{site: weight}`` of ``config\\site_weights.json`` (M.12),
+    each against the mean (1.0 when not measured); read once per change."""
+    try:
+        from .case_rules import PROGRAM_CONFIG
+
+        path = Path(PROGRAM_CONFIG) / "site_weights.json"
+        stamp = path.stat().st_mtime
+    except (OSError, ImportError):
+        return {}
+    if _WEIGHTS.get("_at") != stamp:
+        try:
+            sites = json.loads(path.read_text(encoding="utf-8"))["sites"]
+            mean = sum(sites.values()) / len(sites)
+            found = {str(k): float(v) / mean for k, v in sites.items()}
+        except (OSError, ValueError, KeyError, TypeError,
+                ZeroDivisionError):
+            found = {}
+        _WEIGHTS.clear()
+        _WEIGHTS.update({"_at": stamp, "map": found})
+    return _WEIGHTS["map"]
+
+
 def consensus(texts: dict[str, list[str]], artist: str = "",
               title: str = "") -> Reference | None:
     """One text out of what the sites gave. The text that resembles the
@@ -561,7 +771,11 @@ def consensus(texts: dict[str, list[str]], artist: str = "",
     names = list(texts)
     totals = {n: sum(_similarity(texts[n], texts[m]) for m in names if m != n)
               / (len(names) - 1) for n in names}
-    centre = max(names, key=lambda n: (totals[n], len(texts[n])))
+    # v1.0.254: the sites' weights (how far each was right against the
+    # discs at 100 %) lean on the choice - the most trusted first
+    weight = site_weights()
+    centre = max(names, key=lambda n: (totals[n] * weight.get(n, 1.0),
+                                       len(texts[n])))
     kept = [n for n in names
             if n == centre or _similarity(texts[n], texts[centre]) >= SAME_SONG]
     dropped = [n for n in names if n not in kept]
@@ -640,6 +854,117 @@ def _folder(artist: str, title: str, cache: Path) -> Path:
     return cache / name
 
 
+class Box:
+    """v1.0.219: the kept files of one song (``reference.json``, a text
+    per site, ``nothing.json`` ...) by their name: in the register on the
+    program's computer (:mod:`modules.song_store`, table ``lyrics``), in
+    the cache folder elsewhere (a helper) or when a folder of its own is
+    given. Until M.6 swept the folders of before in, a song not in the
+    register yet comes in from its folder once."""
+
+    def __init__(self, folder: Path, in_register: bool) -> None:
+        self.folder = Path(folder)
+        self.key = self.folder.name
+        self.db = in_register
+        self._looked = False
+
+    def _bring_in(self) -> None:
+        from . import song_store
+
+        if self._looked or not self.db:
+            return
+        self._looked = True
+        if song_store.lyrics_sources(self.key) or not song_store.legacy():
+            return
+        try:
+            files = [path for path in self.folder.iterdir()
+                     if path.is_file()]
+        except OSError:
+            return
+        for path in files:
+            try:
+                self.write(path.name, path.read_text(encoding="utf-8"),
+                           at=path.stat().st_mtime)
+            except (OSError, UnicodeDecodeError):
+                continue
+
+    def read(self, name: str) -> str | None:
+        from . import song_store
+
+        if self.db:
+            self._bring_in()
+            return song_store.lyrics_get(self.key, name)
+        try:
+            return (self.folder / name).read_text(encoding="utf-8")
+        except OSError:
+            return None
+
+    def exists(self, name: str) -> bool:
+        return self.read(name) is not None
+
+    def names(self, suffix: str) -> list[str]:
+        from . import song_store
+
+        if self.db:
+            self._bring_in()
+            return [name for name in song_store.lyrics_sources(self.key)
+                    if name.endswith(suffix)]
+        try:
+            return sorted(path.name for path in self.folder.glob(
+                "*" + suffix))
+        except OSError:
+            return []
+
+    def write(self, name: str, text: str, at=None) -> None:
+        from . import song_store
+
+        if self.db:
+            song_key = ""
+            if name == "reference.json":
+                from . import library
+
+                try:
+                    data = json.loads(text)
+                    song_key = library.key_of(data.get("artist", ""),
+                                              data.get("title", ""))
+                except (ValueError, AttributeError):
+                    song_key = ""
+            song_store.lyrics_put(self.key, name, text, song_key,
+                                  chosen=name == "reference.json", at=at)
+            return
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / name).write_text(text, encoding="utf-8")
+
+    def remove(self, name: str) -> None:
+        from . import song_store
+
+        if self.db:
+            song_store.lyrics_remove(self.key, name)
+            return
+        (self.folder / name).unlink(missing_ok=True)
+
+
+def box(artist: str, title: str, cache: Path | None = None) -> Box:
+    """The kept files of a song (:class:`Box`)."""
+    from . import song_store
+
+    cache = Path(cache or CACHE_DIR)
+    return Box(_folder(artist, title, cache),
+               cache == Path(CACHE_DIR) and song_store.here())
+
+
+def forget_references() -> None:
+    """Every song's combined text forgotten (fetched again when asked)."""
+    from . import song_store
+
+    db = song_store.connect()
+    if db is not None:
+        with db:
+            db.execute("DELETE FROM lyrics WHERE source='reference.json'")
+    for old in Path(CACHE_DIR).glob("*/reference.json"):
+        old.unlink()
+
+
 #: The sites every reference fetched before v1.0.42 was asked.
 _ASKED_BEFORE = ("songteksten", "genius", "azlyrics")
 #: A song no site had is asked again after this many days.
@@ -648,25 +973,23 @@ NOTHING_DAYS = 7.0
 
 def is_cached(artist: str, title: str, cache: Path | None = None) -> bool:
     """v1.0.187: whether a song is kept, without reading it."""
-    return (_folder(artist, title, cache or CACHE_DIR) /
-            "reference.json").is_file()
+    return box(artist, title, cache).exists("reference.json")
 
 
 def load_cached(artist: str, title: str,
                 cache: Path | None = None) -> Reference | None:
-    folder = _folder(artist, title, cache or CACHE_DIR)
+    kept = box(artist, title, cache)
     try:
-        data = json.loads((folder / "reference.json").read_text(
-            encoding="utf-8"))
+        data = json.loads(kept.read("reference.json") or "")
         reference = Reference(data["artist"], data["title"],
                               list(data["lines"]),
                               list(data.get("sources", [])),
                               list(data.get("dropped", [])),
                               float(data.get("agreement", 100.0)))
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, TypeError):
         return None
     reference.asked = list(data.get("asked") or _ASKED_BEFORE)
-    reference.versions = _site_texts(folder, reference.sources,
+    reference.versions = _site_texts(kept, reference.sources,
                                      reference.artist, reference.title)
     # B727: what was kept before the cleaning is cleaned when read
     reference.lines = clean_text(reference.lines, reference.artist,
@@ -674,15 +997,13 @@ def load_cached(artist: str, title: str,
     return reference
 
 
-def _site_texts(folder: Path, names, artist: str = "",
+def _site_texts(kept: Box, names, artist: str = "",
                 title: str = "") -> dict[str, list[str]]:
     out = {}
     for name in names:
-        try:
-            out[name] = clean_text((folder / f"{name}.txt").read_text(
-                encoding="utf-8").splitlines(), artist, title)
-        except OSError:
-            continue
+        text = kept.read(f"{name}.txt")
+        if text is not None:
+            out[name] = clean_text(text.splitlines(), artist, title)
     return out
 
 
@@ -691,19 +1012,18 @@ def site_versions(reference: Reference,
     """v1.0.73: the text of every site that gave one for the song, also
     of the sites the comparison dropped - for a disc that turns out to
     hold another version than the one the sites agreed on."""
-    folder = _folder(reference.artist, reference.title, cache or CACHE_DIR)
-    names = sorted(path.stem for path in folder.glob("*.txt"))
-    found = _site_texts(folder, names, reference.artist, reference.title)
+    kept = box(reference.artist, reference.title, cache)
+    names = sorted(name[:-len(".txt")] for name in kept.names(".txt"))
+    found = _site_texts(kept, names, reference.artist, reference.title)
     for name, lines in (reference.versions or {}).items():
         found.setdefault(name, lines)
     return {name: lines for name, lines in found.items() if lines}
 
 
-def _nothing_asked(folder: Path) -> list[str] | None:
+def _nothing_asked(kept: Box) -> list[str] | None:
     """The sites asked lately for a song none of them had."""
     try:
-        data = json.loads((folder / "nothing.json").read_text(
-            encoding="utf-8"))
+        data = json.loads(kept.read("nothing.json") or "")
     except (OSError, ValueError):
         return None
     if time.time() - float(data.get("at", 0)) > NOTHING_DAYS * 86400:
@@ -737,6 +1057,17 @@ def search_variants(artist: str, title: str) -> list[tuple[str, str]]:
         titles.append("The " + the.group(1))
     if " / " in t0:
         titles.append(t0.split(" / ")[0])
+    # v1.0.237 (7 December: "Elton John - Emperor's New Clothes" is "The
+    # Emperor's New Clothes"): with and without "The" in front, the
+    # apostrophe typed one way and the other, "&" as "and"
+    if re.match(r"(?i)^the\s", t0):
+        titles.append(t0[4:])
+    elif not the:
+        titles.append("The " + t0)
+    for title_ in list(titles):
+        for old_, new_ in (("\u2019", "'"), ("'", "\u2019"), (" & ", " and ")):
+            if old_ in title_:
+                titles.append(title_.replace(old_, new_))
     first = re.split(r"\s+(?:ft\.?|feat\.?|featuring|&|and|vs\.?|x|with)\s+"
                      r"|\s*,\s*(?!the\b)", a0, flags=re.IGNORECASE)[0]
     artists = [a0, first]
@@ -758,7 +1089,10 @@ def search_variants(artist: str, title: str) -> list[tuple[str, str]]:
     for a_ in artists:
         for t_ in titles:
             add(a_, t_)
-    return out[:6]
+    # v1.0.237 (the owner: artist and title turned round now and then):
+    # the name turned round, last
+    add(t0, a0)
+    return out[:10]
 
 
 #: v1.0.99: an "artist" that is a film, musical, show or collection.
@@ -829,11 +1163,11 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
             sources = lyrics_sites.active_sources() or SOURCES
         except Exception:  # noqa: BLE001 - the settings cannot be read
             sources = SOURCES
-    folder = _folder(artist, title, cache)
-    swapped = _folder(title, artist, cache)
-    if not (folder / "reference.json").exists() and \
-            (swapped / "reference.json").exists():
-        folder, artist, title = swapped, title, artist
+    kept = box(artist, title, cache)
+    swapped = box(title, artist, cache)
+    if not kept.exists("reference.json") and \
+            swapped.exists("reference.json"):
+        kept, artist, title = swapped, title, artist
     found: dict[str, list[str]] = {}
     asked: list[str] = []
     if not refresh:
@@ -842,10 +1176,10 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
             if set(sources) <= set(cached.asked):
                 return cached
             asked = list(cached.asked)
-            found = _site_texts(folder, cached.sources + cached.dropped,
+            found = _site_texts(kept, cached.sources + cached.dropped,
                                 artist, title)
         else:
-            lately = _nothing_asked(folder)
+            lately = _nothing_asked(kept)
             if lately is not None and set(sources) <= set(lately):
                 return None
     fetch = fetch or http_fetch
@@ -890,23 +1224,20 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
             say(t("log_lyrics_empty").format(site=name))
     reference = consensus(found, artist, title)
     try:
-        folder.mkdir(parents=True, exist_ok=True)
         if reference is None:
-            (folder / "nothing.json").write_text(json.dumps(
-                {"asked": asked, "at": time.time()}), encoding="utf-8")
+            kept.write("nothing.json", json.dumps(
+                {"asked": asked, "at": time.time()}))
             return None
         reference.asked = asked
         reference.versions = {name: found[name] for name in reference.sources}
         for name, lines in found.items():
-            (folder / f"{name}.txt").write_text("\n".join(lines),
-                                                encoding="utf-8")
+            kept.write(f"{name}.txt", "\n".join(lines))
         for name, raw in extra.items():
             # LRCLIB's lines with their times, for what comes later
-            (folder / f"{name}.json").write_text(raw, encoding="utf-8")
-        (folder / "reference.json").write_text(
-            json.dumps(reference.as_dict(), ensure_ascii=False, indent=1),
-            encoding="utf-8")
-        (folder / "nothing.json").unlink(missing_ok=True)
+            kept.write(f"{name}.json", raw)
+        kept.write("reference.json", json.dumps(
+            reference.as_dict(), ensure_ascii=False, indent=1))
+        kept.remove("nothing.json")
     except OSError as exc:
         logger.warning(t("log_lyrics_cache_failed"), exc)
     return reference

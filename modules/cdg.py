@@ -424,6 +424,9 @@ class _Parseq:
     def __init__(self) -> None:
         from onnxtr.models import recognition_predictor
 
+        from . import ocr_card
+
+        ocr_card.use_card_if_asked()            # v1.0.216
         self._read = recognition_predictor("parseq")
 
     def __call__(self, mask: np.ndarray) -> list[tuple[str, int, int, float]]:

@@ -44,7 +44,12 @@ ANSWERS = "answers"
 #: scheduled task): every folder of answers, the task's first. A word two
 #: of them answered differently is not taken (:func:`answers`).
 ANSWER_FOLDERS = (ANSWERS, "answers_haiku", "answers_haiku2",
-                  "answers_codex", "answers_copilot")
+                  "answers_codex", "answers_copilot", "answers_llm")
+#: v1.0.243 (E.18/E.20: the language model on Pav chooses well, not
+#: always): its answers are one vote among the others, and never teach a
+#: rule (:func:`count_answers`); v1.0.245: two when it chose the lyrics'
+#: word (:func:`_weight`).
+LLM_ANSWERS = "answers_llm"
 #: v1.0.141 (the owner: 100 % has to be reliable; the tasks and Codex
 #: agreed on 91 % of 5931 words): a word is confirmed by answers when this
 #: many folders chose it alike, or one did and a learned rule agrees.
@@ -158,22 +163,33 @@ def answers(tools_folder: Path, kind: str, name: str) -> dict:
     return _merged(home(tools_folder), _file_name(kind, name))
 
 
+def _weight(folder: str, value: dict) -> int:
+    """v1.0.245 (the owner, 8 December, "Ja. Is goed": the language model
+    choosing the lyrics' word counts as two - E.18: right 98 times in 100
+    where the model and the lyrics agreed): every other answer one."""
+    return 2 if folder == LLM_ANSWERS and value.get("with") == "lyrics" \
+        else 1
+
+
 def _merged(base: Path, file_name: str) -> dict:
     """:func:`answers` of one file name."""
-    found = [one for one in (_one_answer(base / folder / file_name)
-                             for folder in ANSWER_FOLDERS)
-             if one is not None]
+    found = [(folder, one) for folder, one in (
+        (folder, _one_answer(base / folder / file_name))
+        for folder in ANSWER_FOLDERS) if one is not None]
     if not found:
         return {}
     merged: dict = {}
     differ: set = set()
     votes: dict = {}
-    for one in found:
+    for folder, one in found:
         for key, value in one["answers"].items():
+            weight = _weight(folder, value)
             if key in merged and not _same(merged[key], value):
                 differ.add(key)
             elif key in merged:
-                votes[key] = votes.get(key, 1) + 1
+                votes[key] = votes.get(key, 0) + weight
+            else:
+                votes[key] = weight
             merged.setdefault(key, dict(value))
     for key, value in merged.items():
         value["votes"] = votes.get(key, 1)
@@ -423,6 +439,8 @@ def count_answers(tools_folder: Path) -> dict:
     changed = False
     files = []
     for place in ANSWER_FOLDERS:
+        if place == LLM_ANSWERS:
+            continue
         try:
             files += [p for p in (folder / place).glob("*.json")
                       if not p.name.startswith("_")]

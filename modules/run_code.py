@@ -86,8 +86,8 @@ def program_root() -> Path:
 def _code_files(root: Path) -> list[Path]:
     out = []
     # v1.0.46 (B735): the private parts travel with the code too - the
-    # helpers are the owner's own computers
-    for folder in ("modules", "private"):
+    # helpers are the owner's own computers; v1.0.255: the public parts
+    for folder in ("modules", "private", "parts"):
         for base in sorted((root / folder).rglob("*.py")):
             if not any(part in _SKIP for part in base.parts):
                 out.append(base)

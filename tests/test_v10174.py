@@ -36,7 +36,7 @@ def test_the_window_asks_the_hold_everywhere_it_starts_by_itself() -> None:
                     reason="private part left out")
 def test_a_stop_file_with_tests_stops_only_those(tmp_path) -> None:
     from modules import test_hold
-    from private import remote_start
+    from parts import remote_start
 
     (tmp_path / remote_start.STOP).write_text(json.dumps(
         {"tests": ["K.1"]}), encoding="utf-8")

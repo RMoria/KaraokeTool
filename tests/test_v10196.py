@@ -62,7 +62,7 @@ def test_choose_fix_and_measure(monkeypatch, tmp_path) -> None:
                        ("C - D [DK Karaoke]", _song()),
                        ("E - F [DK Karaoke]", _song(share=90.0))):
         (read / f"{name}.cdg").write_bytes(b"x")
-        (kept / f"{name}.json").write_text(json.dumps(song))
+        cdg_text.keep_raw(discs, discs / f"{name}.cdg", song)   # v1.0.219
     monkeypatch.setattr(video_trial, "videos_folder", lambda c: videos)
     monkeypatch.setattr(cd_collection, "folder_of", lambda c: None)
     monkeypatch.setattr(storage_host, "ask", lambda *a, **k: None)
@@ -82,7 +82,7 @@ def test_choose_fix_and_measure(monkeypatch, tmp_path) -> None:
     worse = _song()
     worse["song"]["lines"][0]["words"][0]["start"] += 0.2
     worse["song"]["lines"][1]["words"][0]["text"] = "other"
-    (kept / "A - B [SF Karaoke].json").write_text(json.dumps(worse))
+    cdg_text.keep_raw(discs, discs / "A - B [SF Karaoke].cdg", worse)
     text = cy.run(context, lambda *a: None, lambda: False)
     assert cy.listed(tmp_path / "config") == names
     with (place / cy.HISTORY).open(encoding="utf-8-sig") as handle:
@@ -96,10 +96,11 @@ def test_choose_fix_and_measure(monkeypatch, tmp_path) -> None:
     assert __version__ in text
 
 
-def test_the_set_is_a_task_for_the_storage_and_a_test() -> None:
+def test_the_set_is_a_test_chosen_by_the_program() -> None:
     from modules import experiments, storage_host, test_child
 
-    assert "c13_choose" in storage_host.TASKS
+    # v1.0.219: the readings are in the register - chosen by the program
+    assert "c13_choose" not in storage_host.TASKS
     assert "C.13" in test_child.CODES
     codes = [action.code for action in experiments.build_actions()] \
         if hasattr(experiments, "build_actions") else ["C.13"]

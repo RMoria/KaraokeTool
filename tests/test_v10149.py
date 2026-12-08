@@ -62,7 +62,7 @@ def test_beats_without_their_round_go_after_an_hour(tmp_path) -> None:
 def test_the_relay_says_lost_itself() -> None:
     if os.environ.get("KT_NO_PRIVATE") in ("1", "true", "yes"):
         return
-    from private import relay
+    from parts import relay
 
     assert relay.RelayQueue.withdrawn(object.__new__(relay.RelayQueue),
                                       "a") is False
@@ -130,7 +130,7 @@ def test_answers_are_kept_and_a_complete_disc_moves(tmp_path,
     assert found == {"discs": 1, "words": 1, "complete": 1, "moved": 1}
     moved = cdg_done.read_folder(discs)
     assert (moved / f"{name}.cdg").exists() and not disc.exists()
-    kept = json.loads((moved / f"{name}.json").read_text(encoding="utf-8"))
+    kept = cdg_text.raw(moved, moved / f"{name}.cdg")     # v1.0.219
     # v1.0.158: a line begins with a capital
     assert kept["song"]["lines"][0]["words"][0]["text"] == "The"
     assert ow.waiting_answers(tools, ow.CD) == []

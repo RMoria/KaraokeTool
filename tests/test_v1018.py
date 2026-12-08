@@ -75,6 +75,12 @@ def test_a_silent_worker_loses_its_job_on_the_programs_clock(
     seen: dict = {}
     moment = 0.0
     queue.heartbeat(job["id"], "pc1-cpu", 1, job["token"])   # still at it
+    # v1.0.221: its computer is there (another lane speaks); a computer
+    # that said nothing at all loses its round after GONE_S
+    import json as _json
+
+    (queue.workers / "pc1-extra1.json").write_text(_json.dumps(
+        {"worker": "pc1-extra1", "state": "waiting"}))
     back = []
     while moment < 2 * wq.STALE_S and not back:
         back = queue.requeue_stale(seen, now=moment)

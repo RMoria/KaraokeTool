@@ -51,6 +51,13 @@ LOCAL_TOLERANCE_S = 1.5
 
 def cd_files(folder: Path) -> list[Path]:
     place = Path(folder) / CD_FOLDER
+    # v1.0.217 (the owner: no scan at the start of a test): the discs the
+    # library knows there; listed only while it has none
+    from . import library
+
+    known = library.paths_under(place, ("cdg",))
+    if known is not None:
+        return [path for path in known if path.parent == place]
     if not place.is_dir():
         return []
     return sorted(p for p in place.iterdir()
@@ -83,6 +90,10 @@ def search_names(path: Path) -> tuple[str, str]:
     """Artist and title to look the lyrics up by: :func:`disc_names`
     without the version and event tags."""
     artist, title = disc_names(path)
+    # v1.0.235: "Gaynor, Gloria" asked as "Gloria Gaynor"
+    from .library import in_order
+
+    artist = in_order(artist)
     return (_VERSION_TAGS.sub("", artist).strip(" -"),
             _VERSION_TAGS.sub("", title).strip(" -"))
 
@@ -123,12 +134,8 @@ def kept_reading(disc: Path) -> dict | None:
         kept = cdg_text.load(disc.parent, disc)
     except Exception:  # noqa: BLE001 - read anew then
         kept = None
-    if not kept:
-        try:
-            kept = json.loads(disc.with_suffix(".json").read_text(
-                encoding="utf-8"))
-        except (OSError, ValueError):
-            kept = None
+    if not kept:                     # v1.0.219: in the register
+        kept = cdg_text.raw(disc.parent, disc)
     song = (kept or {}).get("song") if isinstance(kept, dict) else None
     if isinstance(song, dict) and song.get("lines") and \
             any(line.get("words") for line in song["lines"]):
@@ -140,19 +147,23 @@ class NotReadYet(LookupError):
     """v1.0.134: C.3 has not read this disc yet."""
 
 
+#: v1.0.220: the place in the register of what C.8 read of a disc itself.
+C8_PLACE = "c8"
+
+
 def read_disc(queue, disc: Path, fresh: bool = True) -> dict:
     """What is read of a disc, kept per file (it takes a while). Without
     ``fresh`` only what was read before (:class:`NotReadYet` else)."""
-    from . import cdg
+    from . import cdg, song_store
     from .video_on_original import data_dir
 
-    place = data_dir(queue).parent / "cdg"
-    kept = place / (disc.stem + ".json")
+    # v1.0.220: in the register (place ``c8``), no longer a file a disc
+    kept = data_dir(queue).parent / "cdg" / (disc.stem + ".json")
+    found = song_store.kept(C8_PLACE, disc.name, kept)
     try:
-        found = json.loads(kept.read_text(encoding="utf-8"))
         if found.get("size") == disc.stat().st_size:
             return found["song"]
-    except (OSError, ValueError, KeyError):
+    except (OSError, KeyError, AttributeError):
         pass
     # v1.0.97 (C.8 read its 60 discs here for 1 h 45 before its first
     # round went out): what C.3 kept of the disc, when it has lines
@@ -162,9 +173,8 @@ def read_disc(queue, disc: Path, fresh: bool = True) -> dict:
     if song is None:
         song = cdg.read_song(disc)
     try:
-        place.mkdir(parents=True, exist_ok=True)
-        kept.write_text(json.dumps({"size": disc.stat().st_size,
-                                    "song": song}), encoding="utf-8")
+        song_store.keep(C8_PLACE, disc.name, {"size": disc.stat().st_size,
+                                              "song": song}, kept, "c8")
     except OSError:
         pass
     return song
