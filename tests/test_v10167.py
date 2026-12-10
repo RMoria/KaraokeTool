@@ -6,11 +6,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_the_script_keeps_awake_while_the_lock_is_there() -> None:
+def test_the_script_keeps_awake_until_the_signal() -> None:
     script = (ROOT / "helper" / "keep_awake.ps1").read_text(encoding="utf-8")
     assert "SetThreadExecutionState" in script
     assert "[uint32]2147483649" in script            # 0x80000001
-    assert "Test-Path -LiteralPath $Lock" in script
+    # v1.0.256: until the new helper gives the signal
+    assert "$stop.WaitOne(30000)" in script
     assert b"\r\n" in (ROOT / "helper" / "keep_awake.ps1").read_bytes()
 
 
@@ -33,9 +34,9 @@ def test_the_installer_keeps_awake_itself() -> None:
     lock = text.index('> "%HOME_DIR%\\installing.lock" echo')
     start = text.index("keep_awake_update.ps1")
     assert lock < start
-    # v1.0.234: also without the tick
+    # v1.0.256: only with the tick, until the signal
     assert "keep_awake_update.ps1" in text
-    assert "-Lock \"%HOME_DIR%\\installing.lock\"" in text
+    assert "-Signal KaraokeToolHelperAwake" in text
 
 
 # ---------------------------------------------------------------------------

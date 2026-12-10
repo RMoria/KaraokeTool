@@ -42,6 +42,10 @@ MIN_FREE_MB = 2500.0
 LOW_FREE_MB = 1200.0
 #: Kinds of rounds known to leave the processor waiting.
 LIGHT_DEFAULT = frozenset({"cdg:finish", "cdg:read", "vid:finish"})
+#: v1.0.256 (the owner, 9 December: keep it at one, the sites time out):
+#: kinds that stay one at a time on a computer, however light
+#: they measure - the lyrics sites time out when asked more at once.
+ONE_AT_A_TIME = frozenset({"lyrics"})
 #: A kind measured on this computer with a processor mean under this, in
 #: at least :data:`LIGHT_SAMPLES` samples, is light too.
 LIGHT_CPU = 30.0
@@ -75,7 +79,8 @@ def light_classes(tables: Sequence[dict] = ()) -> set[str]:
         for cls, row in (table or {}).items():
             if cls != "-" and row.get("samples", 0) >= LIGHT_SAMPLES and \
                     row.get("cpu", 100.0) < LIGHT_CPU and \
-                    not str(cls).startswith(HEAVY_PREFIXES):
+                    not str(cls).startswith(HEAVY_PREFIXES) and \
+                    cls not in ONE_AT_A_TIME:
                 found.add(cls)
     return found
 
@@ -193,3 +198,53 @@ def heavy_busy(workers: Path, host: str) -> bool:
                     HEAVY_PREFIXES):
             return True
     return False
+
+
+# v1.0.267 (10 December: 566 rounds of lyrics waited while every lane did
+# reading, at 81-86 % of the processor, and no extra lane could start):
+# a round of :data:`ONE_AT_A_TIME` mostly waits for the sites, so one
+# extra lane a computer may take it whatever the processor does, while
+# no other lane of that computer has one.
+
+def busy_with(workers: Path, host: str, classes=ONE_AT_A_TIME,
+              but: str = "", extra_only: bool = False) -> bool:
+    """Does a lane of ``host`` (not ``but``; only an extra one with
+    ``extra_only``) work on a round of ``classes``? Without the lanes'
+    statuses here (a helper through the website) it counts as busy."""
+    if not Path(workers).is_dir():
+        return True
+    try:
+        paths = list(Path(workers).glob(f"{host}-*.json"))
+    except OSError:
+        return True
+    for path in paths:
+        if but and path.stem.lower() == but.lower():
+            continue
+        if extra_only and not is_extra(path.stem.rsplit("-", 1)[-1]):
+            continue
+        try:
+            status = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(status, dict) and status.get("state") == "working" \
+                and str(status.get("class") or "") in classes:
+            return True
+    return False
+
+
+def net_lane(samples: Sequence[dict], extras: int, waiting: int,
+             busy: bool) -> bool:
+    """One extra lane for a round of :data:`ONE_AT_A_TIME`: such a round
+    waits, no lane here has one, a lane is left and memory is free and
+    the card not busy (never processor and card both at full)."""
+    if waiting <= 0 or busy or extras >= MAX_EXTRA:
+        return False
+    recent = [s for s in samples if "cpu" in s][-WINDOW:]
+    if not recent:
+        return False
+    last = recent[-1]
+    if last.get("ram_total_mb") and last.get("ram_mb") is not None and \
+            float(last["ram_total_mb"]) - float(last["ram_mb"]) < MIN_FREE_MB:
+        return False
+    cards = [float(s["gpu"]) for s in recent if s.get("gpu") is not None]
+    return not (cards and statistics.mean(cards) >= CARD_BUSY)

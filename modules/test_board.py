@@ -227,6 +227,25 @@ def eta_text(left: float, rough: bool = False) -> str:
         left=("± " if rough else "") + duration_text(left))
 
 
+#: v1.0.260 (the owner: C.3 stood at "47/47 (100%) ± 1 min" for a long
+#: time while it went on; every test is to show what it is doing): per
+#: test code ``[waiting, worked on]`` of its rounds in the queue, counted
+#: now and then beside the window.
+_ROUNDS: dict = {}
+
+
+def note_rounds(counts: dict) -> None:
+    with _LOCK:
+        _ROUNDS.clear()
+        _ROUNDS.update(counts or {})
+
+
+def rounds_of(code: str) -> list[int] | None:
+    with _LOCK:
+        found = _ROUNDS.get(str(code))
+        return list(found) if found else None
+
+
 def chip_text(entry: dict) -> str:
     from .test_panel import duration_text
 
@@ -239,14 +258,22 @@ def chip_text(entry: dict) -> str:
     if entry.get("phase"):
         parts.append(entry["phase"])
     total = entry.get("total") or 0
+    counted_out = bool(total) and entry.get("done", 0) >= total
     if total:
         share = int(100 * min(entry.get("done", 0), total) / total)
         parts.append(f"{entry.get('done', 0)}/{total} ({share}%)")
     if entry.get("after"):
         parts.append(t("board_left_in_all").format(
             left=max(0, total - entry.get("done", 0)) + entry["after"]))
+    rounds = rounds_of(entry.get("code", ""))
+    if (counted_out or not total) and rounds:
+        # v1.0.260: counted through, still going: what it waits for
+        parts.append(t("board_rounds_out").format(waiting=rounds[0],
+                                                  working=rounds[1]))
+    elif counted_out and not entry.get("phase"):
+        parts.append(t("board_finishing"))
     seconds, rough = estimate(entry)
-    if seconds:
+    if seconds and not counted_out:
         parts.append(("± " if rough else "") + duration_text(seconds))
     return "  ".join(parts)
 

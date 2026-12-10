@@ -6,12 +6,13 @@ def test_an_update_is_kept_awake_with_the_tick(tmp_path) -> None:
     from modules import keep_awake
 
     started = []
-    # v1.0.234: also without the tick (tests/test_v10234.py)
+    # v1.0.256: only with the tick (tests/test_v10256.py)
+    keep_awake.remember(tmp_path, True)
     assert keep_awake.hold_during_update(tmp_path, start=started.append)
     command = started[0]
     assert command[0] == "powershell" and "Hidden" in command
     # v1.0.167: a script of its own (tests/test_v10167.py)
-    assert str(tmp_path / keep_awake.LOCK) in command
+    assert keep_awake.SIGNAL in command
     from tools import helper
 
     assert "keep_awake.hold_during_update(home)" in inspect.getsource(

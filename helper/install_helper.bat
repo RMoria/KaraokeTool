@@ -12,7 +12,7 @@ rem v1.0.24: the shortcut starts the helper without a console, in its
 rem window from the first moment (pythonw, helper.py --start); what the
 rem helper installed itself is written down, for "Helper verwijderen",
 rem which install_helper.bat /remove does as well).
-set "HELPER_VERSION=1.0.255"
+set "HELPER_VERSION=1.0.267"
 rem
 rem By hand: run this from the share, e.g.
 rem   \\10.0.0.18\Tools\KaraokeTool\helper\install_helper.bat
@@ -97,13 +97,12 @@ title KaraokeTool helper - installation %HELPER_VERSION%
 rem While this runs, helper_start.bat does not start a second one.
 > "%HOME_DIR%\installing.lock" echo %DATE% %TIME%
 rem v1.0.167 (the owner: computers with "no sleep" fell asleep during an
-rem update): this installation keeps the computer awake itself while its
-rem lock is there, whoever started it. v1.0.234 (the owner: "Ede-I valt
-rem uit bij updaten van de helper wegens slaapstand"): always, also
-rem without the tick.
-if exist "%SHARE%\helper\keep_awake.ps1" (
+rem update): this installation keeps the computer awake itself, apart from
+rem the helper. v1.0.256 (the owner: "Alleen als het vinkje zo staat"):
+rem only with the tick on; the new helper ends it when it takes over.
+if exist "%HOME_DIR%\keep_awake.flag" if exist "%SHARE%\helper\keep_awake.ps1" (
     copy /y "%SHARE%\helper\keep_awake.ps1" "%HOME_DIR%\keep_awake_update.ps1" >nul 2>nul
-    start "" /b powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%HOME_DIR%\keep_awake_update.ps1" -Lock "%HOME_DIR%\installing.lock" -Minutes 240
+    start "" /b powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%HOME_DIR%\keep_awake_update.ps1" -Signal KaraokeToolHelperAwake -Minutes 240
 )
 rem v1.0.42 (B720): a helper still running here stops first - its rounds go
 rem back to the queue - so its files are not changed under it.
@@ -308,8 +307,21 @@ rem Both packages are the module onnxruntime: the one that went took files of
 rem the other with it.
 if defined ORT_AGAIN %TEE% "%SEPENV%\Scripts\python.exe" -m pip install --force-reinstall --no-deps onnxruntime
 call :torch_check "%SEPENV%"
+rem v1.0.257 (the owner: "Bij een update niet iedere keer de langdurige
+rem test doen"): the trial separation (20-80 s) only when something of the
+rem separation changed - its packages, the script, the model, or the model
+rem file is missing. What was tried last stands in selftest_ok.txt.
+set "SEPMODEL=model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+"%SEPENV%\Scripts\python.exe" -m pip freeze > "%HOME_DIR%\selftest_now.txt" 2>nul
+>> "%HOME_DIR%\selftest_now.txt" echo model %SEPMODEL%
+type "%APP%\tools\roformer_separate.py" >> "%HOME_DIR%\selftest_now.txt" 2>nul
+if exist "%HOME_DIR%\selftest_ok.txt" if exist "%APP%\models\audio_separator\%SEPMODEL%" fc /b "%HOME_DIR%\selftest_now.txt" "%HOME_DIR%\selftest_ok.txt" >nul 2>nul && (
+    call :say [OK] Roformer unchanged since its last trial separation; not tried again.
+    goto :after_roformer
+)
+del "%HOME_DIR%\selftest_ok.txt" >nul 2>nul
 echo Trial separation of three seconds of tone; this also fetches the first model...
-%TEE% "%SEPENV%\Scripts\python.exe" "%APP%\tools\roformer_separate.py" --selftest "%APP%\models\audio_separator" model_bs_roformer_ep_317_sdr_12.9755.ckpt || call :say Note: the trial separation with Roformer failed; see the message above.
+%TEE% "%SEPENV%\Scripts\python.exe" "%APP%\tools\roformer_separate.py" --selftest "%APP%\models\audio_separator" %SEPMODEL% && copy /y "%HOME_DIR%\selftest_now.txt" "%HOME_DIR%\selftest_ok.txt" >nul 2>nul || call :say Note: the trial separation with Roformer failed; see the message above.
 :after_roformer
 
 rem ---- The text reader for karaoke videos (v1.0.31) ---------------------------

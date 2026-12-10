@@ -163,7 +163,11 @@ class _LogBridge(QObject):
 
 #: v1.0.237: the tests that begin at once beside the others (one task on
 #: one computer, or measured here).
-ASIDE_HERE = ("E.17", "E.18", "E.19", "E.20", "C.16", "E.21", "E.22")
+#: v1.0.258: how often the line is looked at for a test whose rounds are
+#: in the queue already (s).
+ROUNDS_LOOK_S = 60.0
+ASIDE_HERE = ("E.17", "E.18", "E.19", "E.20", "C.16", "E.21", "E.22",
+              "E.23")
 
 
 class _QtLogHandler(logging.Handler):
@@ -3212,7 +3216,7 @@ class MainWindow(QMainWindow):
                 # a restart): a test that is done does not begin again; a
                 # stopped one does - v1.0.174: one stopped alone does not
                 if alone and not cancel.is_set():
-                    test_panel.done_running(logs_dir, action.code)
+                    test_panel.drop_running(logs_dir, action.code)
                     test_hold.stopped(action.code)
                 elif not cancel.is_set():
                     if test_panel.done_running(logs_dir, action.code):
@@ -3260,7 +3264,8 @@ class MainWindow(QMainWindow):
                 try:
                     queue = work_queue.queue_for(context)
                     busy = work_queue.tests_with_rounds(
-                        queue, [item[2].code for item in active])
+                        queue, [item[2].code for item in active
+                         if item[2].code not in ASIDE_HERE])
                     if len(busy) >= work_queue.MAX_TESTS_AT_ONCE:
                         return False
                     found = work_queue.spare_waiting(queue)
@@ -3272,6 +3277,43 @@ class MainWindow(QMainWindow):
                 return bool(found)
 
             spare_said: list = [-1e18]
+            rounds_looked: list = [-1e18]
+
+            def _counted(active) -> int:
+                """v1.0.260 (the owner, 9 December: C.11 waited behind C.16,
+                C.3 and C.17): a script on one helper (C.16, E.17...) does
+                not count among the tests at once."""
+                return sum(1 for item in active
+                           if item[2].code not in ASIDE_HERE)
+
+            def _rounds_out(context, pending, active):
+                """v1.0.258: the first test waiting in line whose open run
+                has rounds in the queue (looked at once a minute)."""
+                import time as _clock
+
+                if not pending or _counted(active) >= \
+                        work_queue.MAX_TESTS_AT_ONCE or \
+                        _clock.monotonic() - rounds_looked[0] < \
+                        ROUNDS_LOOK_S:
+                    return None
+                rounds_looked[0] = _clock.monotonic()
+                try:
+                    queue = work_queue.queue_for(context)
+                    busy = work_queue.tests_with_rounds(
+                        queue, [item[2].code for item in active
+                         if item[2].code not in ASIDE_HERE])
+                    if len(busy) >= work_queue.MAX_TESTS_AT_ONCE:
+                        return None
+                    out = set(work_queue.tests_with_rounds(
+                        queue, [item.code for item in pending]))
+                except OSError:
+                    return None
+                for item in pending:
+                    if item.code in out:
+                        logger.info(t("log_test_rounds_out"), item.code)
+                        return item
+                return None
+
             pending = list(actions)
             from . import test_board
             while pending or active:
@@ -3298,7 +3340,7 @@ class MainWindow(QMainWindow):
                              if test_hold.stopping(p.code)]:
                     pending.remove(item)
                     test_hold.stopped(item.code)
-                    test_panel.done_running(logs_dir, item.code)
+                    test_panel.drop_running(logs_dir, item.code)
                     test_board.forget(item.code)
                 # v1.0.78: new karaoke CDs: C.3 first in line
                 from . import cdg_watch
@@ -3364,7 +3406,16 @@ class MainWindow(QMainWindow):
                 if aside:
                     pending.remove(aside[0])
                     pending.insert(0, aside[0])
+                # v1.0.258 (the owner, 9 December, C.11 waiting behind C.3
+                # while the helpers worked on C.11's rounds: "Ze moeten
+                # tegelijk gaan"): a test whose rounds are in the queue
+                # already goes on beside the others
+                going_on = _rounds_out(context, pending, active)
+                if going_on is not None:
+                    pending.remove(going_on)
+                    pending.insert(0, going_on)
                 may_start = pending and (
+                    going_on is not None or
                     pending[0].code in ASIDE_HERE or
                     not active or (work_queue.TAIL.is_set()
                                    and work_queue.local_free())
@@ -3373,12 +3424,12 @@ class MainWindow(QMainWindow):
                     or _spare_helpers(context)
                     # v1.0.78: new karaoke CDs go first, beside what runs
                     or (cdg_watch.is_first(pending[0].code) and
-                        len(active) < work_queue.MAX_TESTS_AT_ONCE)
+                        _counted(active) < work_queue.MAX_TESTS_AT_ONCE)
                     # v1.0.204: what runs only went first, beside the
                     # line (after a restart K.6 began first and C.11
                     # waited behind it): the line goes on beside it
                     or (all(item[1].get("beside") for item in active)
-                        and len(active) < work_queue.MAX_TESTS_AT_ONCE))
+                        and _counted(active) < work_queue.MAX_TESTS_AT_ONCE))
                 if may_start:
                     action = pending.pop(0)
                     beside = cdg_watch.asked_first(action.code)
@@ -3729,10 +3780,38 @@ class MainWindow(QMainWindow):
     _CHIP_WAITING = ("background:#d9d9d9; border:1px solid #b5b5b5;"
                      " border-radius:8px; padding:1px 6px; color:#333;")
 
+    def _count_rounds_later(self) -> None:
+        """v1.0.260: the rounds of every test in the queue counted beside
+        the window, once a minute (the board says what a test that counted
+        through still waits for)."""
+        import threading
+        import time as _clock
+
+        from . import test_board, work_queue
+
+        state = getattr(self, "_rounds_counted", None)
+        if state is None or _clock.monotonic() - state[0] < ROUNDS_LOOK_S:
+            return
+        if state[1] is not None and state[1].is_alive():
+            return
+        state[0] = _clock.monotonic()
+
+        def count() -> None:
+            try:
+                test_board.note_rounds(work_queue.rounds_by_test(
+                    work_queue.queue_for(self._context)))
+            except Exception:  # noqa: BLE001 - the board, never the window
+                pass
+
+        state[1] = threading.Thread(target=count, daemon=True,
+                                    name="board_rounds")
+        state[1].start()
+
     def _show_board(self) -> None:
         """v1.0.98: the board of the tests and processes."""
         from . import test_board
 
+        self._count_rounds_later()
         entries = test_board.snapshot()
         texts = []
         for entry in entries:
@@ -3834,6 +3913,8 @@ class MainWindow(QMainWindow):
         # (grey) test or process, and when all will be done
         # v1.0.110 (the owner): one line, the blocks fit to its width
         from .chip_row import make_row
+
+        self._rounds_counted = [-1e18, None]
 
         self._board_row, self._board_layout = make_row()
         self._board_chips: list = []

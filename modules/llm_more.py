@@ -401,7 +401,7 @@ def run(context, report, cancelled) -> str:
     answer = llm_trial.send(
         context, cancelled, CODE, {"model": llm_trial.MODEL, "more": more},
         t("e20_running").format(host=t("llm_a_card"), items=sum(
-            len(items) for items in more.values())), t("e20_hold"))
+            len(items) for items in more.values())))
     if isinstance(answer, str):
         return answer.replace("E.18", CODE)
     found = (download_route._result(answer) if answer else {}) or {}

@@ -207,7 +207,8 @@ def llama() -> Path:
     return next(folder.rglob("llama-server.exe"))
 
 
-def ask(messages: list, most: int = 4) -> tuple[str, float]:
+def ask(messages: list, most: int = 4, lower: bool = True
+        ) -> tuple[str, float]:
     body = json.dumps({"messages": messages, "max_tokens": most,
                        "temperature": 0}).encode("utf-8")
     request = urllib.request.Request(
@@ -216,7 +217,8 @@ def ask(messages: list, most: int = 4) -> tuple[str, float]:
     began = time.perf_counter()
     with urllib.request.urlopen(request, timeout=300) as answer:
         found = json.loads(answer.read().decode("utf-8"))
-    return (found["choices"][0]["message"]["content"].strip().lower(),
+    reply = found["choices"][0]["message"]["content"].strip()
+    return (reply.lower() if lower else reply,
             time.perf_counter() - began)
 
 
@@ -238,126 +240,10 @@ def gpu() -> str:
         return ""
 
 
-def _distance(a: str, b: str) -> int:
-    a, b = a.lower(), b.lower()
-    row = list(range(len(b) + 1))
-    for i, x in enumerate(a, 1):
-        new = [i]
-        for j, y in enumerate(b, 1):
-            new.append(min(row[j] + 1, new[j - 1] + 1,
-                           row[j - 1] + (x != y and y != "?" and x != "?")))
-        row = new
-    return row[-1]
-
-
-def _near(readings: list, lyric: str) -> str:
-    """What the program can do without a model: the lyric word nearest
-    to the readings."""
-    words = {w for w in WORD.findall(lyric)}
-    best, score = "", 99
-    for word in words:
-        d = min(_distance(r, word) for r in readings)
-        if d < score:
-            best, score = word, d
-    return best
-
-
+# v1.0.265: the problem words and line breaks left E.18 (E.23 measures
+# words; E.18 keeps same song and language).
 def _plain(word: str) -> str:
     return "".join(WORD.findall(str(word))).lower()
-
-
-def _ask_word(item: dict, lyric: str) -> tuple[str, float]:
-    if lyric:
-        told = f"Song lyrics:\n{lyric}\n\n"
-    else:
-        told = ""
-    reply, spent = ask([
-        {"role": "system", "content":
-         "You restore one word read wrongly from a karaoke screen. "
-         "Answer with that one word only."},
-        {"role": "user", "content":
-         f"Language: {item.get('language') or 'unknown'}\n{told}"
-         "Lines just before:\n" + "\n".join(item.get("before") or []) +
-         f"\n\nThe line, [?] is the word:\n{' '.join(item['line'])}\n"
-         f"Two readers read it as: {item['readings'][0]} / "
-         f"{item['readings'][1]}\nWhat is the word?"}], 8)
-    return _plain(reply.split()[0] if reply.split() else ""), spent
-
-
-def problem_words(items: list) -> dict:
-    """v1.0.233: a word the readers got wrong, chosen with the lyrics,
-    the lines before, the language and both readings.
-
-    v1.0.240 (the owner: "Als 7b kan als 2de meting worden gebruikt.
-    Probeer ook zonder songtekst"): the same words asked again without the
-    lyrics, and how often the model and the nearest lyric word agree and
-    are right then; the words chosen are kept."""
-    right = near = blind = 0
-    agree = {"words_agree": 0, "words_agree_right": 0, "words_differ": 0,
-             "words_differ_llm": 0, "words_differ_near": 0}
-    times, blind_times = [], []
-    each = []
-    for item in items:
-        lyric = " ".join(item["lyric"].split()[:250])
-        truth = _plain(item["truth"])
-        got, spent = _ask_word(item, lyric)
-        times.append(spent)
-        bare, spent = _ask_word(item, "")
-        blind_times.append(spent)
-        guess = _plain(_near(item["readings"], lyric)) if lyric else ""
-        right += got == truth
-        near += guess == truth
-        blind += bare == truth
-        if got and guess:
-            if got == guess:
-                agree["words_agree"] += 1
-                agree["words_agree_right"] += got == truth
-            else:
-                agree["words_differ"] += 1
-                agree["words_differ_llm"] += got == truth
-                agree["words_differ_near"] += guess == truth
-        each.append([item.get("key", ""), got == truth, guess == truth,
-                     bare == truth, truth, got, guess, bare])
-    return {"words_asked": len(items), "words_llm": right,
-            "words_near": near, "words_nolyric_llm": blind, **agree,
-            "s_per_word": round(sum(times) / len(times), 2)
-            if times else None,
-            "s_per_word_nolyric": round(sum(blind_times) /
-                                        len(blind_times), 2)
-            if blind_times else None, "words_each": each}
-
-
-def line_splits(items: list) -> dict:
-    """v1.0.233: lines run together or cut in the wrong place, set right
-    with the lyrics (the owner: odd splits in the golden set)."""
-    right = 0
-    times = []
-    each = []
-    for item in items:
-        lyric = " ".join(item["lyric"].split()[:250])
-        reply, spent = ask([
-            {"role": "system", "content":
-             "You fix the line breaks of karaoke lines. Keep every word as "
-             "it is; only move the breaks. Answer with the lines "
-             "separated by ' | ' and nothing else."},
-            {"role": "user", "content":
-             f"Song lyrics:\n{lyric}\n\nLines before:\n"
-             + "\n".join(item.get("before") or []) +
-             "\n\nThese lines as read (breaks shown as |):\n"
-             + " | ".join(item["given"]) +
-             "\nGive them with the breaks where the song has them."}], 80)
-        times.append(spent)
-        # v1.0.236 (0 of 100 the first time - the form of the answer):
-        # only where the breaks fall counts, "|" or a new line
-        parts = [part for part in re.split(r"\s*\|\s*|\n+", reply)
-                 if WORD.findall(part)]
-        ok = [len(WORD.findall(part)) for part in parts] == \
-            [len(WORD.findall(part)) for part in item["truth"]]
-        right += ok
-        each.append([item.get("key", ""), ok])
-    return {"lines_asked": len(items), "lines_llm": right,
-            "s_per_line": round(sum(times) / len(times), 2)
-            if times else None, "lines_each": each}
 
 
 # ---------------------------------------------------------------------------
@@ -525,20 +411,61 @@ def more_parts(more: dict) -> dict:
 # misspelt artists, and a vote on the open words of the discs and videos.
 # ---------------------------------------------------------------------------
 
-def _word_choice(item: dict) -> str:
-    offered = [str(o) for o in item.get("offered") or [] if str(o).strip()]
+#: v1.0.266 (E.23 run 3: the neutral question and the second reader
+#: alike were right 46 of 46 times): C.16 asks every open word
+#: neutrally (:func:`neutral_choice`); the rules of v1.0.261 went.
+
+
+def neutral_choice(item: dict) -> str:
+    """v1.0.264 (E.23): the word asked without saying where each option
+    comes from, in an order set by the item (no source first)."""
+    options = [str(o) for o in item.get("offered") or [] if str(o).strip()]
+    options = list(dict.fromkeys(options))
+    if len(options) > 1 and int(str(item.get("id") or "0")[-1:] or 0) % 2:
+        options.reverse()
+    told = [f"The line, the word in [[ ]]: {item.get('line_marked')}"]
+    if len(options) > 1:
+        told.append("It is one of: " + " / ".join(options))
+    else:
+        told.append("It was read by OCR and may be misread.")
     reply, _ = ask([
         {"role": "system", "content":
-         "You write down karaoke lyrics read from the screen. Answer only "
-         "with one of the words given, as it is written."},
-        {"role": "user", "content":
-         f"The line, the word in question in [[ ]]: {item.get('line')}\n"
-         f"It is one of: {' / '.join(offered)}\nWhich one?"}], 10)
-    got = _plain(reply.split()[0] if reply.split() else "")
-    return next((o for o in offered if _plain(o) == got), "")
+         "A karaoke line was read from the screen by OCR (text "
+         "recognition), which makes mistakes. Give the word of the "
+         "original song in its place. Answer with that one word only."},
+        {"role": "user", "content": "\n".join(told)}], 10, lower=False)
+    word = reply.split()[0].strip("\"'.,!?;:") if reply.split() else ""
+    return next((o for o in options if _plain(o) == _plain(word)), word)
 
 
-MARKED = 2
+def rules_trial(items: list) -> dict:
+    """v1.0.263 (E.23): every item asked neutrally (v1.0.266: the rules
+    of v1.0.261 went)."""
+    if not items:
+        return {}
+    answers = {}
+    neutral_times = []
+    for number, item in enumerate(items):
+        phase(_t("llm_phase_e23").format(done=number, total=len(items)))
+        offered = [item.get("read")] + (
+            [item["lyric"]] if item.get("lyric") else [])
+        began = time.perf_counter()
+        try:
+            neutral = neutral_choice(dict(item, offered=offered))
+        except Exception:  # noqa: BLE001 - one word, not the trial
+            neutral = ""
+        neutral_s = time.perf_counter() - began
+        neutral_times.append(neutral_s)
+        answers[str(item.get("id"))] = {
+            "neutral": [neutral, round(neutral_s, 2)]}
+    return {"rules_answers": answers,
+            "rules_s_neutral": round(sum(neutral_times) /
+                                     len(neutral_times), 2)}
+
+
+#: v1.0.261: answers of before the question of now are asked again
+#: (v1.0.266: 4, the neutral question).
+MARKED = 4
 
 
 def _lyric_of(word: dict) -> str:
@@ -548,34 +475,16 @@ def _lyric_of(word: dict) -> str:
         else "")
 
 
-def _mark_lyrics(path: Path, target: Path) -> bool:
-    """An answer file of before v1.0.245: each choice that is the lyrics'
-    word marked as such. True when it was written again."""
+def _answered(path: Path, target: Path) -> bool:
+    """An open file answered after it was written, by the rules of now."""
     try:
         if not target.exists() or \
                 target.stat().st_mtime < path.stat().st_mtime:
             return False
         answer = json.loads(target.read_text(encoding="utf-8"))
-        if int(answer.get("v") or 0) >= MARKED:
-            return False
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError):
         return False
-    chosen = answer.get("answers") or {}
-    for word in data.get("words") or []:
-        item = chosen.get(str(word.get("id")))
-        lyric = _lyric_of(word)
-        if item and lyric and _plain(lyric) == _plain(item.get("choice")):
-            item["with"] = "lyrics"
-    answer["v"] = MARKED
-    try:
-        spare = target.with_suffix(".tmp")
-        spare.write_text(json.dumps(answer, ensure_ascii=False),
-                         encoding="utf-8")
-        spare.replace(target)
-    except OSError:
-        return False
-    return True
+    return int((answer or {}).get("v") or 0) >= MARKED
 
 
 def open_words(task: dict) -> dict:
@@ -613,21 +522,12 @@ def open_words(task: dict) -> dict:
         return counts
     for path in files:
         target = answered / path.name
-        # v1.0.247: answers of before the lyrics' mark (v1.0.245) get it,
-        # without asking again
-        if _mark_lyrics(path, target):
-            counts["open_marked"] = counts.get("open_marked", 0) + 1
         if counts["open_words"] >= most:
-            try:
-                if not target.exists() or \
-                        target.stat().st_mtime < path.stat().st_mtime:
-                    counts["open_left"] += 1
-            except OSError:
-                pass
+            if not _answered(path, target):
+                counts["open_left"] += 1
             continue
         try:
-            if target.exists() and \
-                    target.stat().st_mtime >= path.stat().st_mtime:
+            if _answered(path, target):
                 continue
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -640,22 +540,25 @@ def open_words(task: dict) -> dict:
         counts["open_words"] += len(asked)
 
         def choose(word):
+            # v1.0.266: asked as E.23 measured it - what was read and the
+            # lyrics' word offered, not the second reader's word (that one
+            # has to agree apart from the model)
+            read = str(word.get("read") or (word.get("offered") or [""])[0])
+            lyric = _lyric_of(word)
             try:
-                return _word_choice(word)
+                return neutral_choice({
+                    "id": word.get("id"), "line_marked": word.get("line"),
+                    "offered": [read] + ([lyric] if lyric else [])}), \
+                    "neutral"
             except Exception:  # noqa: BLE001 - one word, not the round
-                return ""
+                return "", ""
 
-        for word, choice in zip(asked, side_by_side(choose, asked)):
+        for word, (choice, kind) in zip(asked, side_by_side(choose, asked)):
             if choice:
-                chosen[str(word.get("id"))] = {"choice": choice,
-                                               "by": "llm"}
-                # v1.0.245: the lyrics' word chosen (the word that differs
-                # from what was read is the lyrics' one) counts as two
-                lyric = _lyric_of(word)
-                if lyric and _plain(lyric) == _plain(choice):
-                    chosen[str(word.get("id"))]["with"] = "lyrics"
-                    counts["open_with_lyrics"] = \
-                        counts.get("open_with_lyrics", 0) + 1
+                # v1.0.264: one vote, whatever the kind (E.23)
+                chosen[str(word.get("id"))] = {"choice": choice, "by": "llm",
+                                               "kind": kind}
+                counts[f"open_{kind}"] = counts.get(f"open_{kind}", 0) + 1
         counts["open_files"] += 1
         counts["open_chosen"] += len(chosen)
         try:
@@ -806,10 +709,9 @@ def main() -> dict:
             if times else None,
             "s_max": round(max(times), 2) if times else None,
             "gpu_end": gpu(), "each": each})
-        out.update(problem_words(given.get("words") or []))
-        out.update(line_splits(given.get("lines") or []))
         out.update(more_parts(given.get("more") or {}))
         out.update(program_rounds(given.get("rounds") or {}))
+        out.update(rules_trial(given.get("rules_trial") or []))
         out["gpu_end"] = gpu()
     finally:
         if server is not None:

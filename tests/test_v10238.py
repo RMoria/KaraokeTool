@@ -20,12 +20,14 @@ def test_a_task_of_e18_still_out_is_found(tmp_path) -> None:
     assert found["id"] == "e" and "token" not in found
 
 
-def test_e18_holds_an_update_and_reuses_its_task() -> None:
+def test_e18_reuses_its_task() -> None:
     from modules import llm_trial
 
     # v1.0.242: the sending is shared with E.20 (llm_trial.send)
     source = inspect.getsource(llm_trial.send)
-    assert "update_hold.hold(" in source and "open_job(queue, code)" in source
+    # v1.0.260: no longer holds an update - it goes on after a restart
+    assert "update_hold.hold(" not in source
+    assert "open_job(queue, code)" in source
     script = (Path(__file__).resolve().parents[1] / "tools" /
               "llm_host.py").read_text(encoding="utf-8")
     assert 'f"run_{os.getpid()}"' in script and "llama-server.exe" in script

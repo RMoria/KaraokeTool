@@ -86,10 +86,20 @@ _VERSION_TAGS = re.compile(
     re.IGNORECASE)
 
 
+#: v1.0.259 (9 December: 7,808 of the 9,740 songs no site had were asked
+#: as "Shilo [SC Karaoke]"): the maker's mark of a karaoke file - "[SC
+#: Karaoke]", "(Karaoke Version)", "[Spanish Karaoke]" - is no part of the
+#: song's name.
+_MAKER_TAGS = re.compile(r"\s*[\(\[][^\)\]]*\bkaraoke\b[^\)\]]*[\)\]]",
+                         re.IGNORECASE)
+
+
 def search_names(path: Path) -> tuple[str, str]:
     """Artist and title to look the lyrics up by: :func:`disc_names`
-    without the version and event tags."""
+    without the version and event tags, and without the maker's mark."""
     artist, title = disc_names(path)
+    artist = _MAKER_TAGS.sub("", artist).strip(" -") or artist
+    title = _MAKER_TAGS.sub("", title).strip(" -") or title
     # v1.0.235: "Gaynor, Gloria" asked as "Gloria Gaynor"
     from .library import in_order
 

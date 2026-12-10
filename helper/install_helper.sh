@@ -6,7 +6,7 @@
 #   bash install_helper.sh /remove      remove it (and revoke its key)
 # The folder: $KT_HOME, else ~/.local/share/KaraokeToolHelper.
 set -u
-HELPER_VERSION="1.0.255"
+HELPER_VERSION="1.0.267"
 UPDATE=""
 [ "${1:-}" = "/update" ] && UPDATE=1
 SRC="${2:-}"

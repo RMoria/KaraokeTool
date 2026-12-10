@@ -5242,6 +5242,87 @@ What of the list is NOT in it, and why:
   pause lasts about two. Changing either without measuring is guessing;
   the yardstick (1.5.5/1.5.10) can say what it does.
 
+Included in v1.0.267 (the owner, 10 December, after a look at the log: "doe 1 tm 3"):
+
+- Lyrics sites in time: every site gets `SITE_DEADLINE_S` (60 s) for a song, search and page together, in a thread of its own; a site that ran out of time is skipped on that computer for `SLOW_SKIP_S` (30 min) and asked again afterwards. Every way of asking for one song together at most `SONG_BUDGET_S` (300 s; 14 ways times every site took most of an hour for a song no site has). Per computer and site `_sites.json` beside the lyrics cache counts asked, found, empty, failed, out of time and seconds. Cause: rounds of C.15/C.17 hung 15 minutes in QQ Music and YouTube Music (3 times in 50 minutes).
+- C.3 beside C.11 (`round_order.TOGETHER`): their rounds share one place in the line and take turns; C.3 stood at 0 of 47 while C.11 kept getting new portions.
+- One extra lane a computer for the rounds that wait for the sites (`lyrics`, still one at a time a computer): started whatever the processor does while memory is free and the card not busy, takes those rounds first, and is not let go for the processor while more wait. 566 rounds of lyrics waited while the reading used 81-86 % of the processors and no extra lane could start. Helper 1.0.267.
+
+Included in v1.0.266 (the owner, 10 December: "agree on C.16. check latest run of E.23 first, analyse, then build"):
+
+- E.23 run 3 (7B, 185 words; 144 not settled by the second reader): neutral 119 right; the neutral answer equal to the second reader (and not what was read) 46 taken, 46 right - also without lyrics (14) and where both were wrong (4); the lyrics' word read by the second reader 19 of 19; neutral, gate and reader all alike 18 of 18; neutral and word-list gate without the reader 33 taken, 27 right (not safe).
+- C.16 asks every open word neutrally, as measured: what was read and the lyrics' word offered, never the second reader's word, no source told. `MARKED` 4: all earlier answers are asked again. The rules of v1.0.261 (`WORD_RULES`, `_word_choice`, `judge_reply`) went, in C.16 and E.23.
+- Settling stays `open_words.reader_gate`: the lyrics' word the second reader read too (no word read, a real word in the lyrics), or the model's choice equal to the second reader's word. Everything else: the model is one vote, the reviewers decide.
+- C.16 no longer held.
+
+Included in v1.0.265 (the owner, 9 December: "een nieuwe test maken met verbeteringen. E.18 afzwakken"):
+
+- E.23 run 2 (7B, 185 words): rules 93, neutral 118, word-list gate 37 taken / 27 right. Weighted by the natural mix: neutral alone 75 % right; neutral and gate agreeing 93 % at 32 % of the words.
+- E.23 set version 2: each word keeps what the second reader read on its place (`reader`) and what settled it (`source`). Measured besides: `reader_gate` (second reader read the lyrics' word, the first reading is no word), `neutral_reader` (neutral answer equals the second reader) - both only on words not settled by the second reader - and `neutral_gate`. An older set file is made anew.
+- E.18 no longer asks problem words and line breaks (`llm_host.problem_words`, `line_splits` removed); it keeps same song and language. `llm_trial.problems` stays for E.21.
+
+Included in v1.0.264 (the owner, 9 December, after E.23: "Deze 4 meteen bouwen"):
+
+- **E.23's result** (7B on Pav, 185 real faults): the rules per word right 48/50 where OCR erred and the lyrics were right, 9/30 without lyrics, 7/50 where the lyrics differ from the disc, 4/30 both wrong, 25/25 all alike; the owner's corrector per line 45/50, 5/30, 11/50, 0/30, 25/25, sure (90 or more) at 179 of 185 with 48 % right, 18 s a line against 2 s a word. On 1,657 discs at 100 % the disputed words are 55 % OCR wrong, 42 % lyrics differing, 3 % both: weighted both ways about 59 % right - the model follows the lyrics.
+- **The language model one vote** (1): its choice of the lyrics' word no longer counts as two (that would have put about 40 % of such words wrongly at 100 %); `open_words._weight` went.
+- **The word list and the second reader as the gate** (2): a disc's word is settled without the reviewers when the second reader read the lyrics' word too, what the letters read is no word and the lyrics' word is one; or when the language model chose what the second reader read (`open_words.reader_gate`, `confirmed: reader_gate`). E.23 measures the word-list gate alone too (`llm_rules_trial.gate`: on the discs' mix 86 % right at 37 % taken - not enough by itself).
+- **The neutral question** (3): E.23 asks the same word without saying where each option comes from (order turned for half), to measure the pull of the lyrics.
+- **Per word, no corrector** (4): the corrector per line and its texts went.
+- **M.14** (`modules/llm_undo.py`, once at the start; the owner: "Moeten de resultaten van c.16 worden teruggedraaid?"): the words the language model alone settled (8 words of 8 discs on 9 December 14:38, 6 then complete, 1 moved to 100 %) go back to what was read and are open again; a disc moved to 100 % comes back, its timing aside in `kt_media\_to_delete`.
+- Tests: `tests/test_v10264.py`.
+
+Included in v1.0.263 (gogo of 9 December):
+
+- **E.23 - the two ways of asking the language model, measured** (the owner: "Zoek een mooie set uit om beide varianten te testen, deze keer graag goed opletten dat het ook nuttige en betrouwbare resultaten oplevert"; `modules/llm_rules_trial.py`): a fixed set of 185 real reading faults of discs at 100 %, kept in `nakijken\llm\e23_set.json` so every run asks the same. The right word was settled by two reviewers, a rule they taught or a second reader - never by the lyrics alone, so the lyrics are not right by construction. A word counts only where the words beside it lie on the lyrics' words beside it, the line at least four words and 70 % alike; one word a disc a kind, the same fault at most twice. Kinds: OCR wrong with the lyrics right (50), the same without the lyrics (30), read right while the lyrics differ (50), both wrong (30), all alike (25). Each word is asked both ways on Pav: the rules of 1.0.261 per word, and the owner's lyrics corrector per line (source A the OCR line, B the internet line, the lines before and after, artist and title; JSON with decision, chosen text and how sure; the lyrics slightly first in real doubt). Measured per kind how often right, and for the corrector per band (90-100 taken, 70-89 taken with a mark, under 70 to the reviewers) how often what would be taken is right; `nakijken\llm\e23.json` and `e23.csv`. Tried on the register first: 185 words in 2 minutes.
+- Tests: `tests/test_v10263.py`.
+
+Included in v1.0.262 (gogo of 9 December):
+
+- **A test stopped alone stays stopped** (the owner: "c.16 lijkt wel aan te staan" - C.16, stopped at 14:40, began again after the install at 15:12: it had been asked again while it ran, and the stop put it at the end of the line instead of out): `test_panel.drop_running` takes it out of the line and out of the tests asked again. C.16 is held besides (`config\held_tests.json`) until E.18 has measured the new rules.
+- **The lane rules of C.16 hold for every task of the language model** (the owner: "pav is extra banen aan het starten naast E.18" - "Baan regels van C.16 gelden voor alle LLM taken"): C.16 ending took the reservation of Pav away while E.18 held it, so Pav opened its extra lanes beside E.18. A task now only takes away its own reservation (`llm_trial._hold`).
+- Tests: `tests/test_v10262.py`.
+
+Included in v1.0.261 (gogo of 9 December):
+
+- **The rules for the language model at an open word** (the owner, 9 December, after a sample of C.16's answers - where what was read differed from the lyrics the model kept what was read 2,435 times and chose the lyrics 350 times, "maI" against "man" among them: "Zo heeft de llm weinig zin ... De llm moet de opdracht mee krijgen dat dit door ocr is gelezen en dus fout kan zijn, uit de context van de zin kan die het dus aanpassen. Als er een gedownloade songtekst is kan die als 'waarschijnlijk dit' worden meegegeven. Bij alternatieve spelwijze ... wat gelezen is, is dan leading. Spelfout, niet de spelfout"): the question (`llm_host.WORD_RULES`) says the word was read by OCR and may be wrong, that the line decides and the model may correct it, that the lyrics' word is probably right, that another way to write the same word keeps what was read, and never a misspelling. The model answers `<word> | <kind>` (lyrics, variant, read, fixed); `judge_reply` holds the kind to the word. The lyrics' word and what was read as another way to write it count as two votes (straight to 100 %); a correction of its own one (the owner's choice) and is taken only when a second answer chose it too. Every answer of before (v2) is asked again (v3). E.18 measures the new question on its words with a known truth (`words_rules`, `words_rules_sure_right`). C.16 was stopped for it (the owner: "Alles moet nu waarschijnlijk toch overnieuw").
+- **A stopped language-model task leaves the queue** (the owner: C.16 was stopped, Pav's helper restarted and began the task again): stopped - not paused for a restart - its task's run ends (`llm_trial.withdraw_task`).
+- Tests: `tests/test_v10261.py`.
+
+Included in v1.0.260 (gogo of 9 December; helper 1.0.260):
+
+- **C.16's answers taken after every round** (the owner: "Kan er al wat naar 100% aan de hand van c.16 resultaten?" - "Zorg dat het programma het zelf doet na iedere ronde C.16 (als er dan wordt afgesloten, de eerst volgende keer dat er weer wordt gestart)"): the answers of the reviewers were taken every 30 minutes, but never beside C.3, which had run for days - no "Answers taken" in the logs since 5 December at least. A round of C.16 now leaves `config\settle_due.json`; within a minute (or at the next start) the answers are taken, beside C.3 too: the discs in a round that waits or is worked on are left for their pass (`cdg_watch.in_rounds`, `settle_answers(skip=...)`). The every-30-minutes taking runs beside C.3 the same way.
+- **C.16 holds no update** (the owner: it goes on after a restart, no need to wait for its pause): `llm_trial.send` no longer holds the update (E.18, E.20 neither).
+- **A script on one helper does not count among the three tests at once** (C.11 waited behind C.16, C.3 and C.17): C.16, E.17... (`ASIDE_HERE`) are left out of the count.
+- **The helper shows when C.16's task is ready** (the window said "verwacht klaar ?"): a task carries how long it should take (`expect_s`, from the last rounds); the helper and the program use it before what they measured for its kind (`work_queue.expected_of`).
+- **A test that counted through says what it still does** (the owner: C.3 stood at "47/47 (100%) ± 1 min" for a long time; "Als het nog verder gaat, laten zien waar het mee bezig is. Dat geldt voor alle tests"): once a minute the rounds in the queue are counted per test beside the window (`work_queue.rounds_by_test`); a block counted through shows "rounds: N waiting, M being worked on" (or "finishing") instead of a time that has passed.
+- Tests: `tests/test_v10260.py`.
+
+Included in v1.0.259 (gogo of 9 December, the fix of C.3 asked for):
+
+- **Lyrics looked up without the maker's mark** (9 December, the owner asked for two of the songs not found: "Neil Diamond - Shilo [SC Karaoke]" had been asked as "Shilo SC Karaoke"): of the 9,740 songs no site had, 7,808 carried such a mark (SC 1,020, SF 875, CB 788...); 51,057 texts found anyway stood under such a name. `cdg_truth.search_names` leaves out every bracket with "karaoke" in it. **M.13** (`modules/lyrics_keys.py`, once at the start): what was kept under the old name moves to the new one - measured on the register: 24,159 found texts moved, 6,806 "nothing found" dropped so they are asked again by the right name, 26,887 marks of a song whose text was there already left alone.
+- **Found another way, kept under the name asked** (the same 23: "Neil Diamond - Shilo" had been found by its other way of asking and kept under that name, but asked for under the disc's name again and again): `fetch_reference` writes the name it was found by under the name asked (`alias.json`); `is_cached`/`load_cached` follow it. M.13 writes it as well for every song in the register whose other way of asking is kept.
+- **More ways to ask** (the owner: "Niet exclusief de blokhaken, er zal vast nog meer vervuiling instaan ... Zorg dat het ophalen meer opties aan kan"): besides the brackets also "feat. ..." without brackets, what follows " - " or ": " in the title, a disc code before the artist, and the title cut short to its first two words (one word for a two-word title: "Neil Diamond - Tennessee"), at most 14 ways (`MAX_VARIANTS`).
+- Tests: `tests/test_v10259.py`.
+
+Included in v1.0.258 (gogo of 9 December):
+
+- **C.3 no longer sends the same songs again and again** (the owner: "zoek uit wat er bij c.3 fout gaat en fix"): C.3 handed the lyrics of 23 discs to the helpers at every pass - nine times since 8 December 14:51. No site has those songs; the helpers wrote that down (`nothing.json`), but C.3 (and C.15) only looked whether lyrics were kept. A song every site that is on was asked for in the last week without an answer is now left out (`lyrics_fetch.nothing_lately`); a site switched on since asks again.
+- **Tests with rounds out go on together** (the owner, C.11 waiting behind C.3 while the helpers worked on C.11's rounds: "Ze moeten tegelijk gaan"): a test in line whose open run has rounds in the queue begins beside the others (at most three tests with rounds), looked at once a minute.
+- Tests: `tests/test_v10258.py`.
+
+Included in v1.0.257 (gogo of 9 December; helper 1.0.257):
+
+- **No trial separation at every update** (the owner: "Bij een update niet iedere keer de langdurige test doen in het installatie proces"; measured at 1.0.256: 20-80 s per helper, the longest step): the installer tries Roformer only when its packages (`pip freeze`), its script or its model changed, or the model file is missing; what was tried last with success stands in `selftest_ok.txt` in the helper's folder.
+- **C.16 says when it is ready** (the owner: "ik verwacht nu (eigenlijk al eerder) een tijdsindicatie van wanneer de taak klaar is"): every round that comes back is kept (`config\c16_rounds.json`: how long, how many files with open words, how many left); the next round shows on the board the time left (the middle of the last rounds, counted down every minute) and "ready around HH:MM", and when all files with open words are done at that pace.
+- Tests: `tests/test_v10257.py`.
+
+Included in v1.0.256 (gogo of 9 December; helper 1.0.256):
+
+- **Awake through an update, handed over** (the owner: the EDE laptops fell asleep during the update to 1.0.253 and did not come back; "laat de helper een apart proces starten om de laptop wakker te houden ... Dat proces kan worden afgesloten als de nieuwe versie helper het weer overneemt. Alleen als het vinkje zo staat"): with the tick on, the helper starts a process apart (`keep_awake.ps1`, detached from the helper) before it stops for the update; it holds the computer awake as the owner's KeepAwake.ps1 does, until the new helper - awake itself - gives the signal `KaraokeToolHelperAwake` (`keep_awake.taken_over`), at the latest after four hours. The installer starts its own only with the tick on. The tick reads "Keep awake (no sleep)".
+- **The next test fills what is left** (the owner: lyrics stay one at a time per helper because of time-outs, "maar c.11 zou dan wel moeten starten om de rest op te vullen"): a helper working on a round that is not heavy, with its processor under 60 %, more than 2.5 GB free and no light round waiting for its extra lanes, counts as room for the next test (`work_queue.room_left`), so C.11 begins beside C.3's lyrics rounds and its rounds fill the extra lanes. Lyrics never go to an extra lane, however light they measure (`extra_lanes.ONE_AT_A_TIME`).
+- The log says "Parts loaded" (the public parts are no private ones).
+- Tests: `tests/test_v10256.py`.
+
 Included in v1.0.255 (gogo of 8 December; helper 1.0.255):
 
 - **C.16 waits for a card** (8 December: after the install of 1.0.253 no helper had come back yet and C.16 ended in 15 s): a round of the language model looks every 30 s for up to 30 minutes for a helper with a card (`llm_trial.HOST_WAIT_S`) before it gives up.

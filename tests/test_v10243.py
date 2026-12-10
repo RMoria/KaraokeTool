@@ -134,7 +134,7 @@ def test_pav_votes_on_the_open_words(tmp_path, monkeypatch) -> None:
         {"id": "1", "line": "i [[lave]] you", "offered": ["lave", "love"]},
         {"id": "2", "line": "[[only]] one", "offered": ["only"]}]}),
         encoding="utf-8")
-    monkeypatch.setattr(script, "ask", lambda messages, most=4:
+    monkeypatch.setattr(script, "ask", lambda messages, most=4, **kw:
                         ("love", 0.1))
     out = script.program_rounds({"open_words": {"folder": str(base)},
                                  "titles": [{"id": "t", "artist": "A",

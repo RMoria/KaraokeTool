@@ -60,19 +60,8 @@ def _script():
     return module
 
 
-def test_the_script_judges_words_and_lines(monkeypatch) -> None:
+def test_words_and_lines_left_e18() -> None:
+    # v1.0.265: E.23 measures the words; E.18 keeps same song and language
     script = _script()
-    assert script._near(["he?lo", "hcllo"], "say hello to me") == "hello"
-    # v1.0.240: each word is asked twice (with and without the lyrics)
-    answers = iter([("hello", 0.5), ("hallo", 0.5),
-                    ("one two | three four", 1.0)])
-    monkeypatch.setattr(script, "ask", lambda messages, most=4:
-                        next(answers))
-    words = script.problem_words([{"lyric": "say hello", "line": ["[?]"],
-                                   "readings": ["he?lo", "hcllo"],
-                                   "truth": "Hello", "before": []}])
-    assert words["words_llm"] == 1 and words["words_near"] == 1
-    lines = script.line_splits([{"lyric": "x", "before": [],
-                                 "given": ["one two three four"],
-                                 "truth": ["one two", "three four"]}])
-    assert lines["lines_llm"] == 1 and lines["s_per_line"] == 1.0
+    assert not hasattr(script, "problem_words")
+    assert not hasattr(script, "line_splits")

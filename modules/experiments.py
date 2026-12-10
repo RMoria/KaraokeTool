@@ -127,6 +127,9 @@ def actions() -> tuple:
         # v1.0.254: every site's text of a song
         TestAction("C.17", "c17_name", "c17_hint",
                    True, _lyrics_versions, on_request=True),
+        # v1.0.263: two ways of asking the language model, measured
+        TestAction("E.23", "e23_name", "e23_hint",
+                   True, _llm_rules_trial, on_request=True),
     ) + _private()
 
 
@@ -226,6 +229,12 @@ def _timing_learn(context, report, cancelled) -> str:
     from . import timing_learn
 
     return timing_learn.run(context, report, cancelled)
+
+
+def _llm_rules_trial(context, report, cancelled) -> str:
+    from . import llm_rules_trial
+
+    return llm_rules_trial.run(context, report, cancelled)
 
 
 def _problem_words(context, report, cancelled) -> str:

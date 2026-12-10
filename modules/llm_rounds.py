@@ -288,14 +288,16 @@ def run(context, report, cancelled) -> str:
     finally:
         db.close()
     rounds = dict(items, open_words=open_task(context))
+    expect, ahead = estimate(config_dir)
+    began = time.time()
     answer = llm_trial.send(
         context, cancelled, CODE, {"model": llm_trial.MODEL,
                                    "rounds": rounds},
         t("c16_running").format(host=t("llm_a_card"),
                                 titles=len(items["titles"]),
                                 languages=len(items["language"]),
-                                artists=len(items["artists"])),
-        t("c16_hold"))
+                                artists=len(items["artists"])) + ahead,
+        expect_s=expect)
     if isinstance(answer, str):
         return answer.replace("E.18", CODE)
     found = (download_route._result(answer) if answer else {}) or {}
@@ -310,6 +312,13 @@ def run(context, report, cancelled) -> str:
         counts = apply(db, config_dir, result, items)
     finally:
         db.close()
+    # v1.0.260: the answers taken at once (or at the next start)
+    from . import cdg_watch
+
+    cdg_watch.ask_settle(config_dir, CODE)
+    keep_speed(config_dir, time.time() - began,
+               int(result.get("open_files") or 0),
+               int(result.get("open_left") or 0))
     # v1.0.244 (the owner, 8 December: for now it goes on on Pav until all
     # that is open is done): while open words are left, Pav stays kept and
     # C.16 goes in line again
@@ -329,6 +338,62 @@ def run(context, report, cancelled) -> str:
         left=result.get("open_left", 0))
     logger.info(t("log_c16_done"), text)
     return text
+
+
+#: v1.0.257: what the last rounds took (``config``), for the time left.
+SPEED_FILE = "c16_rounds.json"
+SPEED_KEEP = 10
+
+
+def keep_speed(config_dir: Path, seconds: float, files: int,
+               left: int) -> None:
+    """A round that came back: how long it took, how many files with open
+    words it did and how many are left."""
+    path = Path(config_dir) / SPEED_FILE
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rows = []
+    if not isinstance(rows, list):
+        rows = []
+    rows.append({"at": time.time(), "s": round(float(seconds)),
+                 "files": int(files), "left": int(left)})
+    try:
+        path.write_text(json.dumps(rows[-SPEED_KEEP:]), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def estimate(config_dir: Path, now: float | None = None
+             ) -> tuple[float | None, str]:
+    """``(seconds this round takes, text)``: the middle of the last
+    rounds, and when all files with open words are done at that pace (v1.0.257, the
+    owner: a time when the task is ready). ``(None, "")`` before the
+    first round came back."""
+    import statistics
+
+    try:
+        rows = json.loads((Path(config_dir) / SPEED_FILE).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, ""
+    rows = [row for row in rows if isinstance(row, dict)
+            and row.get("s", 0) > 60]
+    if not rows:
+        return None, ""
+    now = time.time() if now is None else now
+    seconds = float(statistics.median(row["s"] for row in rows[-5:]))
+    text = t("c16_eta").format(end=time.strftime(
+        "%H:%M", time.localtime(now + seconds)))
+    files = [row.get("files", 0) for row in rows[-5:] if row.get("files")]
+    left = int(rows[-1].get("left") or 0)
+    if files and left:
+        per = statistics.median(files)
+        rounds = -(-left // max(1, int(per)))
+        text += t("c16_eta_all").format(
+            files=left, rounds=rounds, end=time.strftime(
+                "%d-%m %H:%M", time.localtime(now + seconds * (rounds + 1))))
+    return seconds, text
 
 
 def due(config_dir: Path, queue_root: Path, now: float | None = None

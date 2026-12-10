@@ -203,7 +203,8 @@ def run(context, report, cancelled,
     # well): rounds also when nothing is to be read and only lyrics are
     # missing
     rounds_on = bool(to_read) or any(
-        not lyrics_fetch.is_cached(*cdg_truth.search_names(disc))
+        not lyrics_fetch.is_cached(*cdg_truth.search_names(disc)) and
+        not lyrics_fetch.nothing_lately(*cdg_truth.search_names(disc))
         for disc in discs)
     # v1.0.187 (30 November: the handing out stood still for ten minutes
     # while the answers of eight lyrics rounds were kept): those answers
@@ -277,10 +278,13 @@ def run(context, report, cancelled,
             if cancelled():
                 return
             artist, title = cdg_truth.search_names(disc)
-            if lyrics_fetch.load_cached(artist, title) is None:
-                new.append(disc)
-            else:
+            if lyrics_fetch.load_cached(artist, title) is not None:
                 fetch_one(disc)
+            elif lyrics_fetch.nothing_lately(artist, title):
+                # v1.0.258: no site had it lately - not out again
+                lyrics[disc.name] = None
+            else:
+                new.append(disc)
         if not new:
             return
         if rounds_on:
@@ -1624,7 +1628,8 @@ def _readers_done(kept: dict | None) -> bool:
         return True
 
 
-def settle_answers(discs_folder: Path, cancelled=lambda: False) -> dict:
+def settle_answers(discs_folder: Path, cancelled=lambda: False,
+                   skip=frozenset()) -> dict:
     """v1.0.149 (the owner, 17 November: "Zorg dat het opschiet"): the
     answers that came after a disc's last pass taken at once, from its
     kept reading - nothing read again. What is complete now goes to
@@ -1649,6 +1654,10 @@ def settle_answers(discs_folder: Path, cancelled=lambda: False) -> dict:
     for name in waiting:
         if cancelled():
             break
+        # v1.0.260: a disc a round holds now is left for its pass
+        lower = str(name).lower()
+        if skip and any(lower.startswith(held) for held in skip):
+            continue
         # v1.0.219: the reading from the register
         data = cdg_text.raw(discs_folder, Path(discs_folder) /
                             (name + ".cdg"))

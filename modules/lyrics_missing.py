@@ -54,7 +54,9 @@ def run(context, report, cancelled) -> str:
     asked = []
     for _key, name in songs:
         artist, title = cdg_truth.search_names(Path(name))
-        if artist and title and not lyrics_fetch.is_cached(artist, title):
+        # v1.0.258: nor a song no site had lately
+        if artist and title and not lyrics_fetch.is_cached(artist, title) \
+                and not lyrics_fetch.nothing_lately(artist, title):
             asked.append([name, artist, title])
     if not asked:
         return t("c15_none").format(songs=len(songs))

@@ -979,7 +979,13 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
         # v1.0.99: an extra lane takes light rounds only - v1.0.207 (the
         # owner, 3 December: a task for this computer at once, by the
         # first lane that is free): and a round meant for this computer
-        if light is not None and work_queue.job_class(job) not in light \
+        if light is not None and work_queue.job_class(job) in \
+                extra_lanes.ONE_AT_A_TIME:
+            # v1.0.267: one such round a computer, on an extra lane too
+            if extra_lanes.busy_with(Path(queue.root) / "workers",
+                                     _host_name(), but=worker):
+                return False
+        elif light is not None and work_queue.job_class(job) not in light \
                 and not work_queue.meant_for(job, worker):
             return False
         moment = stop_before.read(home)
@@ -2186,6 +2192,12 @@ def launch_update(share: str, home: Path | None = None) -> bool:
         shutil.copyfile(Path(share) / INSTALLER, target)
     except OSError:
         return False
+    # v1.0.256 (the owner: the EDE laptops fell asleep during an update):
+    # with the tick on, a process apart keeps the computer awake before
+    # this helper stops, until the new one takes over
+    from modules import keep_awake
+
+    keep_awake.hold_during_update(home)
     try:
         # v1.0.121: the installer is told where the program is (the web
         # site's copy, or the share) - not only share.txt
@@ -2196,11 +2208,6 @@ def launch_update(share: str, home: Path | None = None) -> bool:
                          startupinfo=_minimized())
     except OSError:
         return False
-    # v1.0.117 (the owner: EDE fell asleep during an update): the tick
-    # "no sleep" holds through the update too
-    from modules import keep_awake
-
-    keep_awake.hold_during_update(home)
     return True
 
 
@@ -3075,12 +3082,27 @@ def _grower(queue_dir: Path):
             # lane while such a task waits for this computer
             wanted = 1 if _own_task_waiting(queue) else 0
             return 1 if extras < wanted else -1 if extras > wanted else 0
-        waiting = extra_lanes.light_waiting(
-            Path(queue_dir) / "jobs", light,
-            accept=extra_lanes.taker(Path(queue_dir) / "workers",
-                                     _host_name()))
-        return extra_lanes.decide(state["samples"], extras, waiting,
-                                  os.cpu_count() or 1)
+        taker = extra_lanes.taker(Path(queue_dir) / "workers", _host_name())
+        waiting = extra_lanes.light_waiting(Path(queue_dir) / "jobs", light,
+                                            accept=taker)
+        wanted = extra_lanes.decide(state["samples"], extras, waiting,
+                                    os.cpu_count() or 1)
+        # v1.0.267: one lane for the rounds that wait for the sites
+        net = extra_lanes.light_waiting(Path(queue_dir) / "jobs",
+                                        set(extra_lanes.ONE_AT_A_TIME),
+                                        accept=taker)
+        busy = extra_lanes.busy_with(Path(queue_dir) / "workers",
+                                     _host_name())
+        if wanted <= 0 and extra_lanes.net_lane(state["samples"], extras,
+                                                net, busy):
+            return 1
+        # the lane on such a round is not let go for the processor while
+        # more of them wait
+        if wanted < 0 and extras == 1 and net > 0 and \
+                extra_lanes.busy_with(Path(queue_dir) / "workers",
+                                      _host_name(), extra_only=True):
+            return 0
+        return wanted
 
     return grow
 

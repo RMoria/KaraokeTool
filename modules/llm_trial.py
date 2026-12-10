@@ -237,6 +237,16 @@ def _hold(queue, hours: float, code: str = CODE, host: str = "") -> None:
     from . import work_queue
 
     path = Path(queue.root) / work_queue.RESERVED
+    if not hours:
+        # v1.0.262 (9 December: C.16 stopped while E.18 had Pav - its end
+        # took E.18's reservation away and Pav opened its extra lanes
+        # beside E.18): only its own reservation is taken away
+        try:
+            kept = queue.reserved()
+        except (AttributeError, OSError):
+            kept = None
+        if kept and str(kept.get("code") or "") != code:
+            return
     for _ in range(10):
         try:
             queue.reserve(host if hours else "", code, hours)
@@ -254,6 +264,45 @@ def _hold(queue, hours: float, code: str = CODE, host: str = "") -> None:
             time.sleep(1.0)
 
 
+def _count_down(code: str, phase: str, expect_s: float, ended) -> None:
+    """v1.0.257 (the owner, 9 December: "ik verwacht nu (eigenlijk al
+    eerder) een tijdsindicatie van wanneer de taak klaar is"): the time
+    left of the task on the board, from how long the last ones took,
+    every minute until it is in."""
+    import threading
+
+    from . import test_board
+
+    began = time.monotonic()
+
+    def tick() -> None:
+        while True:
+            left = expect_s - (time.monotonic() - began)
+            test_board.running(code, left_s=max(60.0, left), rough=True,
+                               phase=phase if left > 0 else
+                               phase + " - " + t("llm_longer"))
+            if ended.wait(60.0):
+                return
+
+    threading.Thread(target=tick, daemon=True,
+                     name=f"{code}_count_down").start()
+
+
+def withdraw_task(queue, job_id: str) -> bool:
+    """The run of the task ``job_id`` ended (its waiting task taken back,
+    one being worked on told to stop). True when it was found."""
+    for folder in (queue.jobs, queue.claimed):
+        for path in Path(folder).glob("*.json"):
+            try:
+                job = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(job, dict) and str(job.get("id")) == job_id:
+                queue.end_run(str(job.get("run") or ""))
+                return True
+    return False
+
+
 #: v1.0.255: how long a round waits for a helper with a card, and how
 #: often it looks.
 HOST_WAIT_S = 1800.0
@@ -261,13 +310,13 @@ HOST_LOOK_S = 30.0
 
 
 def send(context, cancelled, code: str, data: dict, phase: str,
-         hold_text: str):
+         expect_s: float | None = None):
     """v1.0.242: the script with ``data`` on Pav, Pav kept for it alone
     (E.18, E.20): the answer of the task, or a text when it did not go
     (not free, stopped)."""
     import threading
 
-    from . import download_route, test_board, update_hold, work_queue
+    from . import download_route, test_board, work_queue
 
     root = Path(context.paths.root)
     queue = work_queue.queue_for(context).ensure()
@@ -313,15 +362,25 @@ def send(context, cancelled, code: str, data: dict, phase: str,
         if cancelled():
             return t("e18_stopped")
         test_board.running(code, phase=phase)
+        if expect_s:
+            _count_down(code, phase, expect_s, running)
         job = waiting or download_route._job(
             "script", {"source": (root / SCRIPT).read_text(
                 encoding="utf-8"), "card": True, "data": data},
             host, "LLM", code)
         job["exclusive"] = True
-        # v1.0.238: an update waits for it, as for other tasks on Pav
-        with update_hold.hold(queue.root / "commands", code, hold_text):
-            download_route._run(context, [job], cancelled, answer.update,
-                                TIMEOUT_S, code=code)
+        if expect_s:
+            # v1.0.260: the helper shows when it is ready
+            job["expect_s"] = round(float(expect_s))
+        # v1.0.260 (the owner: C.16 goes on after a restart - no need to
+        # wait for its pause): an update no longer waits for the task
+        download_route._run(context, [job], cancelled, answer.update,
+                            TIMEOUT_S, code=code)
+        # v1.0.261 (the owner, 9 December: C.16 was stopped, Pav's helper
+        # restarted and began the task again): stopped - not paused for a
+        # restart - its task leaves the queue
+        if cancelled() and not answer and not work_queue.pausing():
+            withdraw_task(queue, str(job.get("id") or ""))
     finally:
         running.set()
         _hold(queue, 0, code, host)
@@ -336,16 +395,13 @@ def run(context, report, cancelled) -> str:
     db = library.connect(song_db.path_of(context.paths.config_dir))
     try:
         given = pairs(db)
-        more = problems(db)
     finally:
         db.close()
     if not given:
         return t("e18_no_pairs")
-    answer = send(context, cancelled, CODE, {"pairs": given, "model": MODEL,
-                                             **more},
+    answer = send(context, cancelled, CODE, {"pairs": given, "model": MODEL},
                   t("e18_running").format(host=t("llm_a_card"),
-                                          pairs=len(given)),
-                  t("e18_hold"))
+                                          pairs=len(given)))
     if isinstance(answer, str):
         return answer
     found = (download_route._result(answer) if answer else {}) or {}
@@ -360,19 +416,6 @@ def run(context, report, cancelled) -> str:
     if result.get("error") or not result.get("asked"):
         return t("e18_failed").format(why=result.get("error") or
                                       str(found.get("said") or "")[-300:])
-    if result.get("words_asked") or result.get("lines_asked"):
-        logger.info(t("log_e18_problems"), result.get("words_asked", 0),
-                    result.get("words_llm", 0), result.get("words_near", 0),
-                    result.get("lines_asked", 0), result.get("lines_llm", 0),
-                    result.get("s_per_word"), result.get("s_per_line"))
-    if "words_nolyric_llm" in result:
-        logger.info(t("log_e18_more"), result.get("words_nolyric_llm", 0),
-                    result.get("s_per_word_nolyric"),
-                    result.get("words_agree", 0),
-                    result.get("words_agree_right", 0),
-                    result.get("words_differ", 0),
-                    result.get("words_differ_llm", 0),
-                    result.get("words_differ_near", 0))
     text = t("e18_done").format(
         asked=result["asked"], llm=result["llm_right"],
         overlap=result["overlap_right"], lang=result["language_right"],

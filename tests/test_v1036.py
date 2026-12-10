@@ -441,17 +441,17 @@ def test_the_experiments_and_their_rounds_are_known() -> None:
     # yardstick of CDs) after C.12; v1.0.199: K.13 (of KaraFun) after K.8
     # v1.0.206: C.14 (the capitals) after C.13
     # v1.0.215: E.17 (a script on a helper) after E.15; v1.0.230: E.18
-    assert codes[7:37] == ["C.1", "C.3", "C.5", "C.6", "C.11", "C.12",
+    assert codes[7:38] == ["C.1", "C.3", "C.5", "C.6", "C.11", "C.12",
                            "C.13", "C.14", "K.1", "C.7", "C.8", "C.9",
                            "C.10", "K.5", "K.6", "K.8", "K.13", "K.10",
                            "E.13", "E.14", "E.15", "E.17", "E.18", "C.15",
                            "E.19", "E.20", "C.16", "E.21",
-                           "E.22", "C.17"]
+                           "E.22", "C.17", "E.23"]
     # v1.0.143: W.1 went
     # v1.0.165: and K.7 (the originals) among the private ones;
     # v1.0.167: K.9 (the subtitles); v1.0.171: K.11 (film subtitles) and
     # K.12 (Dutch karaoke from YouTube)
-    assert sorted(codes[37:]) in ([], ["E.4", "K.11", "K.12", "K.3", "K.4",
+    assert sorted(codes[38:]) in ([], ["E.4", "K.11", "K.12", "K.3", "K.4",
                                        "K.7", "K.9"])
     from modules import experiments as ex
 

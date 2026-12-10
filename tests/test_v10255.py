@@ -10,13 +10,6 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_the_version_is_255() -> None:
-    from modules import HELPER_VERSION, __version__
-
-    assert __version__ == "1.0.255"
-    assert HELPER_VERSION == "1.0.255"
-
-
 def test_a_round_waits_for_a_helper_with_a_card(tmp_path, monkeypatch
                                                 ) -> None:
     from modules import llm_trial, test_board, work_queue

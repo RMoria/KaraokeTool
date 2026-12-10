@@ -34,7 +34,60 @@ LEFTOVER_LOOK_MS = 60_000
 #: start), never beside the passes that write the same readings
 SETTLE_LOOK_MS = 30 * 60_000
 SETTLE_FIRST_MS = 180_000
-SETTLE_NOT_BESIDE = ("C.3", "C.9")
+SETTLE_NOT_BESIDE = ("C.9",)
+#: v1.0.260 (the owner, 9 December: the answers of C.16 lay unused while
+#: C.3 ran for days; after every round of C.16, or at the next start when
+#: the program closed meanwhile): a round of C.16 leaves this in
+#: ``config``; the answers are taken soon after, and the note goes.
+SETTLE_DUE = "settle_due.json"
+SETTLE_DUE_LOOK_MS = 60_000
+
+def settle_due_path(context) -> Path:
+    return Path(context.paths.config_dir) / SETTLE_DUE
+
+
+def ask_settle(config_dir: Path, by: str) -> None:
+    """v1.0.260: the answers are to be taken (after a round of ``by``)."""
+    import json
+    import time
+
+    try:
+        (Path(config_dir) / SETTLE_DUE).write_text(json.dumps(
+            {"by": by, "at": time.time()}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def in_rounds(queue) -> set[str]:
+    """v1.0.260: the names (as the rounds' labels begin) of the discs in a
+    round that waits or is worked on - a pass of C.3 or C.11 has them."""
+    import json
+
+    out = set()
+    for folder in (queue.jobs, queue.claimed):
+        try:
+            paths = list(Path(folder).glob("*.json"))
+        except OSError:
+            continue
+        for path in paths:
+            try:
+                job = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(job, dict) or not str(
+                    job.get("class") or "").startswith("cdg:"):
+                continue
+            label = str(job.get("label") or "").strip()
+            parts = label.split(" ", 2)
+            if len(parts) == 3 and parts[0].startswith("#"):
+                label = parts[2]          # "#246 C.11 <disc>"
+            if label:
+                out.add(label.lower())
+                # "C.11 <disc>": the code in front, or a disc's own name
+                if " " in label:
+                    out.add(label.split(" ", 1)[1].lower())
+    return out
+
 
 _ASKED: list[str] = []
 _FIRST: set[str] = set()
@@ -254,16 +307,28 @@ def start(window) -> None:
     def settle_work() -> None:
         from . import cdg_survey, cdg_truth, test_board, video_trial
 
+        due = settle_due_path(window._context)
+        was_due = due.exists()
         try:
+            from . import work_queue
+
             folder = video_trial.videos_folder(window._context)
+            # v1.0.260: beside C.3 too - the discs its rounds hold now are
+            # left for it
+            busy = in_rounds(work_queue.queue_for(window._context))
             found = cdg_survey.settle_answers(
                 Path(folder) / cdg_truth.CD_FOLDER,
                 lambda: any(test_board.is_running(code)
-                            for code in SETTLE_NOT_BESIDE))
+                            for code in SETTLE_NOT_BESIDE), skip=busy)
         except Exception:  # noqa: BLE001 - a help, never the window
             logger.exception(t("log_settle_failed"))
             return
-        if found.get("discs"):
+        if was_due:
+            try:
+                due.unlink()
+            except OSError:
+                pass
+        if found.get("discs") or was_due:
             logger.info(t("log_settle_done"), found["discs"],
                         found["words"], found["complete"], found["moved"])
 
@@ -300,5 +365,15 @@ def start(window) -> None:
     settler.setInterval(SETTLE_LOOK_MS)
     settler.timeout.connect(settle)
     settler.start()
+
+    def settle_if_due() -> None:
+        if settle_due_path(window._context).exists():
+            settle()
+
+    due_look = QTimer(window)
+    due_look.setInterval(SETTLE_DUE_LOOK_MS)
+    due_look.timeout.connect(settle_if_due)
+    due_look.start()
+    window._cdg_watch_settle_due = due_look
     QTimer.singleShot(SETTLE_FIRST_MS, settle)
     window._cdg_watch_settle = settler

@@ -81,7 +81,9 @@ CODES = ("C.10", "K.6", "E.3", "E.13", "E.14", "E.15",
          # v1.0.249: learning the timing from its own measurements
          "E.22",
          # v1.0.254: every site's text of a song
-         "C.17")
+         "C.17",
+         # v1.0.263: two ways of asking the language model
+         "E.23")
 CONFIG = "test_child.json"
 #: Switched on by the program (gui.run_gui); tests run in-process.
 ENABLED = False

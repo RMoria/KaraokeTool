@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import threading
 import time
 import unicodedata
 import urllib.parse
@@ -47,6 +49,19 @@ USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 TIMEOUT_S = 20.0
 #: Seconds between two requests to the same site: polite, and fewer refusals.
 PAUSE_S = 1.5
+#: v1.0.267 (10 December: rounds of C.15/C.17 hung 15 minutes in QQ Music
+#: and YouTube Music until the watch stopped them): a site gets this long
+#: for one song, search and page together ...
+SITE_DEADLINE_S = 60.0
+#: ... and a site that ran out of time is left out this long on this
+#: computer (asked again afterwards; the song is asked again for it then).
+SLOW_SKIP_S = 1800.0
+#: v1.0.267: every way of asking for one song together
+#: (:func:`fetch_reference`) at most this long.
+SONG_BUDGET_S = 300.0
+#: v1.0.267: per computer and site how it answers (asked, found, empty,
+#: failed, out of time, seconds), beside the cache.
+HEALTH_FILE = "_sites.json"
 #: A text that resembles the others this much (0-100) belongs to the same song.
 SAME_SONG = 60.0
 #: The shortest text that can be a song.
@@ -971,14 +986,40 @@ _ASKED_BEFORE = ("songteksten", "genius", "azlyrics")
 NOTHING_DAYS = 7.0
 
 
+#: v1.0.259 (the owner, 9 December: "Neil Diamond - Shilo [SC Karaoke]"
+#: was found as "Neil Diamond - Shilo", kept under that name, and asked
+#: again and again under its own): the name a song was found by, kept
+#: under the name it was asked by.
+ALIAS = "alias.json"
+
+
+def cache_key(artist: str, title: str) -> str:
+    """v1.0.259: the name of a song's kept files."""
+    return _folder(artist, title, Path(".")).name
+
+
+def _alias_of(kept: Box) -> tuple[str, str] | None:
+    try:
+        data = json.loads(kept.read(ALIAS) or "")
+        return str(data["artist"]), str(data["title"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def is_cached(artist: str, title: str, cache: Path | None = None) -> bool:
-    """v1.0.187: whether a song is kept, without reading it."""
-    return box(artist, title, cache).exists("reference.json")
-
-
-def load_cached(artist: str, title: str,
-                cache: Path | None = None) -> Reference | None:
+    """v1.0.187: whether a song is kept, without reading it (v1.0.259: or
+    found under another name)."""
     kept = box(artist, title, cache)
+    return kept.exists("reference.json") or kept.exists(ALIAS)
+
+
+def load_cached(artist: str, title: str, cache: Path | None = None,
+                _follow: bool = True) -> Reference | None:
+    kept = box(artist, title, cache)
+    if _follow and not kept.exists("reference.json"):
+        found_as = _alias_of(kept)
+        if found_as is not None:
+            return load_cached(*found_as, cache=cache, _follow=False)
     try:
         data = json.loads(kept.read("reference.json") or "")
         reference = Reference(data["artist"], data["title"],
@@ -1031,6 +1072,26 @@ def _nothing_asked(kept: Box) -> list[str] | None:
     return list(data.get("asked") or [])
 
 
+def nothing_lately(artist: str, title: str, cache: Path | None = None,
+                   sources=None) -> bool:
+    """v1.0.258 (the owner, 9 December: C.3 sent the same 23 songs to the
+    helpers at every pass, nine times in a day): a song every site that is
+    on was asked for lately without an answer - not asked again before
+    :data:`NOTHING_DAYS`."""
+    if sources is None:
+        try:
+            from . import lyrics_sites
+
+            sources = lyrics_sites.active_sources() or SOURCES
+        except Exception:  # noqa: BLE001 - the settings cannot be read
+            sources = SOURCES
+    for one, other in ((artist, title), (title, artist)):
+        lately = _nothing_asked(box(one, other, cache))
+        if lately is not None and set(sources) <= set(lately):
+            return True
+    return False
+
+
 def search_variants(artist: str, title: str) -> list[tuple[str, str]]:
     """v1.0.95 (the owner: songs without lyrics found with other queries;
     a live version has much in common with the standard one): the other
@@ -1051,7 +1112,15 @@ def search_variants(artist: str, title: str) -> list[tuple[str, str]]:
             out.append(pair)
 
     a0, t0 = bare(artist), bare(title)
+    # v1.0.259 (the owner: there is more "pollution" than brackets; most
+    # sites fill in the rest themselves): "feat. ..." without brackets,
+    # what follows " - " or ":" in the title, a code in front
+    t0 = re.sub(r"(?i)\s+(?:feat\.?|ft\.?|featuring)\s+.*$", "", t0) or t0
+    a0 = re.sub(r"^[A-Z]{1,5}\d+[-\d]*\s+", "", a0) or a0
     titles = [t0]
+    for mark in (" - ", ": "):
+        if mark in t0:
+            titles.append(t0.split(mark)[0].strip())
     the = re.match(r"^(.*),\s*the$", t0, re.IGNORECASE)
     if the:
         titles.append("The " + the.group(1))
@@ -1090,9 +1159,20 @@ def search_variants(artist: str, title: str) -> list[tuple[str, str]]:
         for t_ in titles:
             add(a_, t_)
     # v1.0.237 (the owner: artist and title turned round now and then):
-    # the name turned round, last
+    # the name turned round
     add(t0, a0)
-    return out[:10]
+    # v1.0.259 (the owner: "Neil Diamond Tennessee" should find the song
+    # too): the title cut short to its first words, last
+    words = t0.split()
+    if len(words) >= 3:
+        add(first, " ".join(words[:2]))
+    elif len(words) == 2 and len(words[0]) >= 5:
+        add(first, words[0])
+    return out[:MAX_VARIANTS]
+
+
+#: v1.0.259: at most this many other ways to ask (each asks every site).
+MAX_VARIANTS = 14
 
 
 #: v1.0.99: an "artist" that is a film, musical, show or collection.
@@ -1124,15 +1204,102 @@ def performer(artist: str) -> str:
 def fetch_reference(artist: str, title: str, **kwargs) -> Reference | None:
     """:func:`fetch_one`; v1.0.95: when no site had the song, the other
     ways to ask for it (:func:`search_variants`), the first that gives
-    lyrics."""
+    lyrics. v1.0.259: found that way, the name it was found by is kept
+    under the name asked (:data:`ALIAS`), so it is not asked again."""
+    began = time.monotonic()
     found = fetch_one(artist, title, **kwargs)
     if found is not None and getattr(found, "lines", None):
         return found
     for other_artist, other_title in search_variants(artist, title):
+        # v1.0.267: 14 ways times every site took most of an hour for a
+        # song no site has
+        if time.monotonic() - began > SONG_BUDGET_S:
+            break
         other = fetch_one(other_artist, other_title, **kwargs)
         if other is not None and getattr(other, "lines", None):
+            try:
+                kept = box(artist, title, kwargs.get("cache"))
+                kept.write(ALIAS, json.dumps(
+                    {"artist": getattr(other, "artist", other_artist),
+                     "title": getattr(other, "title", other_title)},
+                    ensure_ascii=False))
+                kept.remove("nothing.json")
+            except OSError:
+                pass
             return other
     return found
+
+
+class SiteTimeout(OSError):
+    """A site that did not finish within :data:`SITE_DEADLINE_S`."""
+
+
+def _in_time(work: Callable[[], object], seconds: float):
+    """``work()`` in a thread of its own, waited for ``seconds``; a site
+    that hangs (a read that never ends) is left behind, not waited for."""
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["value"] = work()
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller
+            box["error"] = exc
+
+    thread = threading.Thread(target=run, daemon=True, name="lyrics-site")
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        raise SiteTimeout(t("err_site_no_answer").format(
+            seconds=int(seconds)))
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+def _host() -> str:
+    return os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or \
+        "here"
+
+
+def site_health(cache: Path | None = None) -> dict:
+    """``{computer: {site: {asked, found, empty, failed, timeouts,
+    seconds, last_timeout}}}``."""
+    try:
+        data = json.loads((Path(cache or CACHE_DIR) / HEALTH_FILE)
+                          .read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def slow_sites(cache: Path | None = None, now: float | None = None) -> set:
+    """The sites that ran out of time here within :data:`SLOW_SKIP_S`."""
+    now = time.time() if now is None else now
+    mine = site_health(cache).get(_host()) or {}
+    return {name for name, row in mine.items() if isinstance(row, dict)
+            and now - float(row.get("last_timeout") or 0) < SLOW_SKIP_S}
+
+
+def _note_health(cache: Path, seen: dict) -> None:
+    if not seen:
+        return
+    data = site_health(cache)
+    mine = data.setdefault(_host(), {})
+    for name, (outcome, seconds) in seen.items():
+        row = mine.setdefault(name, {})
+        row["asked"] = int(row.get("asked") or 0) + 1
+        row[outcome] = int(row.get(outcome) or 0) + 1
+        row["seconds"] = round(float(row.get("seconds") or 0) + seconds, 1)
+        if outcome == "timeouts":
+            row["last_timeout"] = time.time()
+    try:
+        path = Path(cache) / HEALTH_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        spare = path.with_name(f"{HEALTH_FILE}.{os.getpid()}.tmp")
+        spare.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        spare.replace(path)
+    except OSError:
+        pass                            # a figure only
 
 
 def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
@@ -1184,6 +1351,8 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
                 return None
     fetch = fetch or http_fetch
     extra: dict[str, str] = {}
+    slow = slow_sites(cache)
+    seen: dict[str, tuple[str, float]] = {}
     for name in sources:
         if name in asked:
             continue
@@ -1192,27 +1361,46 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
             # v1.0.46: a site of the private parts while they are away -
             # not asked, so it is asked when they are back
             continue
+        if name in slow:
+            # v1.0.267: it hung here lately - not asked now, so later
+            say(t("log_lyrics_site_slow").format(site=name))
+            continue
         asked.append(name)
-        try:
+
+        def step(name=name, finder=finder):
             if name == "lrclib":
                 raw = lrclib_raw(artist, title, fetch)
-                page = raw
-            else:
-                page = finder(artist, title, fetch)
-                if isinstance(page, Text):
-                    raw = str(page)
-                elif page is not None:
-                    pause(PAUSE_S)
-                    raw = fetch(page)
+                return raw, raw
+            page = finder(artist, title, fetch)
+            if isinstance(page, Text):
+                return page, str(page)
+            if page is not None:
+                pause(PAUSE_S)
+                return page, fetch(page)
+            return None, ""
+
+        began = time.monotonic()
+        try:
+            page, raw = _in_time(step, SITE_DEADLINE_S)
             if page is None:
+                seen[name] = ("empty", time.monotonic() - began)
                 say(t("log_lyrics_no_page").format(site=name))
                 continue
             lines = clean_text(parse_lyrics(name, raw), artist, title)
             if sum(1 for line in lines if line) < MIN_LINES:
                 lines = []
-        except (FetchError, OSError, ValueError) as exc:
+        except SiteTimeout as exc:
+            asked.remove(name)
+            slow.add(name)
+            seen[name] = ("timeouts", time.monotonic() - began)
             say(t("log_lyrics_site_failed").format(site=name, error=exc))
             continue
+        except (FetchError, OSError, ValueError) as exc:
+            seen[name] = ("failed", time.monotonic() - began)
+            say(t("log_lyrics_site_failed").format(site=name, error=exc))
+            continue
+        seen[name] = ("found" if lines else "empty",
+                      time.monotonic() - began)
         pause(PAUSE_S)
         if lines:
             found[name] = lines
@@ -1222,6 +1410,7 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
                 site=name, lines=sum(1 for line in lines if line)))
         else:
             say(t("log_lyrics_empty").format(site=name))
+    _note_health(cache, seen)
     reference = consensus(found, artist, title)
     try:
         if reference is None:

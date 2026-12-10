@@ -274,6 +274,9 @@ class HelperWindow(QWidget):
             awake.setToolTip(t("helper_keep_awake_hint"))
             awake.setChecked(keep_awake.wanted(self._awake_home))
             keep_awake.apply(awake.isChecked())
+            # v1.0.256: this helper holds it now - a keeper of the update
+            # may stop
+            keep_awake.taken_over()
             awake.toggled.connect(self._awake_changed)
             parts.addWidget(awake)
         # v1.0.102 (the owner): per lane a block with how far its round is

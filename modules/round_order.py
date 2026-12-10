@@ -33,13 +33,45 @@ EVERY_S = 15.0
 FIRST_TESTS = ("K.",)
 
 
-def first(job: dict) -> bool:
-    """A round of a test of :data:`FIRST_TESTS` (its label is
-    ``#<run> <code> ...``)."""
+#: v1.0.267 (the owner: "C.3 en C.11 moeten tegelijk gaan"; 10 December
+#: C.3 stood at 0 of 47 for an hour: the run that began first goes first,
+#: and C.11 gets a new portion before it runs dry): the rounds of these
+#: tests share one place in the line and take turns.
+TOGETHER = (("C.3", "C.11"),)
+
+
+def code_of(job: dict) -> str:
+    """The test of a round (its label is ``#<run> <code> ...``)."""
     words = str(job.get("label") or "").split()
-    code = words[1] if len(words) > 1 and words[0].startswith("#") \
+    return words[1] if len(words) > 1 and words[0].startswith("#") \
         else (words[0] if words else "")
-    return code.startswith(FIRST_TESTS)
+
+
+def first(job: dict) -> bool:
+    """A round of a test of :data:`FIRST_TESTS`."""
+    return code_of(job).startswith(FIRST_TESTS)
+
+
+def together(found: list) -> list:
+    """The rounds with the tests of a :data:`TOGETHER` group given the
+    same place in the line (the first of the group's), so
+    :func:`modules.work_queue.weight_order` lets their runs take turns."""
+    out = list(found)
+    for group in TOGETHER:
+        places = []
+        for item in out:
+            if code_of(item[4]) in group:
+                try:
+                    places.append(int(item[4].get("seq")))
+                except (TypeError, ValueError):
+                    pass
+        if not places:
+            continue
+        place = min(places)
+        out = [(item[0], item[1], item[2], item[3],
+                dict(item[4], seq=place)) if code_of(item[4]) in group
+               else item for item in out]
+    return out
 
 
 def order(found: list, weights: dict, top: bool, busy: dict | None) -> list:
@@ -48,7 +80,7 @@ def order(found: list, weights: dict, top: bool, busy: dict | None) -> list:
     would."""
     from . import work_queue
 
-    ordered = work_queue.weight_order(found, weights, top, busy)
+    ordered = work_queue.weight_order(together(found), weights, top, busy)
     # v1.0.204: a round for one computer (a task of the storage's)
     # before all, then the K tests
     return sorted(ordered, key=lambda item: (not item[4].get("for"),
@@ -68,7 +100,8 @@ def write(queue) -> int:
         weights = work_queue.class_weights(queue.read_speeds())
     except OSError:
         weights = {}
-    busy = queue.busy_by_run() if work_queue._shared_place(found) else None
+    busy = queue.busy_by_run() \
+        if work_queue._shared_place(together(found)) else None
     data = {"at": time.time(),
             "light": [item[4].get("id") for item in
                       order(found, weights, False, busy)],

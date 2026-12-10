@@ -1632,6 +1632,15 @@ class Queue:
                        if card_job(item[4], ocr_card)] + \
                 [item for item in ordered
                  if not card_job(item[4], ocr_card)]
+        # v1.0.267: an extra lane takes the rounds that wait for the
+        # sites first (one a computer; the others there do the reading)
+        from . import extra_lanes
+
+        if extra_lanes.is_extra(str(worker).rsplit("-", 1)[-1]):
+            ordered = [item for item in ordered if job_class(item[4]) in
+                       extra_lanes.ONE_AT_A_TIME] + \
+                [item for item in ordered if job_class(item[4]) not in
+                 extra_lanes.ONE_AT_A_TIME]
         # v1.0.230: a computer kept for one test takes only its rounds
         kept = self.reserved()
         if kept and host_of(worker).lower() == kept["host"].lower():
@@ -2281,6 +2290,20 @@ def job_class(job: dict | None) -> str:
         if way:
             return f"sep:{way}"
     return str(job.get("class") or job.get("kind") or "")
+
+
+def expected_of(job: dict, smart) -> float | None:
+    """How long a round should take: v1.0.260 (the owner: the language
+    model's task showed "verwacht klaar ?") what the task says of itself
+    (``expect_s``, a task unlike others of its kind), else what this
+    computer took for its kind."""
+    try:
+        own = float(job.get("expect_s") or 0)
+    except (TypeError, ValueError):
+        own = 0.0
+    if own > 0:
+        return own
+    return smart.mine(job_class(job))
 
 
 def end_at(began_at: float | None, expected: float | None) -> str:
@@ -3103,7 +3126,7 @@ def _work(queue: Queue, worker: str, device: str, version: str,
             continue
         if hasattr(stop, "current"):
             stop.current = job
-        expected = smart.mine(job_class(job))
+        expected = expected_of(job, smart)
         began = time.monotonic()
 
         def left() -> float | None:
@@ -4441,6 +4464,84 @@ def spare_waiting(queue: "Queue", fresh_s: float = 120.0) -> list[str]:
         if status.get("leaving") or not any(_can_take(status, job)
                                             for job in mine):
             out.append(name)
+    return out + [name for name in room_left(queue, waiting, fresh_s, now)
+                  if name not in out]
+
+
+def room_left(queue: "Queue", waiting: list, fresh_s: float = 120.0,
+              now: float | None = None) -> list[str]:
+    """v1.0.256 (the owner, 9 December: one lyrics round per helper - the
+    sites time out - "maar c.11 zou dan wel moeten starten om de rest op te
+    vullen"): the main lanes that work on a round that is not heavy while
+    their computer has room for an extra lane (processor and memory, as
+    :func:`modules.extra_lanes.decide` asks) and no light round waits for
+    it. For them the next test may begin, so its light rounds fill the
+    extra lanes."""
+    from . import extra_lanes
+
+    now = time.time() if now is None else now
+    try:
+        kept = (queue.reserved() or {}).get("host") or ""
+    except Exception:  # noqa: BLE001 - without a reservation
+        kept = ""
+    out = []
+    for path in sorted(queue.workers.glob("*.json")):
+        status = _read_json(path)
+        if not isinstance(status, dict) or status.get("state") != "working":
+            continue
+        name = str(status.get("worker", path.stem))
+        lane = name.rsplit("-", 1)[-1]
+        host = str(status.get("host") or host_of(name))
+        if extra_lanes.is_extra(lane) or status.get("exclusive") or \
+                now - _mtime(path) > fresh_s or \
+                (kept and host.lower() == str(kept).lower()):
+            continue
+        cls = str(status.get("class") or "")
+        if not cls or cls.startswith(extra_lanes.HEAVY_PREFIXES):
+            continue
+        load = status.get("load") or {}
+        try:
+            cpu = float(load["cpu"])
+            free = float(load["ram_total_mb"]) - float(load["ram_mb"])
+            fresh = now - float(load.get("at") or now) <= fresh_s
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not fresh or cpu >= extra_lanes.LOW_CPU or \
+                free <= extra_lanes.MIN_FREE_MB or \
+                int(status.get("lanes") or 1) > extra_lanes.MAX_EXTRA:
+            continue
+        lane1 = f"{host}-{extra_lanes.name(1)}"
+        if any(job_class(job) in extra_lanes.LIGHT_DEFAULT and
+               (addressed_to(job, lane1, here=False) or
+                addressed_to(job, host, here=False)) and
+               _can_take(status, job) for job in waiting):
+            continue
+        out.append(name)
+    return out
+
+
+def rounds_by_test(queue: "Queue") -> dict[str, list[int]]:
+    """v1.0.260 (the owner: C.3 stood at 47/47 (100 %) for a long time
+    while it went on): per test code (as the rounds' labels say: "#353
+    C.3 ...") ``[waiting, worked on]``."""
+    out: dict[str, list[int]] = {}
+    for place, folder in ((0, queue.jobs), (1, queue.claimed)):
+        try:
+            paths = list(Path(folder).glob("*.json"))
+        except OSError:
+            continue
+        for path in paths:
+            job = _read_json(path)
+            if not isinstance(job, dict):
+                continue
+            parts = str(job.get("label") or "").split(" ", 2)
+            if len(parts) >= 2 and parts[0].startswith("#"):
+                code = parts[1]
+            elif parts and re.match(r"^[A-Z]\.\d", parts[0]):
+                code = parts[0]
+            else:
+                continue
+            out.setdefault(code, [0, 0])[place] += 1
     return out
 
 
@@ -5669,7 +5770,7 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
                 handler = handlers.get(job.get("kind"))
                 began = clock()
                 job["began_at"] = time.time()           # B774
-                expected = smart.mine(job_class(job))   # B777
+                expected = expected_of(job, smart)      # B777
                 job["until"] = (job["began_at"] + expected
                                 if expected is not None else None)
                 logging.getLogger(__name__).info(

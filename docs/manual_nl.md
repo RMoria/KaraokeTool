@@ -273,6 +273,32 @@ opnieuw gedaan: die bestanden zijn na gebruik weg.)
 
 ### Helpers
 
+**Nieuw in 1.0.267.** Een songtekstsite krijgt 60 seconden per lied; hangt hij, dan wordt hij op die computer een half uur overgeslagen. Per lied wordt hooguit 5 minuten gezocht. C.3 en C.11 gaan om en om. Elke helper kan één extra baan voor songteksten openen, ook als de processor druk is.
+
+**Nieuw in 1.0.266.** C.16 vraagt open woorden neutraal: het taalmodel krijgt het gelezen woord en het songtekstwoord, zonder te zeggen waar ze vandaan komen. Een woord gaat alleen zonder nakijkers naar goed als de tweede lezer hetzelfde las. Alle eerdere antwoorden worden opnieuw gevraagd.
+
+**Nieuw in 1.0.265.** E.23 meet ook de tweede lezer als poort en de neutrale vraag samen met die lezer. E.18 meet alleen nog of het hetzelfde lied is en de taal.
+
+**Nieuw in 1.0.264.** Een keuze van het taalmodel telt als één stem. Een woord gaat zonder nakijkers naar goed als de tweede lezer het songtekstwoord ook las en het gelezen woord geen bestaand woord is, of als het taalmodel koos wat de tweede lezer las. Woorden die alleen het taalmodel had beslist, staan weer open (M.14). E.23 meet nu ook de neutrale vraag en de woordenlijst-poort.
+
+**Nieuw in 1.0.263.** E.23 meet beide vraagwijzen van het taalmodel (regels per woord en de songtekstcorrector per regel) op een vaste set van 185 echte leesfouten van cd's op 100%, per soort fout en per zekerheid.
+
+| E.23 | Taalmodel: twee vraagwijzen gemeten | nakijken\llm\e23.json, e23.csv |
+
+**Nieuw in 1.0.262.** Een test die je los stopt, begint na een herstart niet opnieuw, ook niet als hij intussen nog eens was gevraagd.
+
+**Nieuw in 1.0.261.** Het taalmodel krijgt bij een open woord de regels mee: het woord is met OCR gelezen en kan fout zijn, de regel beslist, het woord uit de gedownloade songtekst is waarschijnlijk goed, een andere schrijfwijze (ol' voor all) houdt wat gelezen is, en nooit een spelfout. Het songtekstwoord en een andere schrijfwijze gaan direct naar 100%; een eigen verbetering telt als één stem. Alle eerdere antwoorden worden opnieuw gevraagd.
+
+**Nieuw in 1.0.260.** Na elke ronde van C.16 verwerkt het programma de antwoorden meteen (of bij de volgende start), ook terwijl C.3 loopt; de cd's die in een ronde zitten, blijven voor C.3. C.16 houdt een update niet meer tegen en telt niet mee bij de drie tests tegelijk. Het helpervenster toont wanneer de taak van het taalmodel klaar is. Een test die zijn aantal al heeft gehaald maar nog doorgaat, toont hoeveel rondes nog wachten en bezig zijn.
+
+**Nieuw in 1.0.259.** Songteksten worden gezocht zonder het makerlabel ("[SC Karaoke]"); dat stond eerst in de zoekvraag en daardoor vonden de sites duizenden liedjes niet. M.13 zet eenmalig wat al bewaard was onder de juiste naam; de liedjes die niet gevonden werden, worden opnieuw gevraagd. Het ophalen probeert meer zoekvragen (zonder "feat.", zonder wat na " - " staat, de titel ingekort) en onthoudt onder welke naam een lied gevonden werd.
+
+**Nieuw in 1.0.258.** Liedjes waarvan geen enkele site de tekst heeft, worden een week lang niet opnieuw naar de helpers gestuurd (C.3 en C.15). Een test waarvan al rondes in de rij staan, gaat meteen verder naast de andere tests.
+
+**Nieuw in 1.0.257.** Een helperupdate doet de proefscheiding met Roformer alleen nog als er aan het scheiden iets veranderde; dat scheelt 20 tot 80 seconden per helper. C.16 toont de resterende tijd van zijn ronde en wanneer alle open woorden klaar zijn.
+
+**Nieuw in 1.0.256.** Met het vinkje "Wakker houden" blijft een helper ook tijdens een update wakker: een apart proces houdt de pc wakker tot de nieuwe helper het overneemt. Hebben de helpers ruimte over naast hun songtekstronde (één per helper), dan begint de volgende test al om die ruimte te vullen.
+
 **Nieuw in 1.0.255.** De helpers via de website, de opdrachtbestanden en de YouTube-links zijn openbare onderdelen (map `parts`). De kleurlezer, het meten van het kleurfront en het leren van letters zijn algemeen voor karaokevideo's. C.16 wacht tot een half uur op een helper met een videokaart. Een opdrachtbestand `start.next.json` (of `start.json`) met `"from_version"` wacht tot het programma die versie draait; zo starten tests vanzelf na een installatie. De export naar GitHub neemt nooit databasebestanden, logboeken of half geschreven bestanden mee.
 
 **Nieuw in 1.0.254.** C.17 haalt bij alle helpers de songteksten op van sites die nog niet gevraagd zijn en bewaart elke versie. Het programma meet maandelijks hoe betrouwbaar elke site is (M.12) en gebruikt dat bij het kiezen van de tekst. Een twijfelwoord dat een andere site wel zo heeft, telt als gelezen.

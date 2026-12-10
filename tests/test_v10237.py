@@ -80,6 +80,8 @@ def test_lyrics_are_asked_with_the_title_varied_and_turned() -> None:
 
     asked = search_variants("Elton John", "Emperor's New Clothes")
     assert ("Elton John", "The Emperor's New Clothes") in asked
-    assert asked[-1] == ("Emperor's New Clothes", "Elton John")
+    # v1.0.259: after the name turned round, the title cut short
+    assert asked[-2:] == [("Emperor's New Clothes", "Elton John"),
+                          ("Elton John", "Emperor's New")]
     assert ("Elton John", "Help") in search_variants("Elton John",
                                                      "The Help")

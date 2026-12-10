@@ -141,7 +141,8 @@ def test_the_program_takes_the_answers_now_and_then() -> None:
 
     source = inspect.getsource(cdg_watch.start)
     assert "cdg_survey.settle_answers(" in source
-    assert cdg_watch.SETTLE_NOT_BESIDE == ("C.3", "C.9")
+    # v1.0.260: beside C.3, its discs in a round left alone
+    assert cdg_watch.SETTLE_NOT_BESIDE == ("C.9",)
     from modules import cdg_recheck, cdg_survey
 
     assert "answered_again(" in inspect.getsource(cdg_recheck.run)

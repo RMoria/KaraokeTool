@@ -267,6 +267,32 @@ once used.)
 
 ### Helpers
 
+**New in 1.0.267.** A lyrics site gets 60 seconds per song; when it hangs, it is skipped on that computer for half an hour. A song is searched for 5 minutes at most. C.3 and C.11 take turns. Each helper can open one extra lane for lyrics, even when the processor is busy.
+
+**New in 1.0.266.** C.16 asks open words neutrally: the language model gets the word read and the lyrics word, without being told where they come from. A word is only settled without reviewers when the second reader read the same. All earlier answers are asked again.
+
+**New in 1.0.265.** E.23 also measures the second reader as the gate and the neutral question together with that reader. E.18 only measures whether it is the same song and the language.
+
+**New in 1.0.264.** A choice of the language model counts as one vote. A word is settled without reviewers when the second reader read the lyrics word too and what was read is no word, or when the language model chose what the second reader read. Words the language model alone had settled are open again (M.14). E.23 now also measures the neutral question and the word-list gate.
+
+**New in 1.0.263.** E.23 measures both ways of asking the language model (rules per word and the lyrics corrector per line) on a fixed set of 185 real reading faults of discs at 100 %, per kind of fault and per sureness.
+
+| E.23 | Language model: two ways of asking measured | nakijken\llm\e23.json, e23.csv |
+
+**New in 1.0.262.** A test you stop on its own does not begin again after a restart, not even when it was asked again meanwhile.
+
+**New in 1.0.261.** The language model gets the rules for an open word: it was read by OCR and may be wrong, the line decides, the word of the downloaded lyrics is probably right, another way to write it (ol' for all) keeps what was read, and never a misspelling. The lyrics' word and another spelling go straight to 100 %; a correction of its own counts as one vote. All earlier answers are asked again.
+
+**New in 1.0.260.** After every round of C.16 the program takes the answers at once (or at the next start), also while C.3 runs; the discs in a round stay with C.3. C.16 no longer holds an update and does not count among the three tests at once. The helper window shows when the language model's task is ready. A test that counted through but goes on shows how many rounds still wait and are being worked on.
+
+**New in 1.0.259.** Lyrics are looked up without the maker's mark ("[SC Karaoke]"); it used to be part of the query, so the sites did not find thousands of songs. M.13 moves what was kept to the right name once; the songs that were not found are asked again. Fetching tries more ways to ask (without "feat.", without what follows " - ", the title cut short) and remembers the name a song was found by.
+
+**New in 1.0.258.** Songs no site has lyrics for are not sent to the helpers again for a week (C.3 and C.15). A test whose rounds are already in the queue goes on at once beside the other tests.
+
+**New in 1.0.257.** A helper update does the trial separation with Roformer only when something of the separation changed; that saves 20 to 80 seconds per helper. C.16 shows the time left of its round and when all open words are done.
+
+**New in 1.0.256.** With the tick "Keep awake" a helper stays awake through an update too: a process apart holds the computer awake until the new helper takes over. When the helpers have room beside their lyrics round (one per helper), the next test begins to fill it.
+
 **New in 1.0.255.** The helpers through the web site, the command files and the YouTube links are public parts (folder `parts`). The colour reader, the measuring of the colour front and the learning of letters are generic for karaoke videos. C.16 waits up to half an hour for a helper with a graphics card. A command file `start.next.json` (or `start.json`) with `"from_version"` waits until the program runs that version, so tests start by themselves after an install. The export to GitHub never takes database files, logs or half-written files.
 
 **New in 1.0.254.** C.17 has all helpers fetch the lyrics of sites not asked yet and keeps every version. The program measures each site monthly (M.12) and uses that when choosing the text. A word in doubt that another site has on its place counts as read.

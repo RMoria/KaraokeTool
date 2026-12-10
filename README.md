@@ -588,6 +588,18 @@ itself.
 | 1.0.68 | **Karaoke CDs straight into videos (C.4).** The picture of the disc drawn into a video in our colours (singer colours for a duet), on a background of choice, with our own intro and smooth letters - no text read, no project; chosen in the test panel (some discs or all). The reader of the discs reads smoothed letters (fewer reading errors); tests that were interrupted go on in the order they ran. |
 | 1.0.69 | **Install after the own round, the program's memory, a meter for new rounds.** "Update after current..." (or a command file): the program finishes its own round, installs the newest zip and starts again, with the tests going on; it logs its own memory, shows where it sits when it grows and takes no rounds of its own when it holds too much; the first finished round of a new kind sets the expected time for every computer; helpers through the web site stay visible in the program. |
 | 1.0.70 | **Memory measured on Windows, CD tests in portions.** The memory watch logs the program's memory from the start (and how much of it Python's own objects hold); C.2/C.3/C.4 never put more than a portion of rounds out at once; the start installs the text reader; lyrics of a disc are looked up without "(Remix)", "(Clean Version)" and the like, and clean discs are spelled as the lyrics. |
+| 1.0.267 | **Lyrics in time, C.3 beside C.11.** A site gets 60 s a song and is skipped for 30 min after it hung; C.3 and C.11 take turns; one extra lane a helper for lyrics. |
+| 1.0.266 | **C.16 asks neutrally.** As E.23 measured; the model one vote, settled only together with the second reader. |
+| 1.0.265 | **E.23 with the second reader.** The set keeps the second reader's word; E.18 only same song and language. |
+| 1.0.264 | **After E.23.** The language model one vote; word list and second reader as the gate; what the model alone settled opened again. |
+| 1.0.263 | **E.23.** Both ways of asking the language model measured on 185 real reading faults. |
+| 1.0.262 | **Stopped stays stopped.** A test stopped alone does not come back after a restart. |
+| 1.0.261 | **Rules for the language model.** OCR may be wrong, the lyrics' word probably right, another spelling kept, never a misspelling; all words asked again. |
+| 1.0.260 | **C.16 to 100 %.** Answers taken after every round, beside C.3 too; C.16 holds no update and does not count among the three tests; the helper shows when its task is ready. |
+| 1.0.259 | **Lyrics without the maker's mark.** "[SC Karaoke]" no longer asked along; M.13 moves what was kept. |
+| 1.0.258 | **C.3 and C.11 together.** Songs no site has are not sent out again; tests with rounds out go on side by side. |
+| 1.0.257 | **Quicker helper updates.** The trial separation only when the separation changed. |
+| 1.0.256 | **Awake through updates; room filled.** Keeper apart until the new helper takes over (tick only); the next test starts when helpers have room. |
 | 1.0.255 | **Public parts.** Relay, command files and YouTube links public; generic colour reader, colour front and letters; C.16 waits for a card. |
 | 1.0.254 | **Every site's text.** C.17 fetches the missing versions with all helpers; sites weighted by how right they were; other versions settle words in doubt. |
 | 1.0.253 | **The language model, everywhere it fits.** The helper with the biggest card takes it; the model follows the card. |

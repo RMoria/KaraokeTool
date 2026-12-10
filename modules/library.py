@@ -1246,6 +1246,16 @@ def keep_in_step(context) -> threading.Thread:
             db_import.run_second(context)
             # v1.0.235: one artist under one name (once per rules)
             merge_artists(context)
+            # v1.0.259: the lyrics under the name without the maker's
+            # mark (once, M.13)
+            from . import lyrics_keys
+
+            lyrics_keys.run(context)
+            # v1.0.264: the words the language model alone settled, open
+            # again (once, M.14)
+            from . import llm_undo
+
+            llm_undo.run(context)
             # v1.0.229: the songs without a language, from their text
             from . import song_language
 

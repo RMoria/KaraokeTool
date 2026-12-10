@@ -4105,6 +4105,14 @@ def done_running(logs_dir: Path, code: str) -> bool:
     return wanted
 
 
+def drop_running(logs_dir: Path, code: str) -> None:
+    """v1.0.262 (the owner, 9 December: C.16 was stopped and began again
+    at the next start - it had been asked again while it ran): a test
+    stopped alone leaves the line, asked again or not."""
+    _change_running(logs_dir, lambda codes: [c for c in codes if c != code],
+                    again=lambda codes: [c for c in codes if c != code])
+
+
 def ask_again(logs_dir: Path, code: str) -> None:
     """v1.0.97 (the owner: K.1 asked again while it ran, for the 612 new
     KaraFun videos, was thrown away): ``code`` begins once more after

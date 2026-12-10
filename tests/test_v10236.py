@@ -32,14 +32,3 @@ def test_e18_takes_the_7b_model() -> None:
     # v1.0.253: chosen by the card ("auto"); 7B for a card of 4 GB
     assert llm_trial.MODEL == "auto" and "7b" in script.MODELS
     assert "7B" in script.MODELS["7b"][0] and len(script.MODELS["7b"][1]) > 1
-
-
-def test_line_breaks_count_where_they_fall(monkeypatch) -> None:
-    script = _script()
-    answers = iter([("One two\nthree four", 1.0),
-                    ("One | two three four", 1.0)])
-    monkeypatch.setattr(script, "ask", lambda messages, most=4:
-                        next(answers))
-    item = {"lyric": "x", "before": [], "given": ["one two three four"],
-            "truth": ["one two", "three four"]}
-    assert script.line_splits([item, item])["lines_llm"] == 1

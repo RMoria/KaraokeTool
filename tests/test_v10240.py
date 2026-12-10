@@ -67,9 +67,3 @@ def test_e18_reservation_is_short_and_renewed() -> None:
     assert llm_trial.RENEW_S * 2 < llm_trial.KEEP_H * 3600
     source = Path(llm_trial.__file__).read_text(encoding="utf-8")
     assert "e18_reservation" in source and "range(10)" in source
-
-
-def test_e18_script_asks_without_lyrics_too() -> None:
-    source = (Path(__file__).parents[1] / "tools" /
-              "llm_host.py").read_text(encoding="utf-8")
-    assert "words_nolyric_llm" in source and "words_agree_right" in source
