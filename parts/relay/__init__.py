@@ -78,7 +78,9 @@ TOP_LEAVE_OUT = {"data", "updates", "archief", "beheer", "nakijken",
 RELEASE_FILE_MAX = 100 * 1024 * 1024
 #: Small files of the queue that go along (speeds, memory, language, stop).
 SMALL_FILES = ("speeds.json", "memory.json", "laptop.json",
-               work_queue.STOP_HELPERS, work_queue.HELPERS_COMMAND)
+               work_queue.STOP_HELPERS, work_queue.HELPERS_COMMAND,
+               # v1.0.299: the pause of everything
+               work_queue.PAUSE_FILE)
 #: v1.0.67: how often a helper through the web site looks for the
 #: owner's command while it works on a round.
 COMMAND_LOOK_S = 60.0
@@ -735,6 +737,21 @@ class RelayQueue(work_queue.Queue):
                 pass
         return super().helpers_command(since)
 
+    def paused_until(self) -> float:
+        """v1.0.299: the pause, fetched from the web site now and then -
+        also while the lane waits (then nothing else is fetched), so a
+        "go on" arrives; its end holds when nothing arrives."""
+        now = time.monotonic()
+        if now - getattr(self, "_pause_looked", -1e9) >= COMMAND_LOOK_S:
+            self._pause_looked = now
+            try:
+                download_tree(self.client,
+                              f"kt_work/{work_queue.PAUSE_FILE}",
+                              self._place)
+            except (RelayError, OSError):
+                pass
+        return super().paused_until()
+
     def claim(self, worker: str, version: str, accept=lambda job: True,
               stretch: bool = False, top: bool = False):
         # v1.0.146 (16 November: every web helper fell over on the
@@ -1094,6 +1111,33 @@ class Publisher:
                     q.workers / f"{work_queue._safe(name)}.json", status)
             except OSError:
                 pass
+        self.forget_gone(found)
+
+    def forget_gone(self, found: list) -> int:
+        """v1.0.296 (Ninkear-Nel's extra lanes stood at "working" for ten
+        hours): a lane of a web helper the relay no longer lists (it lists
+        fresh statuses only) is stopped here too. Returns how many."""
+        names = {work_queue._safe(str(status.get("worker") or ""))
+                 for status in found}
+        gone = 0
+        for path in sorted(self.queue.workers.glob("*.json")):
+            if path.stem in names:
+                continue
+            try:
+                status = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(status, dict) or not status.get("via_relay") \
+                    or status.get("state") == "stopped":
+                continue
+            status.update({"state": "stopped", "job": "", "why": "gone",
+                           "stopped_at": time.time()})
+            try:
+                work_queue._write_json(path, status)
+                gone += 1
+            except OSError:
+                pass
+        return gone
 
     #: v1.0.114 (the owner: the web server is slow, and with the web site
     #: switched off everything went faster): while no web helper is there
@@ -1173,7 +1217,13 @@ class Publisher:
                     pass
         # 3. what is no longer waiting here leaves the relay
         waiting_here = {p.stem for p in q.jobs.glob("*.json")}
-        for jid in remote_jobs - waiting_here:
+        # v1.0.299 (the owner: a pause for x minutes): while everything
+        # pauses no round waits on the web site - they stay here and go
+        # out again when the pause ends
+        paused = work_queue.all_paused(q)
+        for jid in remote_jobs - (set() if paused else waiting_here):
+            if paused and jid in claims:
+                continue
             c.delete(f"kt_work/jobs/{jid}.json")
             counts["withdrawn"] += 1
         for jid, info in claims.items():
@@ -1189,7 +1239,8 @@ class Publisher:
         # rest stays for the helpers at home
         room = self.room(len(remote_jobs - set(claims)),
                          len(waiting_here - remote_jobs - set(claims)),
-                         self.idle_home()) if out is not None else 0
+                         self.idle_home()) if out is not None and \
+            not paused else 0
         for job in self.choose(waiting_here - remote_jobs - set(claims),
                                room, self.web_can()):
             self.send(job, out)
@@ -1684,6 +1735,13 @@ def away(config: dict | None) -> bool:
     return not _answers(Path(home).exists, 15.0)
 
 
+#: v1.0.294: a round of the publisher that takes longer is left for a
+#: new one; and how often the log says it is still at work.
+STUCK_S = 10 * 60.0
+ALIVE_S = 30 * 60.0
+WATCH_S = 60.0
+
+
 def start_publisher(queue: work_queue.Queue, config: dict,
                     program_root: Path, version: str,
                     every_s: float = SYNC_S) -> threading.Thread | None:
@@ -1695,15 +1753,26 @@ def start_publisher(queue: work_queue.Queue, config: dict,
                           storage=Storage(folder) if folder else None,
                           at_home=lambda: not away(config))
 
-    def keep() -> None:
+    # v1.0.294 (17 December: after the web server's reboot nothing went
+    # to the web site from 13:22 and its helpers got no work; nothing was
+    # said): every round of the publisher is timed; one that has not
+    # ended after :data:`STUCK_S` is left and a new one begins (said in
+    # the log), and every :data:`ALIVE_S` the log says it still works.
+    beat = {"began": time.monotonic(), "ended": time.monotonic(),
+            "generation": 0, "said": time.monotonic()}
+
+    def keep(generation: int) -> None:
         said_away = False
-        while True:
+        while beat["generation"] == generation:
             if _STATE.get("off"):
                 # v1.0.75: switched off in the settings - no traffic
                 time.sleep(every_s)
                 continue
+            beat["began"] = time.monotonic()
             try:
                 counts = publisher.once()
+                if beat["generation"] != generation:
+                    return              # a newer one took over meanwhile
                 if said_away:
                     logger.info(t("log_relay_back"))
                 said_away = False
@@ -1717,11 +1786,34 @@ def start_publisher(queue: work_queue.Queue, config: dict,
                 if not said_away:
                     logger.warning(t("log_relay_away"), str(exc)[:200])
                 said_away = True
+            beat["ended"] = time.monotonic()
+            if beat["ended"] - beat["said"] >= ALIVE_S:
+                beat["said"] = beat["ended"]
+                logger.info(t("log_relay_alive"),
+                            round((beat["ended"] - beat["began"]), 1))
             time.sleep(every_s)
 
-    thread = threading.Thread(target=keep, name="relay", daemon=True)
+    def watch() -> None:
+        while True:
+            time.sleep(WATCH_S)
+            if _STATE.get("off"):
+                continue
+            busy = beat["began"] > beat["ended"]
+            if busy and time.monotonic() - beat["began"] > STUCK_S:
+                beat["generation"] += 1
+                beat["began"] = beat["ended"] = time.monotonic()
+                logger.warning(t("log_relay_stuck"), round(STUCK_S / 60))
+                fresh = threading.Thread(
+                    target=keep, args=(beat["generation"],),
+                    name=f"relay-{beat['generation']}", daemon=True)
+                _STATE["thread"] = fresh
+                fresh.start()
+
+    thread = threading.Thread(target=keep, args=(0,), name="relay",
+                              daemon=True)
     _STATE["thread"] = thread
     thread.start()
+    threading.Thread(target=watch, name="relay-watch", daemon=True).start()
     return thread
 
 

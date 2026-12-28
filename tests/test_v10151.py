@@ -62,13 +62,13 @@ def test_big_and_small_computers(tmp_path) -> None:
 
 
 def test_no_priority_and_no_share_per_run_any_more() -> None:
-    from modules import cdg_survey, diagnose, karafun_check
+    from modules import cdg_survey, diagnose, video_check
 
     for gone in ("fair_order", "FAIR_SHARE", "priority_open",
                  "PRIORITY_KINDS", "_priority"):
         assert not hasattr(wq, gone)
     assert not hasattr(wq.Smart, "waits_for_priority")
-    for module in (cdg_survey, diagnose, karafun_check):
+    for module in (cdg_survey, diagnose, video_check):
         assert not hasattr(module, "PRIORITY")
     assert "top=top" in inspect.getsource(wq.Smart.claim)
 

@@ -62,6 +62,10 @@ OWN_WORD_LEAST = 2
 #: soonest with a second answer. Written beside the open files for the
 #: second reviewers.
 SECOND_ORDER = "_tweede_volgorde.txt"
+#: v1.0.312 (the owner, 23 December: with lyrics and no clear choice
+#: after the Haiku review, the lyrics win): a word the Haiku review
+#: answered for, still open after the answers, is the lyrics' word.
+REVIEWED = ("answers_haiku", "answers_haiku2")
 #: v1.0.138: "answers_haiku" - the second scheduled task (Haiku; on the
 #: 100 fixed files 98 % alike with the first where both chose).
 FOR_CHAT = "for_chat"
@@ -70,7 +74,27 @@ VIDEO = "video"
 #: v1.0.135: what the answers taught, beside them.
 LEARNED = "learned.json"
 #: The same offered words answered the same way this often ...
-LEARN_LEAST = 20
+#: (v1.0.326, the owner, 24 December: use what the Haiku reviewers solved.
+#: Measured on their 254,997 answers, half to learn and half to test: 20
+#: times settles 35.6 % at 99.74 %, 10 times 44.0 % at 99.63 %.)
+LEARN_LEAST = 10
+#: v1.0.326: what is less sure counts as a second vote beside one answer:
+#: the same words answered alike this often and in this share ...
+HINT_LEAST, HINT_SHARE = 5, 0.95
+#: ... or the same letters taken for others, in this many answers, over
+#: this many different words, in this share (on words never seen before
+#: 97.5 % right alone).
+LETTER_LEAST, LETTER_WORDS, LETTER_SHARE = 10, 3, 0.97
+#: What the language model answered alike this often is a rule when the
+#: reviewers said the same at least so often and never something else.
+LLM_LEAST, LLM_BESIDE = 50, 3
+LEARNED_LLM = "learned_llm.json"
+#: The rules as last counted, on this computer (the storage away).
+RULES_FILE = Path(__file__).resolve().parents[1] / "config" / \
+    "learned_rules.json"
+#: Open discs gone over again with the rules, once a day this many.
+RULES_DONE = "_rules_done.json"
+RULES_A_DAY = 500
 #: ... and in at least this share of their answers: the program does it.
 LEARN_SHARE = 0.99
 #: The answers are counted again after this long (s).
@@ -86,8 +110,8 @@ def _file_name(kind: str, name: str) -> str:
     return f"{kind}_" + re.sub(r'[\\/:*?"<>|]', "_", str(name)) + ".json"
 
 
-def write_open(tools_folder: Path, kind: str, name: str, words: list
-               ) -> bool:
+def write_open(tools_folder: Path, kind: str, name: str, words: list,
+               note: str = "") -> bool:
     """The open words of ``name``; nothing open: its file goes. True when
     a file was written."""
     path = home(tools_folder) / OPEN / _file_name(kind, name)
@@ -99,9 +123,21 @@ def write_open(tools_folder: Path, kind: str, name: str, words: list
         (home(tools_folder) / ANSWERS).mkdir(exist_ok=True)
         (home(tools_folder) / FOR_CHAT).mkdir(exist_ok=True)
         data = {"kind": kind, "name": name, "words": words}
+        # v1.0.293 (the owner, 16 December: lyrics found under the title
+        # but of another artist may count; the language model is told
+        # they may not be right there): whose performance the lyrics are
+        if note:
+            data["lyrics_other"] = note
+        text = json.dumps(data, ensure_ascii=False, indent=1)
+        # v1.0.268: the same words are not written again - a newer file
+        # is asked again by C.16
+        try:
+            if path.read_text(encoding="utf-8") == text:
+                return False
+        except OSError:
+            pass
         spare = path.with_suffix(".tmp")
-        spare.write_text(json.dumps(data, ensure_ascii=False, indent=1),
-                         encoding="utf-8")
+        spare.write_text(text, encoding="utf-8")
         spare.replace(path)
         return True
     except OSError:
@@ -126,34 +162,126 @@ def _same(a: dict, b: dict) -> bool:
         _plain(str(b.get("choice") or ""))
 
 
+#: v1.0.316 (23 December: the answers of 42,831 reviewed files were not
+#: taken since the day before - every pass looked up each open file in
+#: every folder of answers over the network, and began again after each
+#: stop): what was taken, by file name, with the time of its newest answer.
+SETTLED = "_verwerkt_v2.json"
+
+
+def _times(folder: Path, prefix: str) -> dict:
+    """``{file name: modified}`` of one folder, in one listing (on Windows
+    the listing carries the times - no look-up per file)."""
+    import os
+
+    out = {}
+    try:
+        with os.scandir(folder) as found:
+            for entry in found:
+                if entry.name.startswith(prefix) and \
+                        entry.name.endswith(".json"):
+                    try:
+                        out[entry.name] = entry.stat().st_mtime
+                    except OSError:
+                        continue
+    except OSError:
+        pass
+    return out
+
+
+def settled_ledger(tools_folder: Path) -> dict:
+    try:
+        found = json.loads((home(tools_folder) / SETTLED).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def keep_settled(tools_folder: Path, ledger: dict) -> None:
+    path = home(tools_folder) / SETTLED
+    try:
+        spare = path.with_suffix(".tmp")
+        spare.write_text(json.dumps(ledger, ensure_ascii=False),
+                         encoding="utf-8")
+        spare.replace(path)
+    except OSError:
+        pass
+
+
+def waiting_files(tools_folder: Path, kind: str) -> dict:
+    """``{file name: newest answer}`` of the open files of ``kind`` with an
+    answer newer than the open words and than what was taken of it."""
+    base = home(tools_folder)
+    prefix = f"{kind}_"
+    opened = _times(base / OPEN, prefix)
+    newest: dict = {}
+    for folder in ANSWER_FOLDERS:
+        for name, at in _times(base / folder, prefix).items():
+            if name in opened and at > newest.get(name, 0.0):
+                newest[name] = at
+    ledger = settled_ledger(tools_folder)
+    return {name: at for name, at in sorted(newest.items())
+            if at > opened[name] and at > float(ledger.get(name) or 0.0)}
+
+
 def waiting_answers(tools_folder: Path, kind: str) -> list[str]:
     """v1.0.149 (17 November: 12,733 words of CDs answered alike by two
     reviewers stayed open - the answers came after the disc's last pass,
     and a pass that went on skipped the discs it had done): the names
-    whose open words are older than an answer to them."""
+    whose open words are older than an answer to them (v1.0.316: and not
+    taken since, :data:`SETTLED`)."""
     base = home(tools_folder)
     out = []
-    try:
-        opened = sorted((base / OPEN).glob(f"{kind}_*.json"))
-    except OSError:
-        return out
-    for path in opened:
-        try:
-            since = path.stat().st_mtime
-            newer = any((base / folder / path.name).exists() and
-                        (base / folder / path.name).stat().st_mtime > since
-                        for folder in ANSWER_FOLDERS)
-        except OSError:
-            continue
-        if not newer:
-            continue
-        try:
-            name = json.loads(path.read_text(encoding="utf-8")).get("name")
-        except (OSError, ValueError, AttributeError):
-            continue
+    for file_name in waiting_files(tools_folder, kind):
+        # v1.0.319 (24 December: 45 minutes after every start reading
+        # 38,000 files over the network for their names): the name is in
+        # the file's own name; only one with a sign that may stand for
+        # another (``_``) is read
+        name = file_name[len(kind) + 1:-len(".json")]
+        if "_" in name:
+            try:
+                name = json.loads((base / OPEN / file_name).read_text(
+                    encoding="utf-8")).get("name")
+            except (OSError, ValueError, AttributeError):
+                continue
         if name:
             out.append(str(name))
     return out
+
+
+def scan(tools_folder: str, kinds=("cd", "video")) -> dict:
+    """v1.0.319 (the owner, 24 December: "maken dat het gebeurt op pav.
+    Dan is er geen netwerkverkeer"): task, on the computer of the
+    storage - the names with answers waiting, per kind. v1.0.320: it
+    counts the answers and lists what the second reviewers take there
+    too (both read every file)."""
+    place = Path(tools_folder)
+    count_answers(place)
+    count_answers(place, model=True)
+    clear_spares(home(place) / OPEN)
+    second_order_later(place)
+    out = {kind: waiting_answers(place, kind) for kind in kinds}
+    # v1.0.326: and the discs the rules settle without a new answer
+    if CD in out:
+        had = set(out[CD])
+        more = [name for name in rule_names(place) if name not in had]
+        out[CD] += more
+        if more:
+            out["by_rules"] = len(more)
+    return out
+
+
+def mark_settled(tools_folder: Path, kind: str, names,
+                 ledger: dict | None = None) -> dict:
+    """The answers of ``names`` taken: written down with the time of now
+    (an answer that comes later is taken again)."""
+    ledger = settled_ledger(tools_folder) if ledger is None else ledger
+    now = time.time()
+    for name in names:
+        ledger[_file_name(kind, name)] = now
+    keep_settled(tools_folder, ledger)
+    return ledger
 
 
 def answers(tools_folder: Path, kind: str, name: str) -> dict:
@@ -173,6 +301,7 @@ def _merged(base: Path, file_name: str) -> dict:
         for folder in ANSWER_FOLDERS) if one is not None]
     if not found:
         return {}
+    reviewed = any(folder in REVIEWED for folder, _one in found)
     merged: dict = {}
     differ: set = set()
     votes: dict = {}
@@ -192,7 +321,20 @@ def _merged(base: Path, file_name: str) -> dict:
         value["votes"] = votes.get(key, 1)
     return {"answers": {key: value for key, value in merged.items()
                         if key not in differ},
-            "differ": len(differ)}
+            "differ": len(differ), "reviewed": reviewed}
+
+
+def lyrics_wins(word: dict) -> bool:
+    """v1.0.312: ``word`` set to the lyrics' word, when it has one."""
+    lyric = str(word.get("differs") or word.get("short_of") or "").strip()
+    if not lyric:
+        return False
+    if _plain(lyric) != _plain(str(word.get("text", ""))):
+        word["read"] = word.get("text", "")
+        word["text"] = lyric
+    for key in ("differs", "short_of", "ocr_differs", "why"):
+        word.pop(key, None)
+    return True
 
 
 def _plain(text: str) -> str:
@@ -267,6 +409,65 @@ def cd_open(song: dict, has_lyrics: bool) -> list:
     return words
 
 
+#: v1.0.316 (the owner, 23 December: why are files practically
+#: unreadable? 747 of 38,109 open discs had half or more of their open
+#: words in glyphs the table does not know - a font it never learned,
+#: mostly where no lyrics fit to learn it from; THM Karaoke 71 of its 94
+#: heavy): such a disc goes to no reviewer - what they see is no text -
+#: and is written down in :data:`UNREADABLE` instead.
+UNREADABLE = "_onleesbaar.json"
+UNREADABLE_LEAST = 20
+UNREADABLE_SHARE = 0.5
+
+
+def rubbish(text: str) -> bool:
+    """A read word that is no word: no two letters in a row, or a sign no
+    word has."""
+    text = str(text)
+    return not re.search(r"[^\W\d_]{2}", text) or \
+        bool(re.search(r"[^\w'\u2019,.!?()\-\"&]", text))
+
+
+def unreadable(words: list) -> bool:
+    """The open words of a disc are no text: many, half or more of them
+    in unknown glyphs and half or more no word."""
+    if len(words) < UNREADABLE_LEAST:
+        return False
+    unknown = sum(1 for word in words if word.get("why") == "unknown")
+    junk = sum(1 for word in words if rubbish(word.get("read", "")))
+    return unknown >= UNREADABLE_SHARE * len(words) and \
+        junk >= UNREADABLE_SHARE * len(words)
+
+
+def keep_unreadable(tools_folder: Path, name: str, words: list) -> None:
+    """``name`` written down as unreadable (with its numbers), or taken
+    off when ``words`` is empty."""
+    path = home(tools_folder) / UNREADABLE
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(found, dict):
+            found = {}
+    except (OSError, ValueError):
+        found = {}
+    if words:
+        found[str(name)] = {
+            "words": len(words),
+            "unknown": sum(1 for w in words if w.get("why") == "unknown"),
+            "at": time.strftime("%Y-%m-%d %H:%M")}
+    elif str(name) not in found:
+        return
+    else:
+        found.pop(str(name))
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        spare = path.with_suffix(".tmp")
+        spare.write_text(json.dumps(found, ensure_ascii=False, indent=1),
+                         encoding="utf-8")
+        spare.replace(path)
+    except OSError:
+        pass
+
+
 _KNOWN: list = []
 
 
@@ -324,7 +525,33 @@ def both_read(line: dict, word: dict, choice: str) -> bool:
 def cd_settle(song: dict, found: dict, rules: dict | None = None) -> int:
     """The answers for a disc taken where the program can stand for
     them, and (v1.0.135) what the answers taught (``rules``, from
-    :func:`learned`); how many words they settled."""
+    :func:`learned`); how many words they settled. v1.0.312: after the
+    Haiku review (``found["reviewed"]``) a word still open is the lyrics'
+    word (:func:`lyrics_wins`)."""
+    settled = _cd_answers(song, found, rules)
+    if found.get("reviewed"):
+        settled += _cd_lyrics(song)
+    return settled
+
+
+def _cd_lyrics(song: dict) -> int:
+    from . import cdg_glyphs
+
+    settled = 0
+    for line in song.get("lines") or []:
+        for word in line.get("words") or []:
+            if cdg_glyphs.counts_as_read(word) or not lyrics_wins(word):
+                continue
+            word["syllables"] = [{"text": word["text"],
+                                  "start": word.get("start"),
+                                  "end": word.get("end")}]
+            word.update(confirmed="lyrics_after_review",
+                        filled="lyrics_after_review")
+            settled += 1
+    return settled
+
+
+def _cd_answers(song: dict, found: dict, rules: dict | None) -> int:
     from . import cdg_glyphs
 
     given = found.get("answers") or {}
@@ -403,7 +630,7 @@ def video_offered(word: dict) -> list[str]:
 
 def video_open(lines: list) -> list:
     """The open words of a finished video (its ``lines`` as
-    :func:`modules.karafun_check.check` gives them)."""
+    :func:`modules.video_check.check` gives them)."""
     words = []
     for line in lines or []:
         row = line.get("words") or []
@@ -421,10 +648,22 @@ def video_open(lines: list) -> list:
     return words
 
 
-def video_settle(lines: list, given: dict, rules: dict | None = None
-                 ) -> int:
+def video_settle(lines: list, given: dict, rules: dict | None = None,
+                 reviewed: bool = False) -> int:
     """The answers for a video: only a choice among what was offered;
-    v1.0.135: and what the answers taught (``rules``)."""
+    v1.0.135: and what the answers taught (``rules``); v1.0.312: after the
+    Haiku review a word still open is the lyrics' word."""
+    settled = _video_answers(lines, given, rules)
+    if reviewed:
+        for line in lines or []:
+            for word in line.get("words") or []:
+                if not word.get("confirmed") and lyrics_wins(word):
+                    word["confirmed"] = "lyrics_after_review"
+                    settled += 1
+    return settled
+
+
+def _video_answers(lines: list, given: dict, rules: dict | None) -> int:
     settled = 0
     for line in lines or []:
         for index, word in enumerate(line.get("words") or []):
@@ -488,33 +727,35 @@ def _load_learned(path: Path) -> dict:
     return data
 
 
-def count_answers(tools_folder: Path) -> dict:
+def count_answers(tools_folder: Path, model: bool = False) -> dict:
     """Every answer file not counted yet (or changed since) counted into
-    ``learned.json`` by the words offered then; the ledger."""
+    ``learned.json`` by the words offered then; the ledger. v1.0.326:
+    ``model`` - the answers of the language model, apart
+    (:data:`LEARNED_LLM`): it never teaches itself."""
     folder = home(tools_folder)
-    path = folder / LEARNED
+    path = folder / (LEARNED_LLM if model else LEARNED)
     data = _load_learned(path)
     seen, pairs = data["seen"], data["pairs"]
     changed = False
+    # v1.0.320 (24 December: ten minutes of work, then half an hour of
+    # nothing - every answer file looked up over the network, one by one,
+    # each ten minutes): one listing per folder; an answer whose open file
+    # is gone has nothing to pair with and is not read
+    opened_now = _times(folder / OPEN, "")
     files = []
     for place in ANSWER_FOLDERS:
-        if place == LLM_ANSWERS:
+        if (place == LLM_ANSWERS) != model:
             continue
-        try:
-            files += [p for p in (folder / place).glob("*.json")
-                      if not p.name.startswith("_")]
-        except OSError:
-            pass
-    for answer_file in files:
-        try:
-            stamp = round(answer_file.stat().st_mtime, 1)
-        except OSError:
-            continue
+        files += [(folder / place / name, round(at, 1)) for name, at in
+                  _times(folder / place, "").items()
+                  if not name.startswith("_") and name in opened_now]
+    for answer_file, stamp in files:
         # v1.0.137: the task's answers by their name (as before), the
         # others by their folder too
         where = answer_file.name if answer_file.parent.name == ANSWERS \
             else f"{answer_file.parent.name}/{answer_file.name}"
-        if seen.get(where) == stamp:
+        before = seen.get(where)
+        if isinstance(before, (int, float)) and abs(before - stamp) < 2.0:
             continue
         try:
             given = json.loads(answer_file.read_text(encoding="utf-8"))
@@ -538,7 +779,9 @@ def count_answers(tools_folder: Path) -> dict:
             tally[choice] = int(tally.get(choice, 0)) + 1
     if changed:
         try:
-            spare = path.with_suffix(".tmp")
+            import os
+
+            spare = path.with_name(f"{path.stem}_{os.getpid()}.tmp")
             spare.write_text(json.dumps(data, ensure_ascii=False),
                              encoding="utf-8")
             spare.replace(path)
@@ -563,6 +806,149 @@ def rules_of(pairs: dict, least: int = LEARN_LEAST,
     return out
 
 
+def letters_of(offered) -> str:
+    """Where the first two offered words differ, as one key ("" when they
+    do not)."""
+    import difflib
+
+    words = [_plain(str(word)) for word in list(offered)[:2]]
+    if len(words) < 2 or not all(words) or words[0] == words[1]:
+        return ""
+    one, two = words
+    return ";".join(f"{one[i:j]}>{two[x:y]}" for tag, i, j, x, y in
+                    difflib.SequenceMatcher(None, one, two, autojunk=False)
+                    .get_opcodes() if tag != "equal")
+
+
+class Rules(dict):
+    """The sure rules (offered words -> choice); ``hints`` and ``letters``
+    only count beside an answer (:func:`agreed`)."""
+
+    def __init__(self, sure=(), hints=None, letters=None) -> None:
+        super().__init__(sure)
+        self.hints, self.letters = dict(hints or {}), dict(letters or {})
+
+    def hint(self, offered) -> str:
+        found = self.get(rule_key(offered)) or \
+            self.hints.get(rule_key(offered))
+        if found:
+            return found
+        side = self.letters.get(letters_of(offered))
+        return "" if side is None else _plain(str(list(offered)[side]))
+
+
+def letter_rules(pairs: dict) -> dict:
+    """Letters taken for others -> which of the two offered words is
+    right (0, 1)."""
+    tally: dict = {}
+    for key, votes in pairs.items():
+        offered = key.split("|")
+        letters = letters_of(offered)
+        if not letters:
+            continue
+        row = tally.setdefault(letters, [0, 0, 0])
+        row[0] += int((votes or {}).get(offered[0], 0))
+        row[1] += int((votes or {}).get(offered[1], 0))
+        row[2] += 1
+    return {letters: int(row[1] > row[0]) for letters, row in tally.items()
+            if row[2] >= LETTER_WORDS and sum(row[:2]) >= LETTER_LEAST and
+            max(row[:2]) / sum(row[:2]) >= LETTER_SHARE}
+
+
+def all_rules(pairs: dict, model: dict | None = None) -> Rules:
+    """``pairs``: what the reviewers chose; ``model``: what the language
+    model did - a rule only where the reviewers never said otherwise."""
+    sure = rules_of(pairs)
+    for key, choice in rules_of(model or {}, LLM_LEAST).items():
+        votes = pairs.get(key) or {}
+        if key not in sure and set(votes) == {choice} and \
+                int(votes[choice]) >= LLM_BESIDE:
+            sure[key] = choice
+    return Rules(sure, rules_of(pairs, HINT_LEAST, HINT_SHARE),
+                 letter_rules(pairs))
+
+
+def _keep_rules(rules: Rules) -> None:
+    try:
+        text = json.dumps({"sure": rules, "hints": rules.hints,
+                           "letters": rules.letters}, ensure_ascii=False)
+        if RULES_FILE.exists() and RULES_FILE.read_text(
+                encoding="utf-8") == text:
+            return
+        spare = RULES_FILE.with_suffix(".tmp")
+        spare.write_text(text, encoding="utf-8")
+        spare.replace(RULES_FILE)
+    except OSError:
+        pass
+
+
+def _rules_here() -> Rules:
+    try:
+        found = json.loads(RULES_FILE.read_text(encoding="utf-8"))
+        return Rules(found["sure"], found["hints"], found["letters"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return Rules()
+
+
+def rule_names(tools_folder: Path, most: int = RULES_A_DAY) -> list[str]:
+    """v1.0.326: discs whose open words the rules settle now though no new
+    answer came, once a day at most ``most`` (on the computer of the
+    storage: it reads the open files)."""
+    base = home(tools_folder)
+    path = base / RULES_DONE
+    try:
+        kept = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        kept = {}
+    if not isinstance(kept, dict):
+        kept = {}
+    today = time.strftime("%Y-%m-%d")
+    if kept.get("day") == today:
+        return []
+    rules, done = learned(tools_folder), dict(kept.get("done") or {})
+    names: list[str] = []
+    if rules:
+        for file_name, at in sorted(_times(base / OPEN, f"{CD}_").items()):
+            if len(names) >= most:
+                break
+            if done.get(file_name) == round(at):
+                continue
+            try:
+                data = json.loads((base / OPEN / file_name).read_text(
+                    encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            done[file_name] = round(at)
+            if data.get("name") and any(
+                    rules.get(rule_key(word.get("offered") or []))
+                    for word in data.get("words") or []):
+                names.append(str(data["name"]))
+    try:
+        spare = path.with_suffix(".tmp")
+        spare.write_text(json.dumps({"day": today, "done": done},
+                                    ensure_ascii=False), encoding="utf-8")
+        spare.replace(path)
+    except OSError:
+        return []
+    return names
+
+
+def clear_spares(folder: Path, older_s: float = 86400.0) -> int:
+    """Half written files (``.tmp``) of a program that was stopped."""
+    count = 0
+    try:
+        for path in Path(folder).glob("*.tmp"):
+            try:
+                if time.time() - path.stat().st_mtime > older_s:
+                    path.unlink()
+                    count += 1
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return count
+
+
 def learned(tools_folder: Path) -> dict:
     """The rules the answers taught (counted again every
     :data:`LEARN_AGAIN_S`)."""
@@ -571,8 +957,14 @@ def learned(tools_folder: Path) -> dict:
     now = time.monotonic()
     if kept is not None and now - kept[0] < LEARN_AGAIN_S:
         return kept[1]
-    rules = rules_of(count_answers(tools_folder).get("pairs") or {})
-    second_order_later(tools_folder)
+    pairs = count_answers(tools_folder).get("pairs") or {}
+    if pairs:
+        rules = all_rules(pairs, _load_learned(
+            home(tools_folder) / LEARNED_LLM)["pairs"])
+        _keep_rules(rules)
+    else:
+        # nothing there: the storage is away
+        rules = Rules() if home(tools_folder).is_dir() else _rules_here()
     _RULES[where] = (now, rules)
     return rules
 
@@ -654,5 +1046,6 @@ def agreed(answer: dict, rules: dict | None, offered: list) -> bool:
     chooses the same (an answer without "votes" is from before: one)."""
     if int(answer.get("votes") or 1) >= AGREE_LEAST:
         return True
-    rule = (rules or {}).get(rule_key(offered))
+    rule = rules.hint(offered) if isinstance(rules, Rules) else \
+        (rules or {}).get(rule_key(offered))
     return bool(rule) and rule == _plain(str(answer.get("choice") or ""))

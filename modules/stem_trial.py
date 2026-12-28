@@ -25,11 +25,11 @@ from __future__ import annotations
 
 import logging
 import statistics
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +106,7 @@ def _prep(payload: dict, queue, mix: Path, stop) -> dict:
     store = StemStore(queue.root / payload["stems"]) \
         if payload.get("stems") else None
     made = []
-    with tempfile.TemporaryDirectory(prefix="kt_model_stems_",
-                                     ignore_cleanup_errors=True) as folder:
+    with temp_tidy.work_dir("kt_model_stems_") as folder:
         work = Path(folder)
         standard = separation.Way()
         stems = store.get(standard.tag, work / "std") if store else None

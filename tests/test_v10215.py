@@ -42,10 +42,13 @@ def test_the_best_version_and_a_dutch_artist(tmp_path) -> None:
     with db:
         db.execute("INSERT INTO discs (place, name, language) VALUES "
                    "('collection', 'andre hazes - zij gelooft in mij.cdg', "
+                   "'nl'), ('collection', 'andre hazes - de vlieger.cdg', "
                    "'nl')")
         touched = lib.put(db, rows(
             M + r"\karaokevideo\karafun\Andre Hazes - Zij Gelooft In Mij.mp4",
             M + r"\cd_collectie\Andre Hazes - Zij Gelooft In Mij.cdg",
+            # v1.0.337: one Dutch song makes no Dutch artist, most do
+            M + r"\cd_collectie\Andre Hazes - De Vlieger.cdg",
             M + r"\karaokevideo\karafun\Andre Hazes - Ain't No Sunshine.mp4",
             M + r"\karaokecd_read\ABBA - SOS.cdg"))
         lib.settle(db, touched)
@@ -116,11 +119,11 @@ def test_the_program_tells_the_library() -> None:
     from pathlib import Path
 
     root = Path(lib.__file__).resolve().parents[1]
-    for name in ("modules/cdg_done.py", "modules/karafun_check.py",
+    for name in ("modules/cdg_done.py", "modules/video_check.py",
                  "private/karafun_download/__init__.py"):
         path = root / name
         if path.exists():
-            assert "library.touch(" in path.read_text(encoding="utf-8")
+            assert "library.move(" in path.read_text(encoding="utf-8")
     assert "_library.keep_in_step(context)" in (
         root / "modules" / "gui.py").read_text(encoding="utf-8")
 

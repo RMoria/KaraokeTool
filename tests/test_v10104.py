@@ -4,7 +4,7 @@ from __future__ import annotations
 import inspect
 from types import SimpleNamespace
 
-from modules import apart, karafun_check, test_panel
+from modules import apart, video_check, test_panel
 
 
 def _context(tmp_path):
@@ -46,7 +46,7 @@ def test_1_5_2_and_the_lyrics_go_apart() -> None:
         test_panel.check_all_projects)
     assert hasattr(test_panel, "_check_all_projects_here")
     assert "apart.run_function" in inspect.getsource(
-        karafun_check.lyrics_along)
+        video_check.lyrics_along)
     from modules import gui
 
     assert "_apart.ENABLED = True" in inspect.getsource(gui.run_gui)
@@ -61,7 +61,7 @@ def test_the_lyrics_job_answers_by_key(monkeypatch) -> None:
         return None
 
     monkeypatch.setattr(lyrics_fetch, "fetch_reference", fetch)
-    got = karafun_check._lyrics_job(
+    got = video_check._lyrics_job(
         {"items": [{"key": "a", "artist": "x", "title": "ok"},
                    {"key": "b", "artist": "x", "title": "boom"}]},
         lambda *a: None, lambda: False)
@@ -246,31 +246,6 @@ def test_collect_takes_the_pieces_out_of_the_song() -> None:
 
 # -- the media to the storage ---------------------------------------------
 
-def test_media_to_the_storage_moves_and_keeps(tmp_path) -> None:
-    from tools import media_to_storage as tool
-
-    videos = tmp_path / "karaokevideo"
-    (videos / "karaokecd").mkdir(parents=True)
-    (videos / "karaokecd" / "a.cdg").write_bytes(b"1234")
-    (videos / "karafun").mkdir()
-    (videos / "karafun" / "b.mp4").write_bytes(b"12")
-    storage = tmp_path / "pav"
-    items = tool.plan(videos, storage)
-    assert len(items) == 2
-    trash = tmp_path / "_to_delete" / "x"
-    assert tool.move(items, videos, trash, say=lambda *a: None) == (2, 0)
-    assert (storage / "karaokecd" / "a.cdg").read_bytes() == b"1234"
-    assert (trash / "karaokecd" / "a.cdg").exists()
-    assert not (videos / "karaokecd" / "a.cdg").exists()
-    assert tool.plan(videos, storage) == []
-    (tmp_path / "logs").mkdir()
-    (tmp_path / "logs" / "tests_running.json").write_text(
-        '{"codes": ["K.1"]}')
-    assert tool.tests_running(tmp_path / "logs") == ["K.1"]
-
-
-# -- a project from a song at 100 % ------------------------------------------
-
 def _hundred(tmp_path):
     import json
 
@@ -287,6 +262,8 @@ def _hundred(tmp_path):
             {"text": "three", "start": 4.0, "end": 6.0}]}]}))
     return videos
 
+
+# -- a project from a song at 100 % ------------------------------------------
 
 def test_a_project_from_a_hundred_percent_song(tmp_path) -> None:
     from modules import filesystem, from_hundred, timing
@@ -344,22 +321,22 @@ def test_a_counterpart_gives_a_project_without_hand_timing(
 # -- K.1: a judgement kept per video ----------------------------------------
 
 def test_k1_keeps_the_judgement_per_video(tmp_path, monkeypatch) -> None:
-    from modules import karafun_check, work_queue
+    from modules import video_check, work_queue
 
     queue = work_queue.Queue(tmp_path / "kt_work").ensure()
     video = tmp_path / "v.mp4"
     video.write_bytes(b"abc")
     learned = {"ignore": ["qzxvw"]}
-    print_ = karafun_check.read_print(video, learned)
-    assert karafun_check.kept_read(queue, "v.mp4", print_) is None
-    karafun_check.keep_read(queue, "v.mp4", print_, {"read": {"a": 1}})
-    assert karafun_check.kept_read(queue, "v.mp4", print_) == {
+    print_ = video_check.read_print(video, learned)
+    assert video_check.kept_read(queue, "v.mp4", print_) is None
+    video_check.keep_read(queue, "v.mp4", print_, {"read": {"a": 1}})
+    assert video_check.kept_read(queue, "v.mp4", print_) == {
         "read": {"a": 1}}
-    other = karafun_check.read_print(video, {"ignore": []})
-    assert karafun_check.kept_read(queue, "v.mp4", other) is None
+    other = video_check.read_print(video, {"ignore": []})
+    assert video_check.kept_read(queue, "v.mp4", other) is None
     video.write_bytes(b"abcd")
-    assert karafun_check.read_print(video, learned) != print_
-    assert "skip_kept" in inspect.getsource(karafun_check.run)
+    assert video_check.read_print(video, learned) != print_
+    assert "skip_kept" in inspect.getsource(video_check.run)
 
 
 def test_the_new_texts_exist_in_both_languages() -> None:

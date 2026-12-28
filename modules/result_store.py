@@ -215,6 +215,15 @@ def _keep(relative: Path, write) -> bool:
     # v1.0.66: here only - what was just made is not fetched again
     if _find_here(relative) is not None:
         return True
+    # v1.0.299 (the owner: nothing sent while everything pauses): not
+    # kept - it is made again when it is needed
+    try:
+        from . import work_queue
+
+        if work_queue.paused_here():
+            return False
+    except Exception:  # noqa: BLE001 - not known: kept as always
+        pass
     base = root()
     error: Exception | None = None
     if base is not None and reachable(base):
@@ -629,13 +638,24 @@ def entries(base: Path | None = None) -> list[dict]:
     if base is None:
         return []
     out = []
+    # v1.0.340: what the index of before knows is not read again - a
+    # result is written once
+    known: dict = {}
+    try:
+        known = {entry["folder"]: entry for entry in json.loads(
+            (base / INDEX_JSON).read_text(encoding="utf-8"))}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     for kind in KINDS:
         for meta in sorted((base / kind).glob(f"*/*/{META}")):
-            try:
-                data = json.loads(meta.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            data["folder"] = meta.parent.relative_to(base).as_posix()
+            folder = meta.parent.relative_to(base).as_posix()
+            data = known.get(folder)
+            if data is None:
+                try:
+                    data = json.loads(meta.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+            data["folder"] = folder
             out.append(data)
     return out
 
@@ -729,6 +749,27 @@ def _after_adding() -> None:
     say_if_low()
 
 
+def tidy_and_index() -> None:
+    try:
+        tidy()
+    except Exception:  # noqa: BLE001 - tidying never breaks keeping
+        logger.debug(t("log_store_not_kept"), "tidy", exc_info=True)
+    write_index()
+
+
+def _alone() -> None:
+    """v1.0.340 (27 December: twelve times in five minutes the window
+    stood still while the index of the whole store was made beside it):
+    :func:`tidy_and_index` in a process of its own; it finds the store
+    through the environment, as every child does."""
+    import sys
+
+    from . import proc
+
+    proc.run([sys.executable, "-m", "modules.result_store"], timeout=3600,
+             cwd=str(Path(__file__).resolve().parents[1]))
+
+
 def index_if_due(now: float | None = None, wait: bool = False,
                  force: bool = False) -> bool:
     """Tidy the store and write its index in a thread of its own when
@@ -744,11 +785,10 @@ def index_if_due(now: float | None = None, wait: bool = False,
 
     def work() -> None:
         try:
-            try:
-                tidy()
-            except Exception:  # noqa: BLE001 - tidying never breaks keeping
-                logger.debug(t("log_store_not_kept"), "tidy", exc_info=True)
-            write_index()
+            if wait:
+                tidy_and_index()
+            else:
+                _alone()
         except Exception:  # noqa: BLE001
             logger.debug(t("log_store_not_kept"), "index", exc_info=True)
         finally:
@@ -870,7 +910,7 @@ def flush_pending(sources=None) -> int:
                     return moved
     if moved:
         logger.info(t("log_store_flushed"), moved, base)
-        write_index(base)
+        _INDEX["dirty"] = True              # v1.0.340: with its next turn
     return moved
 
 
@@ -911,3 +951,7 @@ def start_keeper(queue, legacy: Path | None = None,
                               daemon=True)
     _KEEPER["thread"] = thread
     thread.start()
+
+
+if __name__ == "__main__":
+    tidy_and_index()

@@ -304,6 +304,38 @@ per session.
 During the Whisper step the progress is shown (percentage and
 seconds processed).
 
+## Kate, the player
+
+Kate (`parts/kate`) is the karaoke player that belongs to KaraokeTool: a
+program for Windows (`app/`, made with Electron) with a queue, a screen
+of its own for a projector, a page for the phones of the guests and a
+second computer that can work the first. Behind it is a small site
+(`web/`, PHP and MariaDB) that KaraokeTool keeps up to date. She installs
+without administrator rights; Windows removes program, queue, settings
+and songs in one go.
+
+Building: `cd parts/kate/app`, `npm ci`, `npm run fonts`, `npm test`,
+`npm run build` (needs `makensis`). GitHub does the same for every tag
+`kate-*` (`.github/workflows/kate.yml`); an installer there comes from
+the code beside it and from nothing else.
+
+### Code signing policy
+
+The installers are not signed at the moment; Windows says so. Should they
+be signed later, this is where it is told by whom, with which certificate,
+and who approves a release. Until then the SHA-256 of every installer is
+in `kate.json` beside it.
+
+Committer, reviewer and approver: the owner of this repository.
+
+### Privacy
+
+Kate speaks with one site only: the one of the owner she is coupled to.
+It hears which songs were asked and sung and how the evening stands (the
+queue with the names somebody typed, gone after a day); never who asked
+for what in the counts. Without a coupling she sends nothing. There are
+no statistics, no advertisements and no other servers.
+
 ## Development
 
     venv\Scripts\python.exe -m pytest tests
@@ -588,6 +620,80 @@ itself.
 | 1.0.68 | **Karaoke CDs straight into videos (C.4).** The picture of the disc drawn into a video in our colours (singer colours for a duet), on a background of choice, with our own intro and smooth letters - no text read, no project; chosen in the test panel (some discs or all). The reader of the discs reads smoothed letters (fewer reading errors); tests that were interrupted go on in the order they ran. |
 | 1.0.69 | **Install after the own round, the program's memory, a meter for new rounds.** "Update after current..." (or a command file): the program finishes its own round, installs the newest zip and starts again, with the tests going on; it logs its own memory, shows where it sits when it grows and takes no rounds of its own when it holds too much; the first finished round of a new kind sets the expected time for every computer; helpers through the web site stay visible in the program. |
 | 1.0.70 | **Memory measured on Windows, CD tests in portions.** The memory watch logs the program's memory from the start (and how much of it Python's own objects hold); C.2/C.3/C.4 never put more than a portion of rounds out at once; the start installs the text reader; lyrics of a disc are looked up without "(Remix)", "(Clean Version)" and the like, and clean discs are spelled as the lyrics. |
+| 1.0.341 | **Kate is a program for Windows of her own; her database in the server's MariaDB; ready videos on a network folder or another disk.** |
+| 1.0.340 | **Nonsense of the language model seen and asked again; the store's index beside the program; the word most listeners heard.** |
+| 1.0.339 | **Kate, the karaoke player (web site, database on the server); K.1's rounds in portions.** |
+| 1.0.338 | **No answer of a helper stays unread; long songs laid in pieces; K.11 only copies songs that are in the film.** |
+| 1.0.337 | **Songs heard get times per line, word and syllable; two artists under one name are split; other videos read completely count as 100 %.** |
+| 1.0.336 | **The memory watch counts what stands on the disk (the Probook fell over three times).** |
+| 1.0.335 | **How sure the listeners were of each word, kept and tried in many ways with statistics (E.32); the title in what was heard; what is put aside in the root of the storage.** |
+| 1.0.334 | **Every move of a song is kept in the database; Parakeet where there is memory; the loop of the tests never stands still in a join.** |
+| 1.0.333 | **The listeners' models make room for the large language model.** |
+| 1.0.332 | **A computer never runs full; no extra lanes beside the language model; models only where the disk has room.** |
+| 1.0.331 | **C.19 counts what one of three listeners heard; Pav stays with C.16 while it runs; 35B on the fastest disk.** |
+| 1.0.330 | **Parakeet listens in C.19; small measurements go first.** |
+| 1.0.329 | **The loop of the tests watched; the large model on the fast disk; discs without a line read once.** |
+| 1.0.328 | **The lyrics sites asked at the pace of their location; loose mp3s and what was heard in the database.** |
+| 1.0.327 | **Lyrics only of the song asked for, and two agreeing sites lead; C.19 hears no song twice; listeners measured together against the lyrics.** |
+| 1.0.326 | **What a day of logs showed; more solved by the rules learned from the reviewers.** |
+| 1.0.325 | **K.16 waits only for the model's own task.** |
+| 1.0.324 | **K.16: the model takes only its own answer; slow listeners after the text.** |
+| 1.0.323 | **The time of a test with answers taken over in between.** |
+| 1.0.322 | **Priority begins at once; the time of a test without the answers that lay ready.** |
+| 1.0.321 | **Priority: C.16 leaves the card, the rest waits only while listening; the model sees every listener and the title.** |
+| 1.0.320 | **Priority no longer holds itself up; answers counted from one listing; waiting tests kept; one key pair; murmel v5 and v7 by name.** |
+| 1.0.319 | **The answers waiting looked up on the storage computer; names from the file names.** |
+| 1.0.318 | **Side parts found where they moved to; M.17 task fixed.** |
+| 1.0.317 | **CD-collection answers taken; priority pauses the rest; 35B waits for memory; murmel only where it may; M.17 parts per helper.** |
+| 1.0.316 | **Reviewers' answers taken at once (CDs and videos, a ledger); unreadable discs no longer to review.** |
+| 1.0.315 | **K.16: every listener of E.25, each its own text beside the song.** |
+| 1.0.314 | **K.16: the 9B model when the 35B does not fit; a song asked again is not fetched or heard again.** |
+| 1.0.313 | **K.16: a song with priority as .txt (heard, then the 35B model); K.14 skips and puts aside what we have, finds new songs of known artists.** |
+| 1.0.312 | **Models on the storage disk on Pav; daily backup to F: at 04:00; no false sleep messages; lyrics win after the Haiku review.** |
+| 1.0.311 | **Downloads at 02:00 (elsewhere 14:00); yt-dlp at every start and after errors; the monthly update check is Claude's; one-off tools gone.** |
+| 1.0.310 | **E.31: Qwen3.6 and Qwen4 35B-A3B on E.29's set; newer Qwen lines in the model check.** |
+| 1.0.309 | **YouTube: at most 450 downloads a day per location, all kinds together.** |
+| 1.0.308 | **C.16: runs by a real number of words; model and what is open in the helper's window.** |
+| 1.0.307 | **K.15: the Dutch songs of USDB we lack, from their own YouTube video.** |
+| 1.0.306 | **C.16: more 35B on the card while 9B collects.** |
+| 1.0.305 | **C.16C: no batches that give way at once; shorter batches for web helpers.** |
+| 1.0.304 | **Old work folders of rounds in %TEMP% cleared at every start of the helper and the program.** |
+| 1.0.303 | **E.30: UltraStar (USDB) with your own login, measured against the fixed yardsticks.** |
+| 1.0.302 | **C.16 with the Qwen models together (9B/35B on Pav in 2-hour runs, 9B/7B on the processors).** |
+| 1.0.301 | **Central hold for new helpers; whole-song separations need 10 GB; no crash windows; pause countdown; C.16 waits in a pause.** |
+| 1.0.300 | **Pav kept for C.16 only while C.16 runs; a test asked again at the end of its run begins again.** |
+| 1.0.299 | **Pause of everything for x minutes (default 60); helpers stay open and go on by themselves.** |
+| 1.0.298 | **E.25/E.27/E.28 go on when one way fails; Transformers pinned for Mini-Roformer; pip's words in the result.** |
+| 1.0.297 | **Tasks reach computers with a dash in their name; E.29 Qwen models together.** |
+| 1.0.296 | **Helpers ride out a share that is away; HF key by each helper's own key pair; queued tests no longer lost.** |
+| 1.0.295 | **Tests for the new models of the update check (E.25-E.28, rapid3_medium).** |
+| 1.0.294 | **Web-site publisher restarts itself when stuck; restart from afar while tests run.** |
+| 1.0.293 | **C.16 keeps going; K.12 two tries; idle karaoke watched; update prunes old files; C.21 lyrics by what was heard.** |
+| 1.0.292 | **K.12 fixed; fewer window stalls; Demucs for listening; karaoke versions kept and bettered when idle.** |
+| 1.0.291 | **Work handed out again: C.19 at once, tests apart, C.16-CPU gives way, helper copy retried.** |
+| 1.0.290 | **C.16 goes on; C.3 final rounds kept; E.17 alone; K.14 settings; dialect words.** |
+| 1.0.289 | **K.14: only carnival of here; carnival elsewhere to the folder nakijken.** |
+| 1.0.288 | **K.12 and K.14 begin at once beside the other tests.** |
+| 1.0.287 | **K.14: carnival songs from YouTube as mp3, weekly (private).** |
+| 1.0.286 | **Message lists back at the newest lines; clean helper installation with Python; helper logs daily.** |
+| 1.0.285 | **C.16 starts asking at once (no slow pass over the files answered before).** |
+| 1.0.284 | **C.20: songs without text on the screen listened to.** |
+| 1.0.283 | **Fewer "not answering"; no card task on an extra lane.** |
+| 1.0.282 | **E.24, the OCR proof.** What splitting letters, the lyrics and the word list each add. |
+| 1.0.281 | **murmel login from the settings; video_check.** |
+| 1.0.280 | **murmel where it can; C.19 laid again; V.1 in turn; M.5 fixed.** |
+| 1.0.279 | **Site numbers again; updates do not wait for listings.** |
+| 1.0.278 | **C.19 by the letters; C.16 not held by extra lanes.** Wrong lyrics recognised; one lyrics round a helper. |
+| 1.0.277 | **The model on Probook's processor.** Batches of words, towards two hours each. |
+| 1.0.276 | **C.16 finds its task; C.19 faster on processors.** |
+| 1.0.275 | **Own rounds of its own kinds.** C.18 no longer stopped by C.19 taking its lyrics rounds. |
+| 1.0.274 | **E.23 only when the question changed.** No two hours of Pav for the same measurement after every build. |
+| 1.0.273 | **C.18 and C.19 take turns.** The listening goes beside the fetching. |
+| 1.0.272 | **C.19 beside C.18.** The songs with lyrics listened to while the rest of the lyrics are fetched. |
+| 1.0.271 | **KaraFun tests private.** K.1/K.5/K.10/K.13 in the private part; C.16 finds its task of before; the lyrics sites per computer in sites.csv. |
+| 1.0.270 | **C.19: carnival songs listened to.** Roformer, Whisper and murmel per song; lyric words both hear are sure. |
+| 1.0.269 | **Dark mode, C.16.x, V.1.** Dark mode on by default; C.16 answers carry their subversion; E.23 first after an update; the other karaoke videos read per maker. |
+| 1.0.268 | **C.16 only new words, the model on the processor, C.18.** Pav: extra lanes under 133 % together; artist names as their files; discs without picture aside; carnival songs cleaned up. |
 | 1.0.267 | **Lyrics in time, C.3 beside C.11.** A site gets 60 s a song and is skipped for 30 min after it hung; C.3 and C.11 take turns; one extra lane a helper for lyrics. |
 | 1.0.266 | **C.16 asks neutrally.** As E.23 measured; the model one vote, settled only together with the second reader. |
 | 1.0.265 | **E.23 with the second reader.** The set keeps the second reader's word; E.18 only same song and language. |

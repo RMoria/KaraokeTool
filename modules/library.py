@@ -16,8 +16,8 @@ doorgevoerd".
 since v1.0.218 (the owner: "Voeg alle bestanden samen in de database en
 maak de juiste koppelingen") in these tables:
 
-* ``artist`` - once, with ``dutch`` (a Dutch artist makes every song of
-  his Dutch, :func:`settle`);
+* ``artist`` - once, with ``dutch`` (most of his known songs Dutch: the
+  others too, :func:`settle`);
 * ``song`` - a song once: its artist, title, language (and where that
   came from: ``disc`` - the register, ``artist`` - the rule), best kind;
 * ``file`` - every file that plays it, a row each: its kind
@@ -41,8 +41,10 @@ storage are compared with it by the computer of the storage (task
 :data:`CODE`. What was kept in files before comes in once with M.6
 (:mod:`modules.db_import`).
 
-Loose mp3s (a song asked for that has no karaoke version, fetched and
-transcribed) are a kind already; they come later.
+Loose mp3s (carnival, USDB, the songs with priority; v1.0.328) are the
+kind ``mp3``: a song of which only that is there has no karaoke version
+(:data:`KARAOKE`). What was heard in them is a ``reading`` too
+(:mod:`modules.heard_store`).
 """
 from __future__ import annotations
 
@@ -54,6 +56,7 @@ import threading
 import time
 import unicodedata
 from pathlib import Path, PureWindowsPath
+from typing import Sequence
 
 from .translations import t
 
@@ -65,11 +68,27 @@ KINDS = ("100", "cdg", "karafun", "video", "mp3")
 OWN_BACKGROUND = ("100", "cdg")
 #: The folders under the media on the storage and what they hold.
 READ_CD, READ_KF = "karaokecd_read", "karafun_read"
+#: v1.0.272 (the owner, 14 December: mp3s in the overviews only at 90 % or
+#: better): the carnival songs C.19 heard for 90 % or more, with their
+#: timing (``<name>.timing.json``).
+READ_MP3 = "carnaval_read"
 VIDEOS, CDS, KARAFUN, COLLECTION = ("karaokevideo", "karaokecd", "karafun",
                                     "cd_collectie")
+#: v1.0.328 (the owner, 25 December: the music files belong in the
+#: database, with the rest): the folders of loose songs - carnival (and
+#: what K.14 fetched per year), USDB (K.15), the songs with priority (K.16).
+MP3_FOLDERS = re.compile(r"(?i)^(?:carnaval_mp3|carnaval_20\d\d|usdb|"
+                         r"voorrang)$")
+#: In SQL on ``file``: the song has a karaoke version (100 %, a disc, a
+#: video, or a carnival song heard well), not only a loose mp3.
+KARAOKE = f"(kind != 'mp3' OR place = '{READ_MP3}')"
 VIDEO_SUFFIXES = (".mp4", ".mkv", ".avi", ".webm", ".mov", ".m4v")
 SOUND_SUFFIXES = (".mp3", ".m4a", ".ogg", ".flac", ".opus", ".wav")
 SKIP = ("_to_delete", "_backup")
+#: What is put aside, never deleted (:func:`aside_of`), and the folder of
+#: the songs on the storage.
+ASIDE = "_to_delete"
+MEDIA = "kt_media"
 #: v1.0.218: the library is the register itself - no list beside it.
 
 #: v1.0.218 (the owner, 3 December: everything in the database, with the
@@ -131,6 +150,10 @@ def connect(path: Path):
     for column, kind in _READING_ADDED:
         if column not in have:
             db.execute(f"ALTER TABLE reading ADD COLUMN {column} {kind}")
+    # v1.0.334: where a file that is gone went
+    if "moved_to" not in {row[1] for row in db.execute(
+            "PRAGMA table_info(file)")}:
+        db.execute("ALTER TABLE file ADD COLUMN moved_to TEXT DEFAULT ''")
     _from_before(db)
     return db
 
@@ -217,6 +240,10 @@ def kind_of(path) -> str | None:
         return "100" if suffix == ".cdg" else None
     if READ_KF in folders:
         return "100" if name.endswith(".timing.json") else None
+    if READ_MP3 in folders:
+        return "mp3" if name.endswith(".timing.json") else None
+    if suffix == ".mp3" and folders and MP3_FOLDERS.match(folders[-1]):
+        return "mp3"
     if suffix == ".cdg" and (CDS in folders or COLLECTION in folders):
         return "cdg"
     if suffix in VIDEO_SUFFIXES and VIDEOS in folders:
@@ -388,8 +415,55 @@ def artist_norm(name: str, aliases: dict | None = None) -> str:
     return aliases.get(key, key)
 
 
+#: v1.0.337 (the owner, 26 December, saw many "Cats": the band and the
+#: musical were one artist): two under one name, told apart by the title. ``config\\artiest_splitsen.txt``: "Cats | Memory;
+#: Mister Mistoffelees = Cats (musical)"; a line "Cats | * = The Cats"
+#: only gives the others their name.
+SPLIT = "artiest_splitsen.txt"
+_SPLIT: dict = {}
+
+
+def splits(config_dir) -> dict:
+    """``{"titles": {artist key: {title: name}}, "names": {artist key:
+    name}}``, read once per change of the file."""
+    path = Path(config_dir) / SPLIT
+    try:
+        stamp = path.stat().st_mtime
+        if _SPLIT.get("_at") == (str(path), stamp):
+            return _SPLIT["map"]
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return {"titles": {}, "names": {}}
+    found: dict = {"titles": {}, "names": {}}
+    for line in text.splitlines():
+        line = line.split("#", 1)[0]
+        left, sep, name = line.rpartition("=")
+        artist, bar, titles = left.partition("|")
+        name = " ".join(name.split())
+        if not sep or not bar or not name:
+            continue
+        key = artist_norm(artist.strip())
+        if titles.strip() == "*":
+            found["names"][key] = name
+        else:
+            found["names"][artist_norm(name)] = name
+            found["titles"].setdefault(key, {}).update(
+                {norm(title): name for title in titles.split(";")
+                 if norm(title)})
+    _SPLIT.clear()
+    _SPLIT.update({"_at": (str(path), stamp), "map": found})
+    return found
+
+
+def split_name(artist_key: str, title: str) -> str:
+    """The name of who sings ``title`` when two share this one, or ``""``."""
+    return splits(_config_dir())["titles"].get(artist_key, {}).get(
+        norm(title), "")
+
+
 def key_of(artist: str, title: str) -> str:
-    return f"{artist_norm(artist)} - {norm(title)}"
+    key = artist_norm(artist)
+    return f"{artist_norm(split_name(key, title) or key)} - {norm(title)}"
 
 
 def beside(path, names: set[str]) -> tuple[str, str]:
@@ -399,8 +473,8 @@ def beside(path, names: set[str]) -> tuple[str, str]:
     folder = str(path)[:len(str(path)) - len(_parts(path)[-1])]
     sound = next((folder + stem + suffix for suffix in SOUND_SUFFIXES
                   if stem + suffix in names), "")
-    timing = folder + stem + ".timing.json" \
-        if stem + ".timing.json" in names else ""
+    timing = next((folder + stem + end for end in (
+        ".timing.json", ".usdb.json") if stem + end in names), "")
     return sound, timing
 
 
@@ -475,6 +549,10 @@ def put(db, rows: list[list]) -> set:
         kind = kind_of(path)
         if kind is None:
             continue
+        # v1.0.337: a karaoke video that is not KaraFun's, read completely
+        # (V.1): its timing stands beside it
+        if kind == "video" and timing:
+            kind = "100"
         artist, title = names_of(path)
         if not title:
             continue
@@ -505,6 +583,8 @@ def put(db, rows: list[list]) -> set:
             # v1.0.237: "Title - Artist" - the song is known the right way
             artist, title = title, artist
             key = key_of(artist, title)
+        # v1.0.337: two under one name
+        artist = split_name(artist_norm(artist), title) or artist
         old = db.execute("SELECT song_key, kind, status FROM file WHERE "
                          "path=?", (path,)).fetchone()
         if old is None or old[2] != "present":
@@ -546,8 +626,8 @@ def settle(db, keys=None) -> None:
     """The songs of ``keys`` (all: ``None``) after their files changed:
     gone without files, their best kind, the doubles among their files,
     their language - the language the register (``discs``) has for most
-    of their files, and Dutch for every song of an artist who has a
-    Dutch one."""
+    of their files, and Dutch for the songs of a Dutch artist of which
+    nothing says it."""
     if keys is None:
         keys = [row[0] for row in db.execute("SELECT key FROM song")]
     order = {kind: number for number, kind in enumerate(KINDS)}
@@ -587,18 +667,24 @@ def settle(db, keys=None) -> None:
                        "IN ('text', 'llm') THEN language_from ELSE '' END "
                        "WHERE key=?",
                        (best, now, key))
-    # a Dutch artist: every song of his Dutch
+    # a Dutch artist: his songs of which nothing says the language are
+    # Dutch. v1.0.337 (26 December: one disc read as Dutch had made 71
+    # songs of the Eagles Dutch): most of his songs whose language is
+    # known, two at least - and what is known of a song stays
     dutch = {row[0] for row in db.execute(
-        "SELECT DISTINCT artist_key FROM song WHERE language IN "
-        "('nl', 'Dutch', 'dutch') AND language_from='disc'")}
+        "SELECT artist_key FROM song WHERE language != '' AND "
+        "language_from IN ('disc', 'text', 'llm') GROUP BY artist_key "
+        "HAVING SUM(language IN ('nl', 'Dutch', 'dutch')) >= 2 AND "
+        "2 * SUM(language IN ('nl', 'Dutch', 'dutch')) > COUNT(*)")}
     db.execute("UPDATE artist SET dutch=0 WHERE dutch=1")
+    db.execute("UPDATE song SET language='', language_from='' WHERE "
+               "language_from='artist'")
     for artist in dutch:
         if not artist:
             continue
         db.execute("UPDATE artist SET dutch=1 WHERE key=?", (artist,))
         db.execute("UPDATE song SET language='nl', language_from='artist' "
-                   "WHERE artist_key=? AND NOT (language='nl' AND "
-                   "language_from='disc')",
+                   "WHERE artist_key=? AND language=''",
                    (artist,))
     db.execute("DELETE FROM artist WHERE key NOT IN (SELECT artist_key "
                "FROM song)")
@@ -609,7 +695,7 @@ def settle(db, keys=None) -> None:
 # ---------------------------------------------------------------------------
 
 MERGE_CODE = "M.10"
-MERGE_RULES = 4
+MERGE_RULES = 6
 MERGE_STATE = "artists_merged.json"
 #: An artist this much smaller than one a letter or two from it is a
 #: misspelling of it.
@@ -632,6 +718,10 @@ def rekey(db, aliases: dict | None = None) -> dict:
         title = key.split(" - ", 1)[1] if " - " in key else key
         name = artists.get(artist_key) or artist_key
         new_artist = artist_norm(name, aliases)
+        # v1.0.337: two under one name
+        other = split_name(new_artist, title)
+        if other:
+            name, new_artist = other, artist_norm(other, aliases)
         new = f"{new_artist} - {title}"
         if new != key:
             moves[key] = (new, new_artist, in_order(name))
@@ -855,7 +945,10 @@ def typo_of(key: str, count: int, counts: dict, big: list,
     if len(key) < 6:
         return ""
     for other in big:
-        if other == key or counts.get(other, 0) < ratio * count or \
+        # v1.0.280 (14 December: an artist without a name stopped M.5
+        # with "string index out of range")
+        if not other or other == key or \
+                counts.get(other, 0) < ratio * count or \
                 other[0] != key[0] or abs(len(other) - len(key)) > 2 or \
                 frozenset((key, other)) in differ:
             continue
@@ -957,6 +1050,42 @@ def split_wrong(db, differ: set) -> dict:
     return counts
 
 
+_MC = re.compile(r"\bMc([a-z])")
+
+
+def best_names(db) -> int:
+    """v1.0.268 (the owner, 11 December: "Tim McGraw en Tim Mcgraw, kies 1
+    van de 2"): every artist under the name most of its files give it (the
+    most capitals when as many), "Mc" with a capital after it; how many
+    names changed."""
+    from collections import Counter
+
+    seen: dict = {}
+    for name, artist_key in db.execute(
+            "SELECT f.name, s.artist_key FROM file f JOIN song s ON "
+            "s.key = f.song_key"):
+        part = re.split(r"[\\/]", str(name or ""))[-1].split(" - ")[0]
+        part = part.strip()
+        if part and norm(part) == artist_key:
+            seen.setdefault(artist_key, Counter())[part] += 1
+    changed = 0
+    names = splits(_config_dir())["names"]
+    with db:
+        for key, name in db.execute("SELECT key, name FROM artist") \
+                .fetchall():
+            found = seen.get(key)
+            best = max(found.items(), key=lambda item: (
+                item[1], sum(c.isupper() for c in item[0])))[0] \
+                if found else str(name or "")
+            best = names.get(key) or best
+            best = _MC.sub(lambda m: "Mc" + m.group(1).upper(), best)
+            if best and best != name:
+                db.execute("UPDATE artist SET name=? WHERE key=?",
+                           (best, key))
+                changed += 1
+    return changed
+
+
 def merge_artists(context, db_path: Path | None = None,
                   force: bool = False) -> dict:
     """M.10, at the start once per :data:`MERGE_RULES`: the songs under
@@ -1014,6 +1143,8 @@ def merge_artists(context, db_path: Path | None = None,
                     encoding="utf-8")
             except OSError:
                 pass
+        # v1.0.268: the name as most of its files write it
+        counts["named"] = best_names(db)
         # v1.0.237: and "Title - Artist" turned the right way
         unturned = unturn(db)
         counts["turned"] = unturned["turned"]
@@ -1077,7 +1208,7 @@ def touch(*paths, db_path: Path | None = None) -> int:
             db = connect(path)
             try:
                 with db:
-                    rows, gone = [], []
+                    rows, gone, listed = [], [], {}
                     for item in wanted:
                         try:
                             info = os.stat(item)
@@ -1085,11 +1216,13 @@ def touch(*paths, db_path: Path | None = None) -> int:
                             gone.append(item)
                             continue
                         folder = Path(item).parent
-                        try:
-                            names = {entry.name for entry in
-                                     os.scandir(folder)}
-                        except OSError:
-                            names = set()
+                        if folder not in listed:
+                            try:
+                                listed[folder] = {entry.name for entry in
+                                                  os.scandir(folder)}
+                            except OSError:
+                                listed[folder] = set()
+                        names = listed[folder]
                         sound, timing = beside(item, names)
                         rows.append([item, info.st_size,
                                      round(info.st_mtime, 1), sound,
@@ -1102,6 +1235,114 @@ def touch(*paths, db_path: Path | None = None) -> int:
         logger.warning(t("log_library_failed"), exc)
         return 0
     return len(wanted)
+
+
+def aside_of(folder) -> Path:
+    """v1.0.335 (the owner, 26 December: what is put aside on the storage
+    lies in the root of it, or he cannot find it): ``_to_delete`` beside
+    ``kt_media`` for whatever lies in there; elsewhere under ``folder``."""
+    folder = Path(folder)
+    for part in (folder, *folder.parents):
+        if part.name.lower() == MEDIA:
+            return part.parent / ASIDE
+    return folder / ASIDE
+
+
+def move(source, target) -> Path:
+    """v1.0.334 (the owner, 26 December: where a song stands belongs with
+    the song in the database; what moves a file keeps it there): the file
+    moved and the register told (:func:`moved`). Every move of a song goes
+    through here."""
+    import shutil
+
+    source, target = Path(source), Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(source), str(target))
+    moved((source, target))
+    return target
+
+
+def moved(*pairs, db_path: Path | None = None) -> int:
+    """``(from, to)`` of files another moved: both looked at, and the old
+    place says where the file is now. How many of them the register knew."""
+    from . import case_rules, song_db
+
+    known = [(str(old), str(new)) for old, new in pairs
+             if kind_of(old) is not None]
+    touch(*[path for pair in pairs for path in pair], db_path=db_path)
+    path = Path(db_path) if db_path else \
+        song_db.path_of(case_rules.PROGRAM_CONFIG)
+    if not known or not path.exists():
+        return 0
+    count = 0
+    try:
+        with _LOCK:
+            db = connect(path)
+            try:
+                with db:
+                    for old, new in known:
+                        count += _went(db, old, new)
+            finally:
+                db.close()
+    except Exception as exc:  # noqa: BLE001 - the library, never the work
+        logger.warning(t("log_library_failed"), exc)
+    return count
+
+
+def _went(db, old: str, new: str) -> int:
+    done = db.execute("UPDATE file SET moved_to=? WHERE path=? AND "
+                      "status='gone'", (new, old)).rowcount
+    if done:
+        event(db, old, "moved", new)
+        # what was heard of a song goes by its name
+        if kind_of(old) == "mp3" and stem_of(old) != stem_of(new):
+            db.execute("UPDATE OR IGNORE reading SET name=? WHERE "
+                       "place='carnaval_heard' AND name=?",
+                       (f"{stem_of(new)}.json", f"{stem_of(old)}.json"))
+    return max(0, done)
+
+
+def now(path, db_path: Path | None = None) -> Path:
+    """Where the file that stood at ``path`` is now, as the register has
+    it (through every move); ``path`` itself when it knows of none."""
+    from . import case_rules, song_db
+
+    base = Path(db_path) if db_path else \
+        song_db.path_of(case_rules.PROGRAM_CONFIG)
+    at = str(path)
+    if not base.exists():
+        return Path(at)
+    try:
+        with _LOCK:
+            db = connect(base)
+            try:
+                for _step in range(10):
+                    row = db.execute("SELECT status, moved_to FROM file "
+                                     "WHERE path=?", (at,)).fetchone()
+                    if row is None or row[0] == "present" or not row[1]:
+                        break
+                    at = row[1]
+            finally:
+                db.close()
+    except Exception as exc:  # noqa: BLE001 - then where it was
+        logger.warning(t("log_library_failed"), exc)
+    return Path(at)
+
+
+def went_where(gone, new: Sequence[Sequence], known: dict) -> dict:
+    """v1.0.334: files moved outside the program (by hand, by a helper):
+    gone from one folder and new, with the same name and size, in one other:
+    ``{old: new}``."""
+    fresh: dict = {}
+    for row in new:
+        fresh.setdefault((_parts(row[0])[-1].lower(), row[1]),
+                         []).append(row[0])
+    out = {}
+    for old in gone:
+        found = fresh.get((_parts(old)[-1].lower(), known[old][0])) or []
+        if len(found) == 1:
+            out[old] = found[0]
+    return out
 
 
 def paths_under(folder, kinds, db_path: Path | None = None
@@ -1206,6 +1447,8 @@ def _sync(context, cancelled) -> dict:
                                phase=t("m5_putting"))
             with db:
                 touched = put(db, new) | drop(db, gone)
+                for old, there in went_where(gone, new, known).items():
+                    _went(db, old, there)
                 settle(db, touched)
             counts = {"files": len(files), "new": len(new),
                       "gone": len(gone)}
@@ -1233,6 +1476,15 @@ def keep_in_step(context) -> threading.Thread:
     """At the start, beside the window: :func:`sync` once; then (v1.0.218)
     what was kept in files brought in, once (M.6)."""
     def work() -> None:
+        # v1.0.279 (the owner, 14 December: the site's overview stood at
+        # 04:48 - its publishing came after the listing, which waited
+        # hours for Pav): the numbers to the site first, beside the rest
+        try:
+            from . import site_stats
+
+            site_stats.keep_publishing(context)
+        except Exception:  # noqa: BLE001 - a page, never the library
+            pass
         try:
             # v1.0.246: the register of before the night of 8 December
             # back first (once, when it is empty)
@@ -1240,6 +1492,11 @@ def keep_in_step(context) -> threading.Thread:
 
             register_restore.run(context)
             sync(context)
+            # v1.0.328: what C.19 heard, into the register (once)
+            from . import heard_store
+
+            heard_store.bring_in(Path(context.paths.root) / "nakijken" /
+                                 "carnaval" / "timing")
             from . import db_import
 
             db_import.run(context)
@@ -1256,6 +1513,10 @@ def keep_in_step(context) -> threading.Thread:
             from . import llm_undo
 
             llm_undo.run(context)
+            # v1.0.268: the discs without picture aside (M.15)
+            from . import no_graphics
+
+            no_graphics.run(context)
             # v1.0.229: the songs without a language, from their text
             from . import song_language
 
@@ -1268,10 +1529,6 @@ def keep_in_step(context) -> threading.Thread:
             from . import lyrics_versions
 
             lyrics_versions.keep_measured(context)
-            # v1.0.223: the numbers of the songs to the web site
-            from . import site_stats
-
-            site_stats.keep_publishing(context)
         except Exception:  # noqa: BLE001 - the library, never the program
             logger.exception(t("log_library_failed"), "-")
             from . import test_board

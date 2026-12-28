@@ -28,6 +28,7 @@ from typing import Sequence
 import numpy as np
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +193,6 @@ def _heard(voice: Path, language: str, work: Path, stop) -> list[str]:
 
 def run_round(job: dict, queue, stop) -> dict:
     """One song: its voice by difference and by Demucs, each heard."""
-    import tempfile
 
     from . import ffmpeg, separation, whisper
     from .local_copy import fetched
@@ -200,8 +200,7 @@ def run_round(job: dict, queue, stop) -> dict:
     payload = job["payload"]
     began = time.monotonic()
     with fetched(queue.root, job["id"], [payload["folder"]]) as (folder,), \
-            tempfile.TemporaryDirectory(prefix="kt_diff_",
-                                        ignore_cleanup_errors=True) as work:
+            temp_tidy.work_dir("kt_diff_") as work:
         folder, work = Path(folder), Path(work)
         original = next(iter(sorted(folder.glob("original.*"))), None)
         karaoke = next(iter(sorted(folder.glob("karaoke.*"))), None)

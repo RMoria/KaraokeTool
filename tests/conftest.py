@@ -34,6 +34,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.append(str(Path(__file__).resolve().parents[1] / "tools"))
 
 #: The user's own documents folder. Nothing the suite does may reach it.
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -50,7 +51,9 @@ _REDIRECTED = (
     ("modules.test_panel", "REPORT_DIR", "verslagen"),
     ("modules.test_history", "HISTORY_FILE", "testhistorie.json"),
     ("modules.versions", "VERSION_LOG", "pakketversies.json"),
-    ("modules.versions", "UPDATE_FILE", "updates.json"),
+    ("modules.test_board", "PACE_FILE", "board_pace.json"),
+    ("modules.open_words", "RULES_FILE", "learned_rules.json"),
+    ("modules.cdg_watch", "TRIED_FILE", "cdg_watch_tried.json"),
 )
 
 
@@ -340,3 +343,20 @@ def _no_runs_left():
 
     work_queue.ENDED_RUNS.clear()
     work_queue.ACTIVE_RUNS.clear()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_e23_after_update():
+    """v1.0.288: a window of a test asks E.23 after an update five seconds
+    after it stands (:meth:`modules.gui.MainWindow._e23_after_update`);
+    when its timer went off in a later test, E.23 ran and wrote the real
+    test history (15 December). In the suite it never asks."""
+    try:
+        from modules import gui
+    except ImportError:                          # pragma: no cover - no Qt
+        yield
+        return
+    before = gui.MainWindow._e23_after_update
+    gui.MainWindow._e23_after_update = lambda self: None
+    yield
+    gui.MainWindow._e23_after_update = before

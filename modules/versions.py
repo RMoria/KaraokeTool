@@ -7,14 +7,10 @@ installed BEFORE the odd thing happened, so this runs at every start and
 costs nothing: reading version numbers is a dictionary lookup, no network
 and no imports of the heavy packages themselves.
 
-Two separate things live here, deliberately not mixed up:
-
-* the STAMP - what is installed right now, appended to a history file
-  the moment it differs from the previous entry. No network, always on.
-* the UPDATE CHECK - what COULD be newer. That one does need the network
-  and pip, so it does not run in the program at all: the launcher starts
-  it in the background and it writes its answer to a file. The program
-  only reads that file, and therefore never waits for it.
+The STAMP - what is installed right now, appended to a history file the
+moment it differs from the previous entry. No network, always on.
+v1.0.311: what COULD be newer is no longer asked by the program (the
+launcher asked pip before): that is a monthly task of Claude.
 
 The history is the part that matters. A list of "on 3 August torch went
 from 2.3.0 to 2.4.0" turns "it suddenly sounds different" from a hunch
@@ -47,11 +43,6 @@ SEPARATE_ENV = {"audio-separator": "audio_separator"}
 #: Where the history goes. A constant so a test can move it aside.
 VERSION_LOG = Path(__file__).resolve().parents[1] / "docs" / "pakketversies.json"
 
-#: Where the launcher leaves the outcome of its update check.
-UPDATE_FILE = Path(__file__).resolve().parents[1] / "docs" / "updates.json"
-
-#: An update report older than this says nothing about today.
-UPDATE_MAX_AGE_DAYS = 14
 
 
 def _separate_env_version(name: str) -> str:
@@ -172,81 +163,3 @@ def stamp(app_version: str, path: Path | None = None) -> list[str]:
     if changes:
         logger.info(t("log_versions_changed"), "; ".join(changes))
     return changes
-
-
-# -- the update check, which the launcher runs and the program reads -----
-
-def outdated_from_pip(payload: str) -> list[dict]:
-    """The packages we follow, out of ``pip list --outdated --format=json``.
-
-    Kept apart from the running of pip so this half can be tested
-    without a network, and so the parsing is not repeated in the tool.
-    """
-    try:
-        data = json.loads(payload or "[]")
-    except json.JSONDecodeError:
-        return []
-    wanted = {name.lower() for name in PACKAGES}
-    return sorted(
-        ({"name": str(item.get("name", "")),
-          "current": str(item.get("version", "")),
-          "latest": str(item.get("latest_version", ""))}
-         for item in data if isinstance(item, dict)
-         and str(item.get("name", "")).lower() in wanted),
-        key=lambda item: item["name"].lower())
-
-
-def write_update_report(found: list[dict], path: Path | None = None,
-                        when: str = "") -> Path:
-    """Leave the outcome where the program can read it."""
-    path = path or UPDATE_FILE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(
-        {"when": when or datetime.now(timezone.utc).isoformat(
-            timespec="seconds"),
-         "outdated": list(found)}, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8")
-    return path
-
-
-def pending_updates(path: Path | None = None, now: datetime | None = None,
-                    max_age_days: int = UPDATE_MAX_AGE_DAYS) -> list[dict]:
-    """Updates the launcher found, if the report is still recent.
-
-    An old report is silently treated as no report. Saying "there is an
-    update" on the strength of a file from six weeks ago is worse than
-    saying nothing: it is advice that has already been followed or has
-    long since been overtaken.
-    """
-    path = path or UPDATE_FILE
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
-    if not isinstance(data, dict):
-        return []
-    try:
-        written = datetime.fromisoformat(str(data.get("when", "")))
-    except ValueError:
-        return []
-    moment = now or datetime.now(timezone.utc)
-    if written.tzinfo is None:
-        written = written.replace(tzinfo=timezone.utc)
-    if (moment - written).days > max_age_days:
-        return []
-    return [item for item in (data.get("outdated") or ())
-            if isinstance(item, dict)]
-
-
-def report_pending(path: Path | None = None) -> list[dict]:
-    """Log the updates the launcher found, so they land in the log window."""
-    from .translations import t
-
-    found = pending_updates(path)
-    if found:
-        logger.info(t("log_updates_available"), ", ".join(
-            f"{item['name']} {item['current']} -> {item['latest']}"
-            for item in found))
-    return found

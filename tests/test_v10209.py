@@ -6,7 +6,6 @@ import json
 import types
 
 from modules import download_route as dr
-from modules import model_updates as mu
 
 
 def test_a_limit_holds_its_address_for_the_day(tmp_path) -> None:
@@ -100,30 +99,6 @@ def test_the_karafun_download_goes_on_elsewhere() -> None:
     assert "download_route.hit(config_dir, download_route.YOUTUBE" in text
     assert "download_route.elsewhere(context, rest, FORMAT, stop, place)" \
         in text
-
-
-def test_a_newer_model_is_said_not_fetched(tmp_path) -> None:
-    cache = tmp_path / "hub"
-    for name, revision in (("models--Systran--faster-whisper-large-v3",
-                            "aaa111"), ("models--org--same", "bbb222")):
-        (cache / name / "refs").mkdir(parents=True)
-        (cache / name / "refs" / "main").write_text(revision)
-    assert mu.local_models(cache) == {
-        "Systran/faster-whisper-large-v3": "aaa111", "org/same": "bbb222"}
-
-    def get(url):
-        return json.dumps({"sha": "bbb222" if "org/same" in url
-                           else "ccc333"})
-
-    config = tmp_path / "config"
-    config.mkdir()
-    newer = mu.look(config, cache, get, now=200000.0)
-    assert newer == [{"model": "Systran/faster-whisper-large-v3",
-                      "here": "aaa111", "there": "ccc333"}]
-    assert mu.look(config, cache, get, now=201000.0) is None  # once a day
-    assert (cache / "models--Systran--faster-whisper-large-v3" / "refs" /
-            "main").read_text() == "aaa111"                  # untouched
-
 
 def test_an_extra_lane_starts_without_a_check_of_the_versions() -> None:
     from pathlib import Path

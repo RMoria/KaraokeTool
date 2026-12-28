@@ -45,11 +45,11 @@ def test_a_line_votes_per_word() -> None:
 
 
 def test_the_reader_has_no_corrections_any_more() -> None:
-    from modules import karafun_check, language_packs, video_learning
+    from modules import video_check, language_packs, video_learning
     from modules import video_lyrics
 
     assert not hasattr(video_lyrics, "corrected")
-    assert not hasattr(karafun_check, "learn_pairs")
+    assert not hasattr(video_check, "learn_pairs")
     assert not hasattr(language_packs, "safe_corrections")
     settings = video_learning.settings_from(
         {"corrections": [["the", "che"]], "ignore": ["karafun"]})
@@ -58,7 +58,7 @@ def test_the_reader_has_no_corrections_any_more() -> None:
     state = {"corrections": [["a", "b"]]}
     assert video_learning.learn_words([], state) == {"ignore": 0}
     assert "corrections" not in state
-    assert karafun_check.READ_VERSION == "3"
+    assert video_check.READ_VERSION == "3"
 
 
 def test_a_word_outside_the_lyrics_needs_the_reader_to_agree() -> None:
@@ -94,6 +94,12 @@ def test_k5_judges_a_video_against_its_lyrics() -> None:
 
 
 def test_c2_and_e12_went() -> None:
+    import os as _os
+
+    import pytest as _pytest
+
+    if _os.environ.get("KT_NO_PRIVATE"):
+        _pytest.skip("v1.0.271: the KaraFun tests are private")
     from modules import cdg_survey, experiments
 
     root = Path(__file__).resolve().parents[1]
@@ -187,7 +193,7 @@ def test_open_words_go_to_the_task_and_come_back(tmp_path,
 
 def test_the_task_settles_a_video_word_among_what_was_offered(
         tmp_path, monkeypatch) -> None:
-    from modules import karafun_check, open_words
+    from modules import video_check, open_words
 
     monkeypatch.setattr(open_words, "AGREE_LEAST", 1)        # v1.0.141
 
@@ -203,15 +209,15 @@ def test_the_task_settles_a_video_word_among_what_was_offered(
         "covered_enough": True, "complete": ""}}
     videos = tmp_path / "karaokevideo"
     place = open_words.home(tmp_path)
-    assert karafun_check.with_task(videos, "karafun/A - B.mp4", found) == 0
+    assert video_check.with_task(videos, "karafun/A - B.mp4", found) == 0
     assert (place / "open" / "video_A - B.json").exists()
     (place / "answers" / "video_A - B.json").write_text(
         '{"answers": {"3.00:1": {"choice": "nothing offered"}}}',
         encoding="utf-8")
-    assert karafun_check.with_task(videos, "karafun/A - B.mp4", found) == 0
+    assert video_check.with_task(videos, "karafun/A - B.mp4", found) == 0
     (place / "answers" / "video_A - B.json").write_text(
         '{"answers": {"3.00:1": {"choice": "the"}}}', encoding="utf-8")
-    assert karafun_check.with_task(videos, "karafun/A - B.mp4", found) == 1
+    assert video_check.with_task(videos, "karafun/A - B.mp4", found) == 1
     assert lines[0]["words"][1]["text"] == "the"
     assert found["numbers"]["complete"] == "yes"
     assert not (place / "open" / "video_A - B.json").exists()

@@ -53,6 +53,7 @@ import time
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -346,9 +347,9 @@ def song_key(name: str) -> str:
 def karafun_read_discs(discs: Path) -> list[Path]:
     """KaraFun videos read completely (``karafun_read``, with their
     timing and music)."""
-    from . import karafun_check
+    from . import video_check
 
-    folder = karafun_check.read_folder(Path(discs).parent)
+    folder = video_check.read_folder(Path(discs).parent)
     if not folder.is_dir():
         return []
     # v1.0.87: K.1 keeps only the sound with the timing (v1.0.111: as it
@@ -357,7 +358,7 @@ def karafun_read_discs(discs: Path) -> list[Path]:
              if p.suffix.lower() in (".mp4", ".mkv", ".avi", ".webm")
              and is_own(p) and audio_of(p) is not None}
     found.update({p.stem: p for p in folder.iterdir()
-                  if p.suffix.lower() in karafun_check.SOUND_SUFFIXES
+                  if p.suffix.lower() in video_check.SOUND_SUFFIXES
                   and is_own(p)})
     return sorted(found.values())
 
@@ -582,7 +583,6 @@ def settings_for(context, profile: dict):
 def run_round(job: dict, queue, stop) -> dict:
     """One disc into a video, here; the video is left beside the
     queue."""
-    import tempfile
     import time
 
     from . import cdg, cdg_render
@@ -598,8 +598,7 @@ def run_round(job: dict, queue, stop) -> dict:
             if "background" in names else ""
         look.font_path = str(folder / names["font"]) \
             if "font" in names else ""
-        with tempfile.TemporaryDirectory(prefix="kt_cdgvideo_",
-                                         ignore_cleanup_errors=True) as here:
+        with temp_tidy.work_dir("kt_cdgvideo_") as here:
             local = Path(here) / "video.mp4"
             try:
                 if payload.get("mode") == "own":

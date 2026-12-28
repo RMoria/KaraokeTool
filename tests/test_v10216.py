@@ -61,10 +61,10 @@ def samples(cpu, gpu):
 
 
 def test_never_processor_and_card_both_at_full() -> None:
-    # the card busy: above HOT_CPU an extra lane goes, none comes
+    # v1.0.268: processor and card together under 133 %
     assert extra_lanes.decide(samples(80, 90), 2, 10, 8) == -1
-    assert extra_lanes.decide(samples(30, 90), 1, 10, 8) == 0
-    # the card idle: as before
+    assert extra_lanes.decide(samples(50, 90), 1, 10, 8) == -1
+    assert extra_lanes.decide(samples(25, 20), 1, 10, 8) == 1
     assert extra_lanes.decide(samples(30, 0), 1, 10, 8) == 1
     assert extra_lanes.decide(samples(80, 0), 2, 10, 8) == 0
 

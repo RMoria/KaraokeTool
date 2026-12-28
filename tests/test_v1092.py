@@ -84,9 +84,9 @@ def test_only_the_unsure_stretches_are_read_again(monkeypatch) -> None:
 
 
 def test_measure_again_looks_again_in_k1() -> None:
-    from modules import karafun_check, video_trial
+    from modules import video_check, video_trial
 
-    assert 'payload["again"] = again' in inspect.getsource(karafun_check.run)
+    assert 'payload["again"] = again' in inspect.getsource(video_check.run)
     assert "again=again" in inspect.getsource(video_trial.run_round)
 
 

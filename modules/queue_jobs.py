@@ -18,7 +18,10 @@ def handlers() -> dict[str, Callable]:
     from . import diagnose, shared_work, stem_trial, video_trial
     from . import ocr_experiment, video_experiment, video_learning
     from . import cdg_survey, cdg_videos, pc_compare, video_on_original
-    from . import aligners, difference, karafun_check, murmel_trial
+    from . import aligners, carnaval_listen, difference, video_check, \
+        murmel_trial, karaoke_better
+    from . import dutch_listeners, heard_timing, separation_new
+    from . import sure_trial, torch_new
     from . import cdg_parseq_check, ocr_together, video_parseq_check
     from . import karafun_colour_check, storage_host
 
@@ -57,8 +60,20 @@ def handlers() -> dict[str, Callable]:
             aligners.JOB_KIND: aligners.run_round,
             # v1.0.99: experiment E.10, murmel-flash against Whisper
             murmel_trial.JOB_KIND: murmel_trial.run_round,
+            # v1.0.295: the trials of the update check (E.25, E.27, E.28)
+            dutch_listeners.JOB_KIND: dutch_listeners.run_round,
+            separation_new.JOB_KIND: separation_new.run_round,
+            # v1.0.335: the listeners with their certainty (E.32)
+            sure_trial.JOB_KIND: sure_trial.run_round,
+            # v1.0.337: the lyrics laid on the voice (E.33)
+            heard_timing.JOB_KIND: heard_timing.run_round,
+            torch_new.JOB_KIND: torch_new.run_round,
+            # v1.0.270: C.19, the carnival songs listened to
+            carnaval_listen.JOB_KIND: carnaval_listen.run_round,
+            # v1.0.292: a better karaoke version when nothing else waits
+            karaoke_better.JOB_KIND: karaoke_better.run_round,
             # v1.0.99: K.1's finishing on the helpers
-            karafun_check.FINISH_KIND: karafun_check.run_finish_round,
+            video_check.FINISH_KIND: video_check.run_finish_round,
             # v1.0.148: experiment E.13, the text readers together
             ocr_together.JOB_KIND: ocr_together.run_round,
             # v1.0.152: C.10, the discs at 100 % read with PARSeq

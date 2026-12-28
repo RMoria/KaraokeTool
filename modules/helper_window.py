@@ -80,9 +80,11 @@ def _left(seconds) -> str:
         if hours else t("duration_minutes").format(minutes=minutes)
 
 
-CHIP_BUSY = ("background:#f2c200; border:1px solid #c9a400;"
+CHIP_BUSY = ("background:#f2c200; color:#111111;"
+             " border:1px solid #c9a400;"
              " border-radius:8px; padding:1px 6px;")
-CHIP_IDLE = ("background:#d9d9d9; border:1px solid #b5b5b5;"
+CHIP_IDLE = ("background:#d9d9d9; color:#111111;"
+             " border:1px solid #b5b5b5;"
              " border-radius:8px; padding:1px 6px; color:#333;")
 
 
@@ -106,7 +108,13 @@ def lane_block(lane: str, status: dict, now: float | None = None
 
     progress = lane_chip_text(lane, status, now)
     if str(status.get("state") or "") == "working":
-        return f"{lane_label(lane)}  {progress}".rstrip(), True
+        # v1.0.317 (the owner, 24 December): what the round uses and when
+        # it began
+        extra = " · ".join(part for part in (
+            ", ".join(status.get("uses") or ()), began_at(status)) if part)
+        return " ".join(part for part in (
+            lane_label(lane), progress, f"[{extra}]" if extra else "")
+            if part).rstrip(), True
     if extra_lanes.is_extra(lane):
         return "", False
     state = str(status.get("state") or "")
@@ -149,6 +157,17 @@ def colour_of(status: dict) -> str:
         if kind.startswith(start):
             return colour
     return "#eeeeee" if kind else ""
+
+def began_at(status: dict) -> str:
+    """v1.0.317: when the round began, as the clock says it."""
+    import time as _time
+
+    since = status.get("since")
+    if not isinstance(since, (int, float)):
+        return ""
+    return t("helper_since").format(
+        at=_time.strftime("%H:%M", _time.localtime(float(since))))
+
 
 def lane_chip_text(lane: str, status: dict, now: float | None = None) -> str:
     """v1.0.105 (the owner: the progress of the running round, not the
@@ -251,6 +270,11 @@ class HelperWindow(QWidget):
         self._log.setReadOnly(True)
         self._log.setMaximumBlockCount(MAX_LINES)
         outer.addWidget(self._log, stretch=1)
+        # v1.0.286: back at the newest lines after five minutes without
+        # scrolling
+        from . import scroll_home
+
+        scroll_home.follow(self._log)
         self._boxes: dict[str, QCheckBox] = {}
         if options is not None:
             parts = QHBoxLayout()
@@ -279,6 +303,14 @@ class HelperWindow(QWidget):
             keep_awake.taken_over()
             awake.toggled.connect(self._awake_changed)
             parts.addWidget(awake)
+            # v1.0.269 (the owner: the dark mode on and off with the other
+            # settings of the helper)
+            from . import dark_mode
+
+            dark = QCheckBox(t("dark_mode"))
+            dark.setChecked(dark_mode.is_on(self._awake_home))
+            dark.toggled.connect(self._dark_changed)
+            parts.addWidget(dark)
         # v1.0.102 (the owner): per lane a block with how far its round is
         # and the time left, behind the ticks
         # v1.0.114 (the owner): a block per lane - the extra lanes too,
@@ -341,6 +373,14 @@ class HelperWindow(QWidget):
         self._status_every = 0
 
     # -- what happens --------------------------------------------------------
+
+    def _dark_changed(self, on: bool) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        from . import dark_mode
+
+        dark_mode.remember(self._awake_home, on)
+        dark_mode.apply(QApplication.instance(), on)
 
     def _awake_changed(self, on: bool) -> None:
         from . import keep_awake
@@ -434,6 +474,13 @@ class HelperWindow(QWidget):
             self._table.setItem(row, 1, QTableWidgetItem(
                 t(f"helper_state_{state}") if state != "-" else "-"))
             label = str(status.get("job") or "")
+            if state == "working":
+                # v1.0.317: what it uses, since when
+                extra = " · ".join(part for part in (
+                    ", ".join(status.get("uses") or ()), began_at(status))
+                    if part)
+                if extra:
+                    label += f"  [{extra}]"
             if left:
                 label += f"  ({t('helper_left').format(left=left)})"
             item = QTableWidgetItem(label)
@@ -444,6 +491,7 @@ class HelperWindow(QWidget):
                 from PySide6.QtGui import QBrush, QColor
 
                 item.setBackground(QBrush(QColor(colour)))
+                item.setForeground(QBrush(QColor("#111111")))
             self._table.setItem(row, 2, item)
             self._show_chip(lane, status)
         self._hide_gone_chips()
@@ -654,6 +702,9 @@ def run(title: str, lanes, status_of, lines, finish, stop_now,
     _own_taskbar_icon()
     app = QApplication.instance() or QApplication([])
     app.setWindowIcon(icon())
+    from . import dark_mode
+
+    dark_mode.apply(app, dark_mode.is_on(settings_home))
     window = HelperWindow(title, lanes, status_of, lines, finish, stop_now,
                           finished, remove, ended, options, stop_before,
                           settings_home, finishing)

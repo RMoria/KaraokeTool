@@ -36,6 +36,7 @@ import time
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -124,13 +125,12 @@ def word_suggestions(items: list[dict], run=None) -> tuple[list, dict]:
     """Word's suggestions for the readings of each item, in its language;
     ``([[suggestion...] per item], {language number: has a dictionary})``.
     Without Word (not Windows, not installed): nothing."""
-    import tempfile
 
     asked = [{"lang": WORD_LANGUAGES.get(item.get("language") or "en",
                                          1033),
               "words": [w.replace("?", "") for w in item["readings"]]}
              for item in items]
-    with tempfile.TemporaryDirectory(prefix="kt_word_") as folder:
+    with temp_tidy.work_dir("kt_word_") as folder:
         script = Path(folder) / "word.ps1"
         given, back = Path(folder) / "in.json", Path(folder) / "out.json"
         script.write_text(_POWERSHELL, encoding="utf-8-sig")

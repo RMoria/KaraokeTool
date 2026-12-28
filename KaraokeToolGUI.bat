@@ -346,15 +346,6 @@ echo Everything above is also in %LOG%
 timeout /t 5 >nul
 
 :start_app
-rem Look for updates (B444). In the BACKGROUND and without a window:
-rem pip has to go onto the network and that may never hold up the start.
-rem The script decides for itself whether its turn has come (once a day at
-rem most) and writes its answer to docs\updates.json; the app reads that on
-rem the NEXT start and puts it in the log window.
-if exist "%VENV%\Scripts\pythonw.exe" (
-    start "" /b "%VENV%\Scripts\pythonw.exe" tools\check_updates.py
-)
-
 rem Start windowless through pythonw so this window closes at once; the
 rem activity is visible in the GUI and in logs\. Falls back to python.exe.
 if exist "%VENV%\Scripts\pythonw.exe" (

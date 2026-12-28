@@ -660,16 +660,16 @@ def run(context, report, cancelled) -> str:
     queue = work_queue.queue_for(context).ensure()
     # v1.0.107 (the owner, 3 November: K.1 learns on the KaraFun videos;
     # 1.5.21 leaves them to it): 1.5.21 reads the other karaoke videos
-    from . import karafun_check
+    from . import video_check
 
     try:
         makers = video_makers.load(queue)
     except Exception:  # noqa: BLE001 - the makers are a help
         makers = {}
     videos = [video for video in list_videos(folder)
-              if not karafun_check.is_karafun(video_key(folder, video),
+              if not video_check.is_karafun(video_key(folder, video),
                                               makers)
-              and karafun_check.FOLDER not in Path(
+              and video_check.FOLDER not in Path(
                   video_key(folder, video)).parts]
     if not videos:
         return t("video_trial_no_folder").format(folder=folder)
@@ -887,10 +887,10 @@ VARIANTS = ("all", "none", "no_vote") + tuple(
 
 def corrected_coverage(read, reference) -> dict | None:
     """v1.0.107: what 1.5.21 finds of the lyrics once the words read are
-    put right the way K.1 does (:func:`modules.karafun_check.check`: the
+    put right the way K.1 does (:func:`modules.video_check.check`: the
     sites' vote, split words, the steps against the lyrics); v1.0.112:
     per :data:`VARIANTS`, so the report shows what each step does."""
-    from . import karafun_check, language_packs, text_check
+    from . import video_check, language_packs, text_check
 
     try:
         language = language_packs.detect(" ".join(reference.lines))
@@ -900,7 +900,7 @@ def corrected_coverage(read, reference) -> dict | None:
         for variant in VARIANTS:
             off = set(text_check.STEPS) if variant == "none" else \
                 {variant[3:]} if variant[3:] in text_check.STEPS else set()
-            found = karafun_check.check(
+            found = video_check.check(
                 read, reference, lexicon, off=off,
                 vote=variant not in ("none", "no_vote"))["numbers"]
             if not found.get("reference_lines"):

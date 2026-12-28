@@ -66,22 +66,3 @@ def test_no_builtin_is_shadowed_and_called_in_the_same_scope() -> None:
             if both:
                 clashes.append(f"{path.name}:{func.name} {sorted(both)}")
     assert not clashes, f"builtin shadowed and called: {clashes}"
-
-
-def test_migration_renames_folders_ending_in_origineel() -> None:
-    """B304: the migration only renamed folders called exactly "origineel",
-    so ``demucs_stems_origineel`` stayed behind in five projects and Demucs
-    re-ran needlessly (minutes per song)."""
-    script = TOOLS / "migrate_b299.py"
-    if not script.exists():
-        return
-    namespace: dict = {}
-    exec(compile(script.read_text(encoding="utf-8"), str(script), "exec"),
-         namespace)
-    target = namespace["dir_target_name"]
-    assert target("origineel") == "original"
-    assert target("demucs_stems_origineel") == "demucs_stems_original"
-    assert target("talen") == "languages"
-    assert target("diagnostiek") == "diagnostics"
-    assert target("output") is None          # untouched
-    assert target("original") is None        # already converted

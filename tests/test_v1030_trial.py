@@ -187,7 +187,7 @@ def test_a_trial_runs_from_video_to_report(tmp_path: Path) -> None:
     pages = {
         "songteksten.net/search": "<a href='/lyric/1/2/some-singer/"
                                   "give-me-a-moment.html'>Give me a "
-                                  "moment</a>",
+                                  "moment - Some Singer</a>",
         "songteksten.net/lyric": "<div>" + "<br>".join(song) + "</div>",
     }
 

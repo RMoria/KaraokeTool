@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from modules import cdg_videos, from_hundred, karafun_check
+from modules import cdg_videos, from_hundred, video_check
 from modules import lyrics_fetch as lf
 
 
@@ -136,13 +136,13 @@ def test_the_100_percent_songs_are_found_with_m4a_and_opus(tmp_path) -> None:
 
 def test_a_better_video_replaces_the_old_set_only_at_100(
         tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(karafun_check, "keep_sound",
+    monkeypatch.setattr(video_check, "keep_sound",
                         lambda video, folder, stem: (
                             folder / f"{stem}.opus").write_bytes(b"new")
                         and folder / f"{stem}.opus")
     videos = tmp_path / "karaokevideo"
     (videos / "karafun").mkdir(parents=True)
-    done = karafun_check.read_folder(videos)
+    done = video_check.read_folder(videos)
     done.mkdir()
     for name in ("A - B.mp3", "A - B.txt", "A - B.timing.json"):
         (done / name).write_text("old")
@@ -151,24 +151,24 @@ def test_a_better_video_replaces_the_old_set_only_at_100(
     lines = [{"text": "la", "appear": 1.0, "vanish": 2.0,
               "words": [{"text": "la", "start": 1.0, "end": 1.5}]}]
     # not marked: the old set stays and the video too
-    assert not karafun_check.move_complete(videos, video, lines)
+    assert not video_check.move_complete(videos, video, lines)
     assert video.exists()
-    karafun_check.mark_replace(videos, "A - B", {"height": 360})
-    assert karafun_check.move_complete(videos, video, lines)
+    video_check.mark_replace(videos, "A - B", {"height": 360})
+    assert video_check.move_complete(videos, video, lines)
     assert (done / "A - B.opus").read_bytes() == b"new"
     assert not (done / "A - B.mp3").exists()
-    old = list((tmp_path / "_to_delete" / karafun_check.REPLACED)
+    old = list((tmp_path / "_to_delete" / video_check.REPLACED)
                .rglob("A - B.mp3"))
     assert len(old) == 1
-    assert karafun_check.replace_marks(videos) == {}
-    assert karafun_check.read_ledger(videos)["A - B"]["sound"] == \
+    assert video_check.replace_marks(videos) == {}
+    assert video_check.read_ledger(videos)["A - B"]["sound"] == \
         "A - B.opus"
 
 
 def test_k1_can_read_only_some_videos_under_a_code_of_its_own() -> None:
     import inspect
 
-    source = inspect.getsource(karafun_check.run)
+    source = inspect.getsource(video_check.run)
     assert "only: Sequence[str] | None = None" in source
     assert "code: str = CODE" in source
     assert "overzicht{own}.csv" in source
@@ -331,7 +331,7 @@ def test_k3_reads_the_waiting_videos_and_forgets_them(tmp_path,
         seen.update(only=only, code=code)
         return "ok"
 
-    monkeypatch.setattr(karafun_check, "run", run)
+    monkeypatch.setattr(video_check, "run", run)
     context = type("C", (), {"paths": type("P", (), {
         "config_dir": tmp_path})()})()
     assert kd.run_read(context, lambda *a: None, lambda: False) == "ok"

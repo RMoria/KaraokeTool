@@ -4,7 +4,7 @@ accent; KaraFun's blocks of lines at the top and in the middle; one pool
 for helpers and web helpers (see tests/test_v10159.py)."""
 from types import SimpleNamespace
 
-from modules import karafun_check, text_check, video_lyrics
+from modules import video_check, text_check, video_lyrics
 
 
 def _line(text, appear, kind, y=100):
@@ -32,7 +32,7 @@ def test_a_line_sung_again_later_is_no_echo() -> None:
         _line("far away from here", 30.0, "front"),
         _line("hold me now", 80.0, "line"),        # sung again, no front
         _line("never let go", 90.0, "front")])
-    found = karafun_check.check(read, _Ref(), vote=False)
+    found = video_check.check(read, _Ref(), vote=False)
     texts = [line["text"] for line in found["lines"]]
     assert texts.count("hold me now") == 2 and len(texts) == 5
     assert found["numbers"]["echoes"] == 1
@@ -50,15 +50,15 @@ def test_a_small_block_of_lines_at_the_top_counts() -> None:
             for k in range(200)]
     sung += [SimpleNamespace(text="at the top", box=(10, 40, 300, 60))
              for _k in range(3)]
-    region = karafun_check.lyric_region(sung)
+    region = video_check.lyric_region(sung)
     assert region[1] <= 40 and region[3] >= 350
-    assert not karafun_check.outside((10, 40, 300, 60), region)
+    assert not video_check.outside((10, 40, 300, 60), region)
 
 
 def test_web_helpers_draw_from_the_same_line() -> None:
     from pathlib import Path
 
-    source = (Path(karafun_check.__file__).resolve().parents[1] / "private"
+    source = (Path(video_check.__file__).resolve().parents[1] / "private"
               / "relay" / "__init__.py")
     if not source.exists():
         return

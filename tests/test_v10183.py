@@ -12,7 +12,7 @@ import pytest
 
 
 def test_the_watch_knows_when_the_newest_came(tmp_path) -> None:
-    from modules import cdg_watch, karafun_check
+    from modules import cdg_watch, video_check
 
     old = tmp_path / "a.mp4"
     old.write_bytes(b"x")
@@ -20,8 +20,8 @@ def test_the_watch_knows_when_the_newest_came(tmp_path) -> None:
     assert moment >= old.stat().st_mtime
     cdg_watch._NEWEST.clear()
     cdg_watch.decide({"videos": [str(old)],
-                      "newest": {karafun_check.CODE: moment}})
-    assert cdg_watch.newest(karafun_check.CODE) == moment
+                      "newest": {video_check.CODE: moment}})
+    assert cdg_watch.newest(video_check.CODE) == moment
     import inspect
 
     from modules import gui
@@ -32,7 +32,7 @@ def test_the_watch_knows_when_the_newest_came(tmp_path) -> None:
 
 
 def test_one_test_finishes_a_video(tmp_path) -> None:
-    from modules import karafun_check as kc
+    from modules import video_check as kc
 
     lock = kc._claim(tmp_path, "A - B")
     assert lock is not None and lock.exists()

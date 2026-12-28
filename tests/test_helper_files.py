@@ -23,7 +23,8 @@ FILES = ("tools/helper.py", "helper/install_helper.bat",
          "modules/helper_health.py", "modules/helper_options.py",
          "modules/helper_settings.py", "modules/extra_lanes.py",
          "modules/keep_awake.py", "modules/run_code.py",
-         "modules/local_copy.py", "modules/proc.py", "modules/chip_row.py",
+         "modules/local_copy.py", "modules/temp_tidy.py", "modules/proc.py", "modules/chip_row.py",
+         "modules/round_room.py",
          "parts/relay/__init__.py", "requirements.txt",
          "helper/keep_awake.ps1", "modules/tool_updates.py")
 

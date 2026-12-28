@@ -28,6 +28,12 @@ def beat() -> None:
     _STATE["beat"] = time.monotonic()
 
 
+def stop() -> None:
+    """v1.0.326: the window is closed (the copy of the register takes
+    minutes then: 88 warnings in two days)."""
+    _STATE["closed"] = True
+
+
 def stack_of(ident: int) -> str:
     frame = sys._current_frames().get(ident)
     if frame is None:
@@ -87,6 +93,8 @@ def start(parent) -> None:
         told = 0.0
         while True:
             time.sleep(1.0)
+            if _STATE.get("closed"):
+                return
             quiet = time.monotonic() - _STATE["beat"]
             if quiet < STALL_S:
                 told = 0.0

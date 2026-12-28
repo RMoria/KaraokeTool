@@ -163,16 +163,6 @@ CONTENT = {
     "tools/github_export.py": {"achter", "als", "daar", "einde", "het",
                                "hier", "lange", "metingen", "mij", "niet",
                                "nieuwe", "nog", "verslagen", "zijn"},
-    # Old Dutch keys that the migration maps onto English ones -
-    # spelled out, so a Dutch word in what it PRINTS still fails.
-    "tools/migrate_b299.py": {
-        "aangemaakt", "aantal", "actief", "alle", "bestand", "blok",
-        "bron", "duur", "eind", "einde", "gewicht", "handmatig", "keuze",
-        "kleur", "knop", "koppeling", "korte", "leeg", "lettergreep", "midden",
-        "lettergrepen", "lijst", "naam", "nadruk", "regel", "regels",
-        "selectie", "tekst", "tijd", "titel", "titels", "uit", "versie",
-        "voor", "woord", "woorden", "woordkoppeling", "zangstem", "zin"},
-    "tools/rename_module.py": {"modellen"},
     # docs/metingen.md, and the cache folder in the temp directory.
     "tools/timing_regression.py": {"metingen", "meetlat"},
 }

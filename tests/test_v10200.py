@@ -109,7 +109,7 @@ def test_k6_sends_the_letters_measures_them_and_a_trusted_table_reads(
     ([], ["far", "there"]), (["away"], ["away", "far", "there"])])
 def test_the_letters_count_as_a_reader_for_k1(tmp_path, glyphs,
                                               expected) -> None:
-    from modules import karafun_check, work_queue
+    from modules import video_check, work_queue
     from modules import video_parseq_check as k6
 
     queue = work_queue.Queue(tmp_path / "kt_work").ensure()
@@ -118,7 +118,7 @@ def test_the_letters_count_as_a_reader_for_k1(tmp_path, glyphs,
     k6.keep_readers(queue, "karafun/x.mp4", lines, {"0": {
         k6.FIRST: ["far awy there"], k6.SECOND: ["far awey there"],
         "glyph_read": glyphs}})
-    found = karafun_check.kept_readers(queue, "karafun/x.mp4")
+    found = video_check.kept_readers(queue, "karafun/x.mp4")
     assert found["30.0"] == expected
     assert json.dumps(found)
 

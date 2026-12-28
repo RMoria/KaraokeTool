@@ -95,10 +95,13 @@ def test_e4_qqmusic_takes_the_lyric_of_a_fitting_song(monkeypatch) -> None:
 
     def answer(url, headers=None):
         assert headers and headers.get("Referer")
-        if "client_search_cp" in url:
-            return {"data": {"song": {"list": [
-                {"songmid": "x", "interval": 400},
-                {"songmid": "y", "interval": 200}]}}}
+        if "smartbox_new" in url:
+            return {"data": {"song": {"itemlist": [
+                {"mid": "z", "name": "Other", "singer": "Band"},
+                {"mid": "x", "name": "Song", "singer": "Band"},
+                {"mid": "y", "name": "Song (Live)", "singer": "The Band"}]}}}
+        if "songmid=x" in url:
+            return {"lyric": "[06:40.00]longer than the song"}
         assert "songmid=y" in url
         return {"lyric": "[00:01.00]rock &amp; roll"}
 

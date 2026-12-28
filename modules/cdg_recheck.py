@@ -23,6 +23,7 @@ import logging
 import time
 from pathlib import Path
 
+from . import library
 from .translations import t
 
 logger = logging.getLogger(__name__)
@@ -68,7 +69,7 @@ def send_back(main: Path, rows: dict) -> list[str]:
 
     read = cdg_done.read_folder(main)
     place = read / PLACE
-    aside = Path(main).parent.parent / "_to_delete" / \
+    aside = library.aside_of(Path(main).parent.parent) / \
         f"karaokecd_read_old_{time.strftime('%Y%m%d')}"
     back = []
     for name, row in sorted(rows.items()):
@@ -84,7 +85,7 @@ def send_back(main: Path, rows: dict) -> list[str]:
             for ext in (".cdg",) + cdg_done.AUDIO:
                 part = disc.with_suffix(ext)
                 if part.exists():
-                    shutil.move(str(part), str(Path(main) / part.name))
+                    library.move(part, Path(main) / part.name)
             cdg_text.save(Path(main), Path(main) / name, new.get("song")
                           or {}, new.get("compare") or {},
                           str(new.get("reader_version") or ""),
@@ -126,7 +127,7 @@ def take_new(main: Path, rows: dict) -> list[str]:
 
     read = cdg_done.read_folder(main)
     place = read / PLACE
-    aside = Path(main).parent.parent / "_to_delete" / \
+    aside = library.aside_of(Path(main).parent.parent) / \
         f"karaokecd_read_old_{time.strftime('%Y%m%d')}"
     out = []
     for name, row in sorted(rows.items()):

@@ -35,11 +35,11 @@ import random
 import re
 import shutil
 import statistics
-import tempfile
 import time
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -220,8 +220,7 @@ def render_round(job: dict, queue, stop) -> dict:
     font = Path(__file__).resolve().parents[1] / "assets" / "fonts" / \
         str(style.get("font", ""))
     with fetched(queue.root, job["id"], [payload["song"]]) as (folder,), \
-            tempfile.TemporaryDirectory(prefix="kt_jamvid_",
-                                        ignore_cleanup_errors=True) as work:
+            temp_tidy.work_dir("kt_jamvid_") as work:
         hand = json.loads((Path(folder) / "hand.json").read_text(
             encoding="utf-8"))
         original = next((f for f in sorted(Path(folder).glob("original.*"))

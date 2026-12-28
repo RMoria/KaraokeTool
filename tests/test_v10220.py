@@ -16,23 +16,23 @@ from modules import song_db, song_store
 
 
 def test_per_video_in_the_register(tmp_path) -> None:
-    from modules import karafun_check
+    from modules import video_check
 
     queue = types.SimpleNamespace(root=tmp_path / "q")
-    karafun_check.keep_readers(queue, "karafun/v.mp4", {"1.0": ["a"]})
-    assert karafun_check.kept_readers(queue, "karafun/v.mp4") == {
+    video_check.keep_readers(queue, "karafun/v.mp4", {"1.0": ["a"]})
+    assert video_check.kept_readers(queue, "karafun/v.mp4") == {
         "1.0": ["a"]}
-    assert not karafun_check.readers_dir(queue).exists()
-    karafun_check.keep_read(queue, "karafun/v.mp4", "p", {"read": 1})
-    assert karafun_check.kept_read(queue, "karafun/v.mp4", "p") == {
+    assert not video_check.readers_dir(queue).exists()
+    video_check.keep_read(queue, "karafun/v.mp4", "p", {"read": 1})
+    assert video_check.kept_read(queue, "karafun/v.mp4", "p") == {
         "read": 1}
-    assert karafun_check.kept_read(queue, "karafun/v.mp4", "q") is None
+    assert video_check.kept_read(queue, "karafun/v.mp4", "q") is None
     # one of before comes in once (until the second sweep)
-    old = karafun_check._readers_path(queue, "karafun/w.mp4")
+    old = video_check._readers_path(queue, "karafun/w.mp4")
     old.parent.mkdir(parents=True)
     old.write_text(json.dumps({"x": 1}), encoding="utf-8")
-    assert karafun_check.kept_readers(queue, "karafun/w.mp4") == {"x": 1}
-    assert song_store.get(karafun_check.READERS_PLACE, "w.mp4") == {"x": 1}
+    assert video_check.kept_readers(queue, "karafun/w.mp4") == {"x": 1}
+    assert song_store.get(video_check.READERS_PLACE, "w.mp4") == {"x": 1}
 
 
 def test_c8_keeps_its_discs_in_the_register(tmp_path, monkeypatch) -> None:
@@ -71,7 +71,7 @@ def test_the_languages_go_with_the_readings(tmp_path) -> None:
 
 
 def test_the_second_sweep(tmp_path, monkeypatch) -> None:
-    from modules import (cd_collection, housekeeping, karafun_check,
+    from modules import (cd_collection, housekeeping, video_check,
                          storage_host, work_queue)
 
     root = tmp_path / "KaraokeTool"
@@ -84,7 +84,7 @@ def test_the_second_sweep(tmp_path, monkeypatch) -> None:
     (discs / "cdg_text" / "languages.json").write_text(json.dumps(
         {"A.cdg": "nl"}), encoding="utf-8")
     queue = work_queue.Queue(root / "helper" / "kt_work").ensure()
-    readers = karafun_check.readers_dir(queue)
+    readers = video_check.readers_dir(queue)
     readers.mkdir(parents=True)
     (readers / f"{work_queue.job_id('karafun/V.mp4')}.json").write_text(
         json.dumps({"1": ["a"]}), encoding="utf-8")
@@ -102,9 +102,9 @@ def test_the_second_sweep(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(housekeeping, "aside_folder",
                         lambda root, day=None: tmp_path / "aside_here")
     found = db_import.run_second(context)
-    assert found[karafun_check.READERS_PLACE] == 1
+    assert found[video_check.READERS_PLACE] == 1
     assert found["languages"] == 1
-    assert song_store.get(karafun_check.READERS_PLACE, "V.mp4") == {
+    assert song_store.get(video_check.READERS_PLACE, "V.mp4") == {
         "1": ["a"]}
     assert song_store.languages("karaokecd") == {"A.cdg": "nl"}
     assert not list(readers.glob("*.json"))
@@ -121,8 +121,8 @@ def test_the_day_copy_goes_in_pieces() -> None:
 def test_nothing_reads_these_places_past_the_one_way() -> None:
     root = Path(__file__).resolve().parents[1]
     allowed = {
-        r"readers_dir\(queue\) /": {"karafun_check.py"},
-        r"_read_path\(": {"karafun_check.py"},
+        r"readers_dir\(queue\) /": {"video_check.py"},
+        r"_read_path\(": {"video_check.py"},
         r"LANGUAGES_FILE\)?\.read_text|languages\.json\"\)": {"cdg_survey.py",
                                                          "db_import.py"},
         r"\"cdg\" / \(disc": {"cdg_truth.py"},

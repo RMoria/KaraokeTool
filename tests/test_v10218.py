@@ -71,8 +71,10 @@ def test_the_language_comes_from_the_register_not_twice(tmp_path) -> None:
     db = lib.connect(tmp_path / "kt_songs.db")
     with db:
         db.execute("INSERT INTO discs (place, name, language) VALUES "
-                   "('collection', 'Doe Maar - Sinds 1 Dag Of 2.cdg', 'nl')")
+                   "('collection', 'Doe Maar - Sinds 1 Dag Of 2.cdg', 'nl'), "
+                   "('collection', 'Doe Maar - Pa.cdg', 'nl')")
         lib.settle(db, lib.put(db, _rows(
+            M + r"\cd_collectie\Doe Maar - Pa.cdg",
             M + r"\cd_collectie\Doe Maar - Sinds 1 Dag Of 2.cdg",
             M + r"\karaokevideo\karafun\Doe Maar - Watching The Detectives"
                 ".mp4")))

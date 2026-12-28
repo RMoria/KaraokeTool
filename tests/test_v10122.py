@@ -13,7 +13,7 @@ def test_e10_is_dutch_only_and_whisper_goes_anywhere() -> None:
     source = inspect.getsource(murmel_trial.run)
     assert "disc_folders" not in source
     assert 'if system == "murmel":' in source and \
-        'job["for"] = HOSTS' in source
+        'job["needs"].append("murmel")' in source     # v1.0.320
     rows = [("NL: a", "murmel", {"words": 3, "wer": 1.0}),
             ("NL2000: b", "whisper", {"words": 3, "wer": 2.0})]
     assert set(murmel_trial.totals(rows)) == {"murmel|nl", "whisper|top2000"}

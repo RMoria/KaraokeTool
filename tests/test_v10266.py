@@ -38,7 +38,8 @@ def test_open_words_are_asked_neutrally(tmp_path, monkeypatch) -> None:
         encoding="utf-8"))
     assert answer["v"] == script.MARKED == 4
     assert answer["answers"]["1.00:10"] == {"choice": "man", "by": "llm",
-                                            "kind": "neutral"}
+                                            "kind": "neutral",
+                                            "v": "C.16.4"}
 
 
 def test_e23_measures_no_rules() -> None:

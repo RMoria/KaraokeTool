@@ -67,7 +67,7 @@ def test_a_start_of_k6_lists_nothing_and_reads_nothing_over() -> None:
 
 
 def test_the_lists_come_from_the_library(tmp_path, monkeypatch) -> None:
-    from modules import cdg_truth, karafun_check, case_rules
+    from modules import cdg_truth, video_check, case_rules
 
     config = tmp_path / "KaraokeTool" / "config"
     config.mkdir(parents=True)
@@ -83,7 +83,7 @@ def test_the_lists_come_from_the_library(tmp_path, monkeypatch) -> None:
                      [str(media / "karaokevideo" / "karaokecd" / "C - D.cdg"),
                       1, 1.0, "", ""]])
     db.close()
-    videos = karafun_check.karafun_videos(media / "karaokevideo")
+    videos = video_check.karafun_videos(media / "karaokevideo")
     assert videos == [media / "karaokevideo" / "karafun" / "A - B.mp4"]
     assert cdg_truth.cd_files(media / "karaokevideo") == [
         media / "karaokevideo" / "karaokecd" / "C - D.cdg"]
@@ -111,5 +111,5 @@ def test_the_version_of_the_last_reading_is_kept(tmp_path) -> None:
     root = Path(song_db.__file__).resolve().parents[1] / "modules"
     assert "version=__version__" in (root / "cd_collection.py").read_text(
         encoding="utf-8")
-    assert '"version": __version__' in (root / "karafun_check.py").read_text(
+    assert '"version": __version__' in (root / "video_check.py").read_text(
         encoding="utf-8")

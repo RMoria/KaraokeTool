@@ -1,0 +1,15 @@
+Kate (kt) is the karaoke player: a program of her own for Windows, with a small site behind it for the customers, the phones of the guests and the songs.
+
+**On the server, once.** The program puts the files ready in `kate_server` in the root of the storage. Run there on the server, as root: `bash /mnt/kt_nas/kate_server/kt_server_setup.sh`. The script puts Kate's site in the web folder and makes the database `kt_kate` in the MariaDB of the server, with a user of its own that can go nowhere else; the script makes up the password, and it is only on the server (`/var/lib/kt_kate/login.php`). It also sets a job that puts a copy of the database on the storage every night (`kate_backup`, seven days). When something about the site changes, the new files are there by themselves and you run the same line again.
+
+**The database.** The program sends the songs that can be sung to the database on the server, and every half hour after that only what changed. Every five minutes it takes back what was asked and sung (which song, how often, at which customer - never by whom), what was looked for in vain, approved lyrics and approved requests. A request goes into the priority list of K.16.
+
+**Customers.** On the page **Kate: customers** (through the management of the web site, or the button here) you make a customer with a background, font and colours, and tick which kinds of videos he may play. **Make a coupling code** gives a coupling line that works once, and a page you can send to the customer: the installer is there, with that line. Players are revoked here too.
+
+**Installing.** `Kate-Setup` asks for no administrator; everything goes into `%LOCALAPPDATA%\Kate`. The file is not signed, so Windows may say the maker is unknown (**More info > Run anyway**). Paste the coupling line at the first start. Removing: **Settings > Apps > Kate**; program, queue, settings and songs go in one go, and Kate asks whether the stock on a chosen disk may go too. When there is a new version a button shows at the top; never while a song plays.
+
+**The evening.** Screen, songs, queue and the rest stand in four windows. Move the lines between them, or drag a window by its title onto another; under **Layout** you keep that with the customer or take it away again. **Own window** puts the picture on a second screen and remembers where it was; a double-click is full screen and back. A second computer with Kate can work the first one (**Or work another Kate**). Guests scan the code on the screen and choose on their phone.
+
+**Stock.** Kate fetches what is in the queue first and then what is asked most, up to the GB you set. Under **Stock** you choose a network folder (`\\server\folder`) or another disk with videos made before: a folder C.4 made for a customer, or loose files `Artist - Title.mp4`. Kate only reads there. With the tick **Keep the stock here too** her own stock goes there as well, in the folder `Kate-voorraad`; emptying touches only that folder. When the disk or the network is away she goes on with what is on the computer.
+
+**Without internet** Kate plays on with what is on the computer; guests and the second computer cannot reach her then.

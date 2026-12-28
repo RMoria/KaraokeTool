@@ -1,0 +1,82 @@
+{
+ "Anton-Regular.ttf": {
+  "from": "ofl/anton/Anton-Regular.ttf",
+  "sha256": "a4ba3a92350ebb031da0cb47630ac49eb265082ca1bc0450442f4a83ab947cab"
+ },
+ "ArchivoBlack-Regular.ttf": {
+  "from": "ofl/archivoblack/ArchivoBlack-Regular.ttf",
+  "sha256": "dd9a89a019b4849f66ab75455fe7bdf931311042cbb0f0f97acc061539703180"
+ },
+ "Audiowide-Regular.ttf": {
+  "from": "ofl/audiowide/Audiowide-Regular.ttf",
+  "sha256": "c7c0f2b0f6fad8c623e31772ce79f94a4edb9321ffce9fce978ea892d20ae730"
+ },
+ "Baloo2.ttf": {
+  "from": "ofl/baloo2/Baloo2[wght].ttf",
+  "sha256": "d47a6852548059b1db49a1319d06d499d546c3fa2237cf9eee9c43c8abb025c2"
+ },
+ "BarlowCondensed-Regular.ttf": {
+  "from": "ofl/barlowcondensed/BarlowCondensed-Regular.ttf",
+  "sha256": "583cec5da3b84bc4dc7c9c72e2a565c94d34e431518b19d7e250b7830ad5f996"
+ },
+ "BebasNeue-Regular.ttf": {
+  "from": "ofl/bebasneue/BebasNeue-Regular.ttf",
+  "sha256": "08e4623805102d819f58601e46e345648846075e363b2ceb23313c2d1c83ec73"
+ },
+ "Bungee-Regular.ttf": {
+  "from": "ofl/bungee/Bungee-Regular.ttf",
+  "sha256": "c4f5361ce120af3e6b9156d0bf379fa19cda2ea0cd18ac01fd99596c6bf66e3f"
+ },
+ "ConcertOne-Regular.ttf": {
+  "from": "ofl/concertone/ConcertOne-Regular.ttf",
+  "sha256": "54e934724b90a9c20d53b25a8d17574a7631f8461e29c8462bd7b36d49fc1e78"
+ },
+ "Fredoka.ttf": {
+  "from": "ofl/fredoka/Fredoka[wdth,wght].ttf",
+  "sha256": "2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8"
+ },
+ "Kanit-Regular.ttf": {
+  "from": "ofl/kanit/Kanit-Regular.ttf",
+  "sha256": "27170c049660b2f962d3ed28441fd20f4c743503ca031fec9c2b4542d6c52736"
+ },
+ "LilitaOne-Regular.ttf": {
+  "from": "ofl/lilitaone/LilitaOne-Regular.ttf",
+  "sha256": "f5b641c45c69d772ee4eda687bc9fda411d5cad6b0b45371491da4580cbc8d59"
+ },
+ "LuckiestGuy-Regular.ttf": {
+  "from": "apache/luckiestguy/LuckiestGuy-Regular.ttf",
+  "sha256": "cfbdd68a039f92df51cf3721506af6242e64594c6325fe0bedbeff3fe385d980"
+ },
+ "Montserrat.ttf": {
+  "from": "ofl/montserrat/Montserrat[wght].ttf",
+  "sha256": "0f7b311b2f3279e4eef9b2f968bcdbab6e28f4daeb1f049f4f278a902bcd82f7"
+ },
+ "Oswald.ttf": {
+  "from": "ofl/oswald/Oswald[wght].ttf",
+  "sha256": "5b38c246e255a12f5712d640d56bcced0472466fc68983d2d0410ec0457c2817"
+ },
+ "PassionOne-Regular.ttf": {
+  "from": "ofl/passionone/PassionOne-Regular.ttf",
+  "sha256": "86fea5001e5d751cf5696f0ecd4754db80918adbb12658add959f5bcdc92b09b"
+ },
+ "Righteous-Regular.ttf": {
+  "from": "ofl/righteous/Righteous-Regular.ttf",
+  "sha256": "2ffb3fe5c27d7e6571210b800448c4e234e651b46c6b4426c1bb567e5341348a"
+ },
+ "Rubik.ttf": {
+  "from": "ofl/rubik/Rubik[wght].ttf",
+  "sha256": "1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88"
+ },
+ "RussoOne-Regular.ttf": {
+  "from": "ofl/russoone/RussoOne-Regular.ttf",
+  "sha256": "bc0abcc660bd8b7ad3000ecb2898a27c58a29a50f7ec81652fa12e75148d09df"
+ },
+ "SairaCondensed-Regular.ttf": {
+  "from": "ofl/sairacondensed/SairaCondensed-Regular.ttf",
+  "sha256": "8f26edd9f227794818b66f936037dc35bd22674b287087d5d19a93d554d9a6f6"
+ },
+ "TitanOne-Regular.ttf": {
+  "from": "ofl/titanone/TitanOne-Regular.ttf",
+  "sha256": "563ff6de179bbd44bcd7d2a6c448d6dc3bf935834237cf1250e506e65cd86ff1"
+ }
+}

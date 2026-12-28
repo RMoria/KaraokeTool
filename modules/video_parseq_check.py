@@ -483,12 +483,12 @@ def rest_videos(queue, videos_folder: Path, cancelled=lambda: False,
     while the laptop listed the storage): the videos from the register
     (K.1 ticks them off), nothing listed; the listing by the computer of
     the storage only while the register has none."""
-    from . import karafun_check, test_board, video_trial
+    from . import video_check, test_board, video_trial
 
     keys = _register_keys(context) if context is not None else None
     if keys is None:
         keys = [video_trial.video_key(videos_folder, video)
-                for video in karafun_check.karafun_videos(
+                for video in video_check.karafun_videos(
                     videos_folder, context=context, code=CODE,
                     cancelled=cancelled)]
     out = {}
@@ -499,7 +499,7 @@ def rest_videos(queue, videos_folder: Path, cancelled=lambda: False,
             test_board.running(CODE, done=number, total=len(keys),
                                phase=t("k6_register"))
         video = Path(videos_folder) / key
-        found = karafun_check.finish_of(queue, key)    # v1.0.219
+        found = video_check.finish_of(queue, key)    # v1.0.219
         if found is None:
             continue
         if (found.get("numbers") or {}).get("complete") == "yes":
@@ -522,9 +522,9 @@ WIPE = "wipe"
 
 def keep_readers(queue, key: str, lines: list, read: dict) -> None:
     """What the readers read as it stands, for K.1
-    (:func:`modules.karafun_check.kept_readers`): ``{line appear (0.1 s):
+    (:func:`modules.video_check.kept_readers`): ``{line appear (0.1 s):
     [plain words]}``."""
-    from . import karafun_check
+    from . import video_check
 
     seen: dict = {}
     for number, got in read.items():
@@ -559,11 +559,11 @@ def keep_readers(queue, key: str, lines: list, read: dict) -> None:
                 len(wipe.get("starts") or []) == len(words):
             seen.setdefault(WIPE, {})[at] = wipe
     # v1.0.168: what K.10 put there (the lines by their colours) stays
-    colour = karafun_check.kept_readers(queue, key).get("colour")
+    colour = video_check.kept_readers(queue, key).get("colour")
     if colour:
         seen["colour"] = colour
     try:
-        karafun_check.keep_readers(queue, key, seen)     # v1.0.220
+        video_check.keep_readers(queue, key, seen)     # v1.0.220
     except OSError as exc:
         logger.warning(t("log_report_write_failed"), exc)
 
@@ -676,12 +676,12 @@ def keep_row(queue, version: str, item: dict) -> None:
 
 
 def run(context, report, cancelled) -> str:
-    from . import __version__, karafun_check, test_panel, video_trial
+    from . import __version__, video_check, test_panel, video_trial
     from . import work_queue
     from .separation_trial import local_capabilities
 
     videos_folder = video_trial.videos_folder(context)
-    folder = karafun_check.read_folder(videos_folder)
+    folder = video_check.read_folder(videos_folder)
     # one look at the folder (v1.0.217: not a question per video)
     try:
         names = {entry.name for entry in os.scandir(folder)}
@@ -715,7 +715,7 @@ def run(context, report, cancelled) -> str:
     # measured (and, once trusted, to read)
     from . import video_glyphs
 
-    glyph_place = karafun_check.readers_dir(queue).parent
+    glyph_place = video_check.readers_dir(queue).parent
     glyph_copy = None
     table = video_glyphs.load(glyph_place)
     if video_glyphs.fonts(table):
@@ -916,7 +916,7 @@ def run(context, report, cancelled) -> str:
                  + int(r.get("rapid_right") or 0)
                  for r in rest_rows.values())) + "\n\n" + more_text(
         list(rows.values()) + list(rest_rows.values()), letters[0],
-        karafun_check.readers_dir(queue).parent)
+        video_check.readers_dir(queue).parent)
 
 
 def more_text(rows: list, learned: int, place: Path) -> str:

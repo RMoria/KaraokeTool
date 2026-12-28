@@ -55,6 +55,7 @@ from . import measure_pool
 from . import model_orders
 from . import pipeline
 from .translations import TRANSLATIONS, t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -2425,9 +2426,8 @@ def gain_trial(context, report, cancelled) -> list[str]:
     # ``karaoke_gain_*`` folders behind in %TEMP%. One folder for the
     # whole trial, cleared up whatever happens - also when the user
     # presses Stop halfway.
-    import tempfile
 
-    with tempfile.TemporaryDirectory(prefix="karaoke_gain_") as scratch:
+    with temp_tidy.work_dir("karaoke_gain_") as scratch:
         return _gain_trial(context, report, cancelled, Path(scratch))
 
 

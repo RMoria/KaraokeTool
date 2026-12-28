@@ -695,6 +695,10 @@ function installer(string $key): string
         'exit /b 0',
         ':key_only',
         'echo The helper is here already: only the new key is set.',
+        // v1.0.286 (the owner: a new installation took itself off again
+        // with an old "remove after stopping"): what its window asked
+        // last time goes
+        'for %%F in (remove.flag stop_now.flag stop_after_current.flag stop_before.json) do del "%HOME_DIR%\\%%F" >nul 2>nul',
         'start "" "%HOME_DIR%\\app\\venv\\Scripts\\pythonw.exe" "%HOME_DIR%\\app\\tools\\helper.py" --start',
         'exit /b 0',
         ':failed',
@@ -805,7 +809,7 @@ function tr(string $key): string
             'linux_note' => 'alleen processor; bash bestand.sh',
             'new_button' => 'Sleutel maken en installer downloaden',
             'new_note' => 'De installer bevat een eigen sleutel; een helper die zo is geïnstalleerd werkt altijd via deze site.',
-            'keys' => 'Sleutels', 'made' => 'Gemaakt', 'revoked' => 'ingetrokken', 'revoke' => 'Intrekken',
+            'keys' => 'Sleutels', 'kate' => 'Kate: klanten, koppelcodes en aanvragen', 'made' => 'Gemaakt', 'revoked' => 'ingetrokken', 'revoke' => 'Intrekken',
             'revoked_note' => 'Sleutel ingetrokken.',
             'last_used' => 'Laatst gebruikt', 'copy' => 'dubbel',
             'dedupe_button' => 'Dubbele sleutels opruimen',
@@ -834,7 +838,7 @@ function tr(string $key): string
             'linux_note' => 'processor only; bash file.sh',
             'new_button' => 'Make a key and download the installer',
             'new_note' => 'The installer holds a key of its own; a helper installed this way always works through this site.',
-            'keys' => 'Keys', 'made' => 'Made', 'revoked' => 'revoked', 'revoke' => 'Revoke',
+            'keys' => 'Keys', 'kate' => 'Kate: customers, coupling codes and requests', 'made' => 'Made', 'revoked' => 'revoked', 'revoke' => 'Revoke',
             'revoked_note' => 'Key revoked.',
             'last_used' => 'Last used', 'copy' => 'duplicate',
             'dedupe_button' => 'Remove duplicate keys',
@@ -1025,6 +1029,10 @@ function page(array $me): never
     echo '<h1>KaraokeTool</h1>';
     if ($note !== '') {
         echo '<p class="n">' . h($note) . '</p>';
+    }
+    // v1.0.339: the customers of the karaoke player
+    if (is_file(__DIR__ . '/kate/index.php')) {
+        echo '<p><a href="kate/?beheer"><b>' . h(tr('kate')) . '</b></a></p>';
     }
     echo '<p>' . h(tr('version')) . ': <b>' . h($version) . '</b> &middot; ' . h(tr('waiting')) . ': <b>'
         . $count('jobs', '*.json') . '</b> &middot; ' . h(tr('busy')) . ': <b>' . $count('claimed', '*.json')

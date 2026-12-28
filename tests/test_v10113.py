@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from modules import extra_lanes, karafun_check, work_queue
+from modules import extra_lanes, video_check, work_queue
 
 
 
@@ -143,14 +143,14 @@ def test_a_shut_out_ends_after_some_hours(tmp_path) -> None:
 
 
 def test_k1_hands_out_the_unknown_videos_first() -> None:
-    source = inspect.getsource(karafun_check.run)
+    source = inspect.getsource(video_check.run)
     assert "order = sorted(videos, key=lambda video: not unknown(video))" \
         in source
 
 
 def test_a_word_without_a_time_gets_one() -> None:
     times = [(1.0, 1.5, False), None, None, (3.0, 3.4, False), None]
-    out = karafun_check.fill_times(["aa", "b", "cccc", "dd", "ee"], times,
+    out = video_check.fill_times(["aa", "b", "cccc", "dd", "ee"], times,
                                    0.5, 5.0)
     assert out[0] == times[0] and out[3] == times[3]
     assert out[1][0] == 1.5 and out[2][1] == pytest.approx(3.0, abs=0.01)
@@ -158,8 +158,8 @@ def test_a_word_without_a_time_gets_one() -> None:
     assert out[1][1] < out[2][1]
     assert 3.4 <= out[4][0] < out[4][1] <= 5.0
     # nothing to go by: left as it was
-    assert karafun_check.fill_times(["a"], [None], 0, 1) == [None]
-    assert karafun_check.FINISH_VERSION >= "2"
+    assert video_check.fill_times(["a"], [None], 0, 1) == [None]
+    assert video_check.FINISH_VERSION >= "2"
 
 
 def test_a_disc_without_lyrics_looks_further(monkeypatch) -> None:
@@ -192,7 +192,7 @@ def test_a_disc_without_lyrics_looks_further(monkeypatch) -> None:
 def test_e10_takes_dutch_songs_by_their_lyrics() -> None:
     from modules import murmel_trial as mt
 
-    assert "EDE-JS6X0J4" in mt.HOSTS and mt.DUTCH_SONGS <= 10
+    assert mt.DUTCH_SONGS <= 10
     truth = [{"word": w, "start": None}
              for w in mt.lyric_words("[refrein]\nIk hou van jou\n")]
     assert [w["word"] for w in truth] == ["ik", "hou", "van", "jou"]

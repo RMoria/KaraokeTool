@@ -32,11 +32,11 @@ import json
 import logging
 import os
 import platform
-import tempfile
 import time
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -158,8 +158,7 @@ def run_round(job: dict, queue, stop) -> dict:
     began = time.monotonic()
     out: dict = {"environment": environment(), "steps": {}}
     with fetched(queue.root, job["id"], [payload["folder"]]) as (folder,), \
-            tempfile.TemporaryDirectory(prefix="kt_pc_",
-                                        ignore_cleanup_errors=True) as work:
+            temp_tidy.work_dir("kt_pc_") as work:
         work = Path(work)
         source = next(iter(sorted(Path(folder).glob("original.*"))), None)
         if source is None:

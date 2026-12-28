@@ -14,8 +14,10 @@ panel's run). C.3 reads only those discs; what it reads completely goes to
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
+import time
 from pathlib import Path
 
 from .translations import t
@@ -58,6 +60,47 @@ def ask_settle(config_dir: Path, by: str) -> None:
         pass
 
 
+def scan_on_storage(context, videos_folder: Path) -> dict:
+    """v1.0.319: ``{"cd": names, "video": names}`` of the answers waiting,
+    as the computer of the storage found them (``{}``: none did - then
+    they are looked up here)."""
+    from . import storage_host
+
+    try:
+        got = storage_host.ask(
+            context, "settle_scan",
+            {"tools_folder": str(Path(videos_folder).parent)},
+            lambda: False, SCAN_CODE, wait_taken_s=SCAN_WAIT_S,
+            busy_wait_s=SCAN_WAIT_S, keep_free=False)
+    except Exception:  # noqa: BLE001 - then here
+        logger.debug(t("log_settle_failed"), exc_info=True)
+        return {}
+    finally:
+        try:
+            from . import test_board
+
+            test_board.done(SCAN_CODE)
+        except Exception:  # noqa: BLE001 - the board is a help
+            pass
+    if not isinstance(got, dict):
+        return {}
+    found = got.get("result") if isinstance(got.get("result"), dict) \
+        else got
+    out = {kind: list(found[kind]) for kind in ("cd", "video")
+           if isinstance(found.get(kind), list)}
+    if found.get("by_rules"):
+        out["by_rules"] = int(found["by_rules"])
+    return out
+
+
+#: v1.0.319: the computer of the storage has this long to take the look.
+#: v1.0.326: half an hour (was ten minutes: five of eight times the
+#: program then read it all over the network itself).
+SCAN_WAIT_S = 1800.0
+#: v1.0.319: the look's own code (not C.3's - its board stays its own).
+SCAN_CODE = "M.18"
+
+
 def in_rounds(queue) -> set[str]:
     """v1.0.260: the names (as the rounds' labels begin) of the discs in a
     round that waits or is worked on - a pass of C.3 or C.11 has them."""
@@ -92,6 +135,38 @@ def in_rounds(queue) -> set[str]:
 _ASKED: list[str] = []
 _FIRST: set[str] = set()
 _TRIED: set[str] = set()
+#: v1.0.326 (24 December: after every start the one disc that cannot be
+#: read counted as new, and C.3 did its 47 open discs again): what was
+#: asked for, kept for a while.
+TRIED_FILE = Path(__file__).resolve().parents[1] / "config" / \
+    "cdg_watch_tried.json"
+TRIED_KEEP_S = 14 * 86400.0
+
+
+def _tried_before() -> dict:
+    try:
+        found = json.loads(TRIED_FILE.read_text(encoding="utf-8"))
+        return {str(name): float(at) for name, at in found.items()
+                if time.time() - float(at) < TRIED_KEEP_S}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def _tried(names: set) -> bool:
+    """Was everything of ``names`` asked for before? Written down."""
+    before = _tried_before()
+    if names <= (_TRIED | set(before)):
+        return True
+    _TRIED.update(names)
+    now = time.time()
+    before.update({name: before.get(name, now) for name in names})
+    try:
+        TRIED_FILE.write_text(json.dumps(before, indent=1,
+                                         ensure_ascii=False),
+                              encoding="utf-8")
+    except OSError:
+        pass
+    return False
 _LOCK = threading.Lock()
 
 
@@ -121,6 +196,12 @@ def ask(code: str = CODE, first: bool = True) -> None:
             _FIRST.add(code)
         else:
             _FIRST.discard(code)
+
+
+def has_asked() -> bool:
+    """v1.0.296: is a test waiting to be put in line?"""
+    with _LOCK:
+        return bool(_ASKED)
 
 
 def take_asked() -> list[str]:
@@ -155,7 +236,7 @@ def scan(context) -> dict:
     (the folders lie on the storage); v1.0.105: never on the window's
     thread - on 2 November the window stood still for twenty minutes in
     ``rglob`` of an unreachable storage."""
-    from . import cdg_truth, karafun_check, video_makers, video_trial
+    from . import cdg_truth, video_check, video_makers, video_trial
     from . import work_queue
 
     folder = video_trial.videos_folder(context)
@@ -172,13 +253,13 @@ def scan(context) -> dict:
         makers = video_makers.load(work_queue.queue_for(context))
     except Exception:  # noqa: BLE001 - the makers are a help
         makers = {}
-    videos = karafun_check.new_videos(folder, makers)
+    videos = video_check.new_videos(folder, makers)
     return {"discs": [disc.name for disc in discs],
             "videos": [str(video) for video in videos],
             # v1.0.183: when the newest came, to see whether a run that
             # goes on took it already
             "newest": {CODE: _newest(discs),
-                       karafun_check.CODE: _newest(videos)}}
+                       video_check.CODE: _newest(videos)}}
 
 
 def _newest(paths) -> float:
@@ -205,7 +286,7 @@ def decide(found: dict) -> tuple[list[str], int]:
     """From a :func:`scan`: the tests to ask for and how many new things
     there are. What cannot be read stays new, but is not asked again and
     again."""
-    from . import karafun_check
+    from . import video_check
 
     wanted, count = [], 0
     with _LOCK:
@@ -213,14 +294,12 @@ def decide(found: dict) -> tuple[list[str], int]:
             if moment:
                 _NEWEST[code] = max(_NEWEST.get(code, 0.0), float(moment))
     names = set(found.get("discs") or ())
-    if names and not names <= _TRIED:
-        _TRIED.update(names)
+    if names and not _tried(names):
         wanted.append(CODE)
         count += len(names)
     names = set(found.get("videos") or ())
-    if names and not names <= _TRIED:
-        _TRIED.update(names)
-        wanted.append(karafun_check.CODE)
+    if names and not _tried(names):
+        wanted.append(video_check.CODE)
         count += len(names)
     return wanted, count
 
@@ -316,21 +395,82 @@ def start(window) -> None:
             # v1.0.260: beside C.3 too - the discs its rounds hold now are
             # left for it
             busy = in_rounds(work_queue.queue_for(window._context))
+            # v1.0.317: the discs of the CD collection too
+            from . import cd_collection
+
+            try:
+                collection = cd_collection.folder_of(window._context)
+            except Exception:  # noqa: BLE001 - then the library says it
+                collection = None
+
+            def say(done: int, total: int, so_far: dict) -> None:
+                logger.info(t("log_settle_progress"), done, total,
+                            so_far["discs"], so_far["words"],
+                            so_far["no_disc"])
+
+            # v1.0.319 (the owner: on Pav, no traffic on the network):
+            # the answers waiting are looked up by the computer of the
+            # storage; without one, here
+            scanned = scan_on_storage(window._context, Path(folder))
+            if scanned.get("by_rules"):
+                logger.info(t("log_settle_rules"), scanned["by_rules"])
             found = cdg_survey.settle_answers(
                 Path(folder) / cdg_truth.CD_FOLDER,
                 lambda: any(test_board.is_running(code)
-                            for code in SETTLE_NOT_BESIDE), skip=busy)
+                            for code in SETTLE_NOT_BESIDE), skip=busy,
+                elsewhere=[collection] if collection else [], say=say,
+                waiting=scanned.get("cd"))
         except Exception:  # noqa: BLE001 - a help, never the window
             logger.exception(t("log_settle_failed"))
             return
-        if was_due:
+        if found.get("storage_gone"):
+            logger.warning(t("log_settle_gone"), found["storage_gone"])
+        elif was_due:
             try:
                 due.unlink()
             except OSError:
                 pass
-        if found.get("discs") or was_due:
+        if found.get("discs") or found.get("unreadable") or \
+                found.get("no_disc") or was_due:
             logger.info(t("log_settle_done"), found["discs"],
-                        found["words"], found["complete"], found["moved"])
+                        found["words"], found["complete"], found["moved"],
+                        found["unreadable"], found["no_disc"])
+        if found.get("complete_collection"):
+            logger.info(t("log_settle_collection"),
+                        found["complete_collection"])
+        if found.get("by_sites"):
+            logger.info(t("log_settle_sites"), found["by_sites"])
+        try:
+            from . import leading_lyrics, site_pace
+
+            read = leading_lyrics.settle_read(
+                Path(folder) / cdg_truth.CD_FOLDER,
+                lambda: any(test_board.is_running(code)
+                            for code in SETTLE_NOT_BESIDE))
+            if read["discs"]:
+                logger.info(t("log_settle_read"), read["discs"],
+                            read["words"])
+            # the times of the lyrics sites, per location
+            site_pace.sheet(Path(window._context.paths.root) / "nakijken" /
+                            "songteksten" / "sites_pace.csv",
+                            site_pace.all_places())
+        except Exception:  # noqa: BLE001 - a help, never the window
+            logger.exception(t("log_settle_failed"))
+        # v1.0.316: the answers to videos too, not only at K.1's pass
+        try:
+            from . import video_check
+
+            seen = video_check.settle_answers(
+                folder, lambda: any(test_board.is_running(code)
+                                    for code in SETTLE_NOT_BESIDE +
+                                    (video_check.CODE,)),
+                waiting=scanned.get("video"))
+        except Exception:  # noqa: BLE001 - a help, never the window
+            logger.exception(t("log_settle_failed"))
+            return
+        if seen.get("videos"):
+            logger.info(t("log_settle_videos_done"), seen["videos"],
+                        seen["words"], seen["complete"], seen["moved"])
 
     def settle() -> None:
         """v1.0.149: the answers of the reviewers taken now and then, not

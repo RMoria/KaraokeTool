@@ -359,6 +359,13 @@ def _rapid3(kind: str) -> Ocr:
                           "Rec.ocr_version": OCRVersion.PPOCRV5,
                           "Rec.model_type": ModelType.MOBILE,
                           "Rec.lang_type": LangRec.LATIN})
+    if kind == "rapid3_medium":
+        # v1.0.295 (the owner: tests for everything new): PP-OCRv6 medium,
+        # the larger of RapidOCR 3.10's models (rapid3 is the small one)
+        return Rapid3Ocr({"Det.ocr_version": OCRVersion.PPOCRV6,
+                          "Det.model_type": ModelType.MEDIUM,
+                          "Rec.ocr_version": OCRVersion.PPOCRV6,
+                          "Rec.model_type": ModelType.MEDIUM})
     return Rapid3Ocr()
 
 
@@ -512,7 +519,8 @@ class TogetherOcr:
 #: The text readers E.3 compares (v1.0.45); "rapid1" is the program's own.
 #: v1.0.153: "parseq" - PARSeq on the lines of rapid3, rapid3 as the meter.
 #: v1.0.154: "together" - the three, two alike decide.
-OCR_ENGINES = ("rapid1", "rapid3", "rapid3_latin", "parseq", "together")
+OCR_ENGINES = ("rapid1", "rapid3", "rapid3_latin", "rapid3_medium", "parseq",
+               "together")
 
 
 def make_ocr(kind: str = "rapid1") -> Ocr:
@@ -522,10 +530,10 @@ def make_ocr(kind: str = "rapid1") -> Ocr:
     ocr_card.use_card_if_asked()
     if kind == "rapid1":
         return RapidOcr()
-    if kind in ("rapid3", "rapid3_latin"):
+    if kind in ("rapid3", "rapid3_latin", "rapid3_medium"):
         try:
             return _rapid3(kind)
-        except ImportError as exc:
+        except (ImportError, AttributeError) as exc:
             raise OcrUnavailable(t("err_video_ocr_missing")) from exc
     if kind == "together":
         if not (parseq_available() and newest_ocr_available()):

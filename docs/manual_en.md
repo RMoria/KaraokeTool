@@ -22,7 +22,6 @@ The buttons below appear in the same order as in the app. Steps marked
 
 **From a song at 100 percent.** Beside "New project" is **From a song at 100 percent...**: search a CD or KaraFun video that was read completely (folders `karaokecd_read` and `karafun_read`), choose it, name the project and paste your parody if you have it. The project gets the music as its karaoke track, the read word timing as `timing_original.json` and your parody line by line on the song's times (`timing_auto.json`, never hand timing); what was there stays.
 
-**Media that is not at 100 % to Pav.** `tools\media_to_storage.py <videos folder> <storage folder>` shows what of `karaokecd` and `karafun` (everything not yet at 100 %) can go to the storage; with `--do` it is copied, checked by size and the original moves to `_to_delete`. Not while tests run (without `--force`). The program's setting for the folder of CDs and videos has to point to the storage afterwards.
 
 1. **Load music & analyse** (tab 1)
    - Pick the **Original** (mp3/wav) and the **Karaoke**. If you have no
@@ -177,8 +176,9 @@ The tests that are there:
 | C.12 | Read the CDs at 100% again | Reads the CDs in karaokecd_read that were read with an older reader again, as C.3 does, and says which are no longer complete (nakijken_c12.csv). Nothing is moved. |
 | C.13 | Fixed yardstick of CDs | Chooses once 200 CDs that fit their downloaded lyrics fully and whose every word has its time from the disc itself, and fixes them (config\vaste_set_cd.txt). After that it measures every time what the program has now for those songs against those fixed lines and times (measures_c13.csv, a row per version). Nothing is changed. |
 | C.14 | Capitals of the songs at 100% | Looks in every song at 100% (CDs and KaraFun) for words with a capital inside a sentence: list in nakijken\case\case_list.csv. With config\case_keep.txt (names, places) it first sets everything right: a capital only at the start of a sentence, for I and for the words of that list; God and the words for him as they stand, the same over the whole song. Originals to _to_delete. Work done by Pav. |
-| K.11 | Subtitles of film songs (trial) | English and Dutch subtitles of two films from OpenSubtitles (config\opensubtitles.json), against the text of our CD. Files in logs\ondertitels_k11. |
+| K.11 | Subtitles of film songs (trial) | English and Dutch subtitles of the Disney films we have songs of, from OpenSubtitles (config\opensubtitles.json), against the text of our CD. Files in data\ondertitels_k11. |
 | K.12 | Dutch karaoke from YouTube | Looks in playlists (config\nl_afspeellijsten.txt) and with search terms (config\nl_zoektermen.txt, beside the program's own terms), in channels (config\nl_kanalen.txt, grows by itself) and on Dutch artists we have for Dutch karaoke videos we do not have yet and downloads them; KaraFun to karafun, the rest to the videos folder. |
+| K.14 | Carnival from YouTube (mp3) | Searches YouTube once a week for songs and playlists with the terms of config\carnaval_zoektermen.txt ("carnaval {year}", the coming season) and fetches the sound as mp3 of the highest quality into kt_media\carnaval_<year>; not for karaoke listening (report logs\carnaval_youtube_k14.csv). |
 | K.10 | Colour reader KaraFun | Finds the lines of KaraFun videos with lyrics by their colours (when a line comes, is sung and goes) and reads each line in its own strip; measures K.1, the colour reader and the two together against the lyrics. K.1 then takes the times and the missed lines over. |
 | K.8 | Golden set as yardstick | Holds the CDs and videos of the golden set against the lines you checked: lines and words right, every measurement in gouden_set\measures_k8.csv. Nothing changes. |
 | K.13 | Fixed yardstick of KaraFun videos | Chooses once 200 KaraFun videos at 100 percent whose every word is confirmed and has its own time from the video, and fixes them (config\vaste_set_karafun.txt). After that it measures every time what K.1 has now for those videos against those fixed lines and times (measures_k13.csv, a row per version). Nothing is changed. |
@@ -194,10 +194,13 @@ The tests that are there:
 | E.21 | Problem words by the text around them | Aligning on the lyrics (letters readers confuse cheaper), repeats voting, counterparts at 100 %; also without lyrics. On this computer; outcome in nakijken\llm\e21.json. |
 | E.22 | Learning the timing from its own measurements | Learns on half the songs with a hand timing (Jamendo, own projects) where lines begin too early or too late and holds it against the other half. On this computer; outcome in nakijken\timing\e22.json. |
 | C.17 | Lyrics of every site | Asks the sites not asked yet (light rounds, all helpers), keeps every version and chooses the text again with each site's weight. |
+| V.1 | Other karaoke videos | Reads the karaoke videos that are not KaraFun's as K.1 does and puts the results per maker in makers_V.1.csv; nothing moved yet. |
+| C.18 | Carnival songs | Cleans up carnaval_mp3 (names, small things, doubles, without artist, what we have already to _to_delete) and looks for the lyrics on the helpers. |
+| C.19 | Carnival songs listened to | Per song the voice apart with Roformer, heard by Whisper and murmel; every lyric word both hear is sure (nakijken\carnaval\c19.csv). |
 | E.18 | Small language model on Pav | Keeps Pav free (no other rounds), waits until Pav is done and measures a small language model (Qwen2.5 3B) on the graphics card: does it recognise the same song and the language, and how fast. Fetches the model itself and clears it away afterwards; outcome in nakijken\llm. |
 | E.17 | Script on a helper | Sends a script (config\script_task.json: host, script, card) to one helper and runs it there with the program; the outcome goes to nakijken\scripts. So a measurement needs no new version. |
 
-The tests E.4, K.3 and K.4 belong to private parts and are only
+The tests E.4, E.30, K.3, K.4, K.15 and K.16 belong to private parts and are only
 there when those are installed.
 
 Below the bar there is a block per test or process (making videos too):
@@ -267,6 +270,168 @@ once used.)
 
 ### Helpers
 
+**New in 1.0.341.** Kate, the karaoke player, has become a program of her own for Windows: an installer without administrator rights, removed in one go. Her database is in the MariaDB of the server, with a copy on the storage every night. A network folder or another disk with ready videos can be used, and with a tick also for the stock. The explanation is with the parts.
+
+**New in 1.0.340.** The large language model sometimes gave no words but nonsense for a while. That is seen now: the model is started again and those words are asked again. The index of the store is made in a process of its own and reads a result only once; because of it the window stood still for a moment every half hour. Songs without lyrics (C.19) get on every place the word most listeners heard. Work on the storage no longer waits until Pav has renewed its helper, and a task stops sooner when asked to.
+
+**New in 1.0.339.** Kate, the karaoke player, with a database on the web server that keeps level with the program's; the explanation is with the parts. K.1 puts its finishing rounds ready in portions and keeps the lyrics and what was read outside the round: because of them the window sometimes stood still for five seconds and the memory grew. Taking in ten videos cost a minute because the folder with thousands of pictures on the storage was asked for again and again; that no longer happens.
+
+**New in 1.0.338.** An answer of a helper that was just being written could stay unread, and the task then waited for it for ever. That no longer happens. When the lyrics are laid on the voice, long lines and medleys go in pieces, and the two aligners are no longer in the memory together. K.11 makes a Dutch version only when enough lines of the song are in the film, leaves out bands with the name of a film, and brings wrong copies to `_to_delete` in the root of the storage.
+
+**New in 1.0.337.** The times of the songs heard are made anew, per line, word and syllable (E.33). Every listener turns out to have a lag of its own: Whisper puts a word almost a quarter of a second early, and the first word of a line more than half a second; murmel is a tenth late. That is learned now and taken off. The times others made take part too (USDB per syllable, LRCLIB per word or per line): what the listeners heard says whether it is the same recording, how far it is shifted and where a part is missing. The helpers also lay the lyrics on the voice alone. The times stand with the song and in `.timing.json`. Syllables within a word are divided as they are sung, in projects too.
+
+Also: two artists under one name (the band The Cats and the musical) are split by title with `config\artiest_splitsen.txt`; an artist is Dutch only when most of his songs are; videos of other makers that were read completely count as 100%, their times beside them; videos that waited for lyrics are checked again once there are any; K.11 makes a Dutch version of KaraFun videos too, with times, and chooses the subtitle with the words that are sung.
+
+**New in 1.0.336.** The memory watch on the helpers now counts what Windows puts on the disk too. When all programs together ask for more than twice the memory of the computer, the newest heavy round goes back in the line and nothing new begins. The reason: the Probook fell over three times on 24 and 25 December, with 58 GB asked on 16 GB.
+
+**New in 1.0.335.** Whisper and Parakeet now say per word how sure they were, and that stays with the song. E.32 tries everything side by side on a fixed set of songs (two or more sites give the same lyrics, not everything heard well): single listeners, votes with and without those figures, only doubtful words replaced, unlikely words left out, the rule of the title, and the language model with and without the figures. With statistics: how reliable the figures themselves are, whether listeners make the same mistakes, and a margin with every difference. Words that sound like the title become the title (K.16, and C.19 for songs without lyrics). The text of K.16 is divided into lines better: learned from 177 songs and measured on 177 others, from 0.38 to 0.79 (1 = exactly as in the lyrics). C.21 no longer takes gigabytes of memory: texts of more than 2,500 words (Genius has whole books) do not count as lyrics. What is put aside is in one place from now on: `_to_delete` in the root of the storage (M.20 moves what was there already); helpers no longer have that folder. A song of `voorrang` whose text you put right goes with your text to `carnaval_mp3` after three hours; C.19 takes that text before every site and it is never replaced.
+
+**New in 1.0.334.** Where a song stands is kept with the song in the database: when the program moves a file it keeps the new place, also when it goes to `_to_delete`. A file moved by hand is found again by M.5, by its name and size. In C.19 Parakeet listens only on computers with 10 GB of memory or more.
+
+**New in 1.0.333.** When C: on the computer with the card has no room for the large language model (35B), the listeners' models move to the disk of the storage; the rounds read them there.
+
+**New in 1.0.332.** A helper no longer runs full. It takes only a round there is memory for now, over all its lanes together; when the memory nearly runs out while it works, the newest heavy round goes back in the line and another computer does it. A new model that does not fit on the disk is refused. In both cases the reason is in the helper's window and in the log of the program. Beside the language model a computer opens no extra lanes any more, but for work on the storage. The round of C.16 is named after the model it uses (7B, 9B or 35B). E.25 asks no more of BuzzASR and mixed-nl: they filled computers of 16 GB completely; what they heard stays in the report.
+
+**New in 1.0.331.** C.19 counts a word of the lyrics as sure when Whisper, Parakeet or murmel heard it on its place; when together they heard less than 30%, the lyrics are another song's. Without lyrics two of them must hear a word. Songs heard before get one more round with Parakeet alone, after the new songs. The computer with the card stays with C.16 while that runs; heavy rounds of other tests do not begin beside it. The large language model (35B) stands on the fastest disk with room, and stops after half an hour when it is too slow.
+
+**New in 1.0.330.** In C.19 Parakeet listens beside Whisper and murmel, and what each heard is kept. The voice alone stays as an mp3 beside the song (folder `stem`), so a listener that joins later need not separate again. The counting is still the same.
+A small measurement (E., at most 100 rounds waiting) goes before the long tests.
+
+**New in 1.0.329.** C.15 leaves the loose carnival songs to C.18. C.21 first looks in the lyrics we have already. A lyrics round that waits for a site is no longer taken for one that hangs.
+The loop that begins the tests is watched: an error is in the log and the line goes on, and when it stands still for more than 5 minutes the log says where.
+Language model: a model of 12 GB or more stands on the fast disk of the storage's computer (D:, when 30 GB stay free there). When the large model answers no word at all it is too slow and the smaller one goes on. A song with priority goes to the model in pieces of 10 numbered lines.
+A disc without a line that can be read is not read again at every pass (47 for C.3, 1487 in the collection). Complete discs of the collection are counted apart. Large listeners run one at a time on a computer with less than 28 GB. E.25 shows the combinations without the own songs too.
+
+**New in 1.0.328.** The pace of the lyrics sites, per location: all computers behind one internet address share a pace per site. When a site refuses (or answers with an error three times in a row) it gets rest: the time it names, else the time that was enough before and a quarter more, the first time 15 minutes. Then one question to try; refused again is twice as long. The program also learns how many questions an hour go well and stays under it. Nobody waits for a site at rest; it gets its turn later. The times stand with the sites in the settings and per location in `nakijken\songteksten\sites_pace.csv`.
+QQ Music answers again: the old search address gave errors only.
+Discs at 100 % get the lyrics two sites agree on too (and their timing file); videos at 100 % stay as their screen shows them.
+The loose mp3s (carnival, USDB, priority) are in the database, with what C.19 heard in them. C.19 no longer looks through the folders. A song we have as an mp3 only is no karaoke.
+
+**New in 1.0.327.** Lyrics: a hit of any site counts only when its title and artist belong to the song asked (YouTube Music and QQ Music took their first hit, whatever it was called; songteksten.net did not look at the artist). YouTube Music gives lyrics without times now too. C.18 asks again for the lyrics that came from one such site alone and puts them away when no site has the song.
+When two or more sites give the same text, it leads. Where they differ on a few words, the site that is right most often against what was read or heard leads. Everything not at 100 % yet (discs, videos) gets the word of that text there; what was read is kept. At every look at the answers (each half hour) up to 1000 discs and 1000 videos are done.
+C.15 completes songs with lyrics of one site only with the other sites. A site that gave an error counted as asked and was never tried again; now it is, after a week. Songtexte.com is gone: it lets no programs in.
+C.19 never hears a song twice; new lyrics are laid on what was heard. Songs with lyrics two sites agree on go first. C.21 first looks for the same title by another artist and keeps the lyrics only when they fit what was heard. The songs of USDB have their own text.
+E.25 keeps what every listener heard and measures every combination of two or three listeners too, against the song's own lyrics and those of another song. Canary always gave 0 words through a fault.
+
+**New in 1.0.326.** From a day of logs: the language model gets up to 25 minutes to start as long as it is loading (was 5; too short from a busy disk) and says why when it does not; when the model falls away the round ends and the words not answered are asked again later. A disc that cannot be read no longer counts as new after every start (C.3 then did 47 discs again). No more warnings on closing about a window that does not answer. The time on the board leaves out a pause for a priority song.
+Learned from the reviewers: a reading error solved alike 10 times (was 20) is solved by the program itself; less sure patterns and letters taken for others count as a second vote beside an answer. What the language model often answers alike counts only where the reviewers never said otherwise. The rules are on this computer too (`config\learned_rules.json`). Once a day at most 500 open discs are gone over with the rules, by the computer of the storage.
+
+**New in 1.0.325.** K.16 took a listener's round of the song for its own question to the language model and waited for it; no longer.
+
+**New in 1.0.324.** K.16: the language model takes only its own answer (a late answer of a listener was taken for it and the text stayed as heard). Slow listeners still bring their text, after the corrected one and without holding other work up.
+
+**New in 1.0.323.** The time of a test stays right when answers of before a restart are taken over in between, and an earlier run of a second no longer counts as an estimate. K.16 no longer waits for slow listeners: once four heard something the others get 10 minutes more. Asked again, only the listeners without a text yet listen.
+
+**New in 1.0.322.** A song with priority (K.16) begins at once, also with three tests running. The time of a test no longer counts the answers that lay ready at the start as pace (C.19 said "1 min").
+
+**New in 1.0.321.** Priority (K.16): when a run of C.16 is on the card it ends after the file it is at (what was asked is kept) and goes on later. The other helpers wait only while the song is listened to; after that only the computer with the card stays free. The language model gets what every listener heard, and the title as a hint: it is mostly sung in the song. murmel gets the words of the title too. A song asked again is listened to again when a listener is still missing. When you mended `<name>.txt` yourself, your version is kept as `<name> - vorige <date>.txt`. A test that says no time itself (such as C.19) gets one on the board from the pace measured over the last hours; the last pace is kept for after a restart. C.19 keeps the voice for the round of murmel, so that Demucs does not run twice. K.14 leaves out videos too long and live broadcasts before fetching, and keeps yt-dlp's error. When you mend `<name>.txt` of a priority song, `_meting.csv` says within ten minutes how many words each listener and the language model had right. When the storage is gone for a moment while answers are taken, the program tries again every five minutes, four times; after that it goes on in the next pass. M.19 removes once a day, on the computer of the storage, the FLAC separations (for good) of carnival songs at 100 percent of which the mp3, the karaoke version and the timing are there; when needed they are made again. E.23 starts after an update only when its own way of asking changed.
+
+**New in 1.0.320.** Repairs of what went wrong on 24 December. Priority (K.16): the song's own question to the language model was left lying, so everything stood still; it goes along now, a helper's own small tasks too, and a listener no helper can run is left out after 10 minutes. When the program falls over the helpers go on by themselves after 20 minutes at most. The reviewers' answers: counted from one listing per folder and on the computer of the storage, no longer file by file over the network every 10 minutes. A test put in line is kept at a restart or an update. A helper has one key pair, in its own folder; a second one is put by. murmel uses a model by name: v5 (as C.19 always did), and E.25 and K.16 also listen with the newer v7 ("murmel7"). murmel's rounds go to every helper with access.
+
+**New in 1.0.319.** Which answers of the reviewers are still to be taken, the computer of the storage (Pav) now looks up itself, on its own disk, without traffic on the network (task "settle_scan", M.18 on the board). Each file's name comes from the file's own name, no longer from its contents. Taking them therefore begins within minutes of a start instead of after three quarters of an hour.
+
+**New in 1.0.318.** After murmel and the other parts moved into the helper's folder (1.0.317) they still looked for their packages in the old place ("No module named 'murmel_flash'"); now where they are. The daily test of the parts (M.17) works on the helpers now (it refused its task).
+
+**New in 1.0.317.** The reviewers' answers for the CD collection are really taken now: the program looked for the disc only in karaokevideo\karaokecd, while 90,050 discs lie in kt_media\cd_collectie, and skipped them without a word. Now it looks there too (and in the register of files); a disc not found is counted and tried again later, and every 1000 files the progress is in the log. The ledger begins anew (nakijken_taak\_verwerkt_v2.json). A song of priority (K.16) makes every other round wait until it is done: every helper then takes only the urgent rounds, spread over who is there. The 35B model on Pav waits up to 15 minutes for the rounds beside it to end and enough memory to be free, instead of giving up at once. murmel: when Hugging Face says "no access", that helper no longer says it has murmel and takes no murmel rounds; it tries again after 6 hours or with a new key, and the log shows the real reason (without a token). A murmel round that gives nothing comes at most twice per song. Rounds of helpers by the web site no longer go back in line wrongly ("busy with something else"). C.19 goes on when an mp3 is gone meanwhile. BuzzASR and mixed-nl no longer load torchcodec. M.17: every helper tests its parts daily (04:30, and 10 minutes after the start); the overview per computer is in beheer\helper_onderdelen.md, with what the rounds of the last 3 days did. Parts like murmel lie on a helper in its own folder from now on (KaraokeToolHelper\parts). In the helper's window every block of a lane shows what the round uses (Demucs, Whisper, murmel, for example) and since when, and every message begins with its time. The helper is updated to 1.0.317.
+
+**New in 1.0.316.** All the reviewers' work is taken at once. Every half hour the program takes the answers: of CDs and now of videos too (not first at K.1's next pass). What was taken is in nakijken_taak\_verwerkt.json, so a stop (C.9) no longer means all of it again; new answers are found with one listing per folder instead of a look-up per file over the network. A CD whose open words are no text (20 or more, half or more in glyphs the table does not know and half or more no word) no longer goes to review but into nakijken_taak\_onleesbaar.json. Cause: a font the table never learned, mostly because no lyrics fitted to learn it from (THM Karaoke most often).
+
+**New in 1.0.315.** K.16: every listener of E.25 hears the song (Whisper, murmel, BuzzASR, mixed-nl, Parakeet and Canary, each a round before all others). Beside the song in kt_media\voorrang each listener has a text of its own: '<name> - whisper.txt', '<name> - parakeet.txt' and so on. A song done before can go in voorrang.txt again: then the texts per listener are added.
+
+**New in 1.0.314.** K.16: when the 35B model does not fit beside what runs on the computer with the card, the 9B model corrects the text. A song already in kt_media\voorrang can be put in voorrang.txt again (by the name of its mp3): then it is neither downloaded nor heard again, only its text corrected again.
+
+**New in 1.0.313.** K.16 - songs with priority: put a YouTube link or 'Artist - Title' in config\voorrang.txt (a line a song). The program looks every minute, fetches the song as mp3, has it heard (Whisper and murmel, before every other round) and has the 35B model correct the text heard; C.16 waits meanwhile. kt_media\voorrang gets the mp3, '<name> - gehoord.txt' and '<name>.txt' (for Notepad). What is done is in config\voorrang_gedaan.txt. K.14 no longer fetches songs that are ours already (karaoke in the library, carnaval_mp3 or usdb) and puts such songs from kt_media\carnaval_<year> aside to _to_delete\carnaval_<date>\al_aanwezig; K.14 also looks for this season's new songs of known artists (15 a time, also 'Topic' channels without 'carnaval' in the title). Helper 1.0.313.
+
+**New in 1.0.312.** On the computer of the storage (Pav) the language models are kept on the storage's own disk (G:\kt_models\llm_cache) instead of on C:; what was on C: moves along the first time. Every day at 04:00 that computer backs up the originals to F:\kt_backup itself (cd_collectie, karaokevideo, karaokecd_read, karafun_read, carnaval_2027, video_clips); nothing is ever removed on F:, the log is in F:\kt_backup. The message "The computer stood still (asleep?)" only comes when the computer really slept, not when the helper was busy for a while. After the Haiku review, a word without a clear choice takes the lyrics. Helper 1.0.312.
+
+**New in 1.0.311.** Downloads run at night at 02:00: the KaraFun download, K.11, K.14 and K.15 (what is not done: the next night). Downloads through helpers with another internet address at 14:00. yt-dlp is updated at every start of the program and of a helper, and at once after a download error (then that download is tried once more). Looking for newer versions of the models, ffmpeg, Python and the packages is no longer done by the program: that is a monthly task of Claude (new projects too). Gone from tools: migrate_b299, migrate_texts, rename_module, rename_identifiers, media_to_storage and check_updates (one-off, done). Helper 1.0.311.
+
+**New in 1.0.310.** E.31: the newer Qwen models, Qwen3.6 35B-A3B (4-bit) and Qwen4 35B-A3B (3-bit, 31 GB in two parts), on E.29's set, on the computer with the card with nothing beside it; per group beside Qwen2.5 7B, Qwen3.5 9B and 35B. For Qwen4 the program first fetches a newer llama.cpp. The daily model check now also says when Qwen has a newer line than the program knows (log and config\model_updates.json); nothing is switched by itself.
+
+**New in 1.0.309.** YouTube: at most 450 downloads a day per location (internet address), all kinds together: the KaraFun download, K.15 (USDB), K.14 (carnival), K.12, the originals (K.7) and the subtitles (K.9), and the helpers' downloads by their own address. In that order: KaraFun may go up to 450, USDB to 350, carnival to 290, the rest to 230 of the day. What does not fit comes the next day; an address that is full lets helpers elsewhere go on. The count is in config\youtube_day.json.
+
+**New in 1.0.308.** C.16 on the card: a run goes for a number of words, about 2 hours of work at that model's pace (a few more to finish the last file); 2 hours is the goal, not a hard edge (only after 3 hours it stops anyway). The helper's window shows the model, the kind of words, the real number and how many files are still open, e.g. "35B (no lyrics) - words 371 of 2000 - 40.900 files still open"; C.16C too (model and words of the batch).
+
+**New in 1.0.307.** K.15 (private, with the KaraFun download): the Dutch songs of USDB you do not have yet or not at 100%, downloaded from the YouTube video their timing belongs to (at most 60 a day, the rest the next day by itself). They go to kt_media\usdb with the UltraStar .txt and the timing in seconds (.usdb.json) beside them; C.19 listens to them too and uses USDB's text when there are no lyrics. Overview in logs\usdb_download_k15.csv. E.30 now reads USDB's YouTube link from the .txt right.
+
+**New in 1.0.306.** C.16 on Pav: when a 9B run runs out of words before three quarters of its time, the program lets those words collect for 6 hours and the card runs 35B (no lyrics) meanwhile. Then 9B gets its turn again.
+
+**New in 1.0.305.** C.16C on the processors: a computer gets no batch while rounds wait that it can take itself (such as C.19), and a batch gives way to other work only after 15 minutes at work (it used to load the model and give way at once, with 0 words). Web helpers get batches of about half an hour (at most 45 minutes) and keep what they answered after every file, so little is lost when they are switched off.
+
+**New in 1.0.304.** The work folders of rounds in Temp (kt_alone_, kt_c19_, kt_jamendo_ etc.) are cleared: at every start of the helper and the program, empty kt_ folders older than 10 minutes and kt_ folders unchanged for 24 hours go; a folder in use stays. When clearing at a round's end fails (a file still held), it is tried again after 5 s. The log says how much went. Helper 1.0.304.
+
+**New in 1.0.303.** E.30 (private, with Timed lyrics): UltraStar (USDB). You put your USDB name and password in the settings yourself (protected by Windows, never to the helpers). E.30 fetches USDB's list, looks up which of your songs (CDs, KaraFun, carnival) are there, fetches only their .txt and YouTube links (at most 500 a time, the fixed sets first) and measures USDB's word times against the fixed sets of C.13 and K.13. Overview in kt_data\usdb\usdb_overlap.csv.
+
+**New in 1.0.302.** C.16 uses the Qwen models together, each where E.29 found it best: no lyrics Qwen3.5 35B-A3B, read word = lyrics word Qwen3.5 9B, else Qwen2.5 7B. On Pav's card runs of 2 hours, four times 9B then once 35B; with 35B Pav does nothing else and only with 8 GB free (else 9B). On the processors (C.16C): computers with 12 GB or more two batches of 9B then one of 7B, smaller ones 7B only. Every answer is kept per file at once; a file is done only when all its words were asked. C.16C batches give way only to work those computers can do themselves. After every C.19 run the program learns from all songs heard well: hallucination words (left out from then on), misheard word pairs and dialect words (config\heard_learned_nl.json). K.14: songs not in Dutch in carnaval_2027 go to nakijken when there are two or more of one artist; with one song only when the artist is not from the Netherlands or Belgium (MusicBrainz) and not in your carnival folders.
+
+**New in 1.0.301.** A stop or "stop after the current" for every helper stays in the middle: a helper started later (a web helper too) takes no work; taken back, with Go on, or at a new start of the program it goes. Whole-song separations (C.19, C.20, E.25, E.27, E.28) go only to computers with 10 GB or more. A crash on a helper shows no Windows window any more (a failed round at once). A helper that gets the murmel key says murmel without a restart. In a pause the minutes count down and a new number can be typed (after 30 s quiet it goes to the helpers). C.16 waits in a pause instead of ending; C.16C goes to every helper without work. Helper 1.0.301.
+
+**New in 1.0.300.** The computer with the card (Pav) is kept for C.16 only while C.16 runs; otherwise it does other work. A test asked again while its run just ends really begins again. The log says what became of every test asked.
+
+**New in 1.0.299.** Pause: beside the stop buttons (row "program + helpers") the Pause button with the number of minutes (60 by default). Everything pauses: the program and every helper finish their round and take no new one; the result of that round stays on the computer and goes only when the pause is over, and nothing is kept in the store; no lane comes or goes, and the helpers stay open. After the time chosen everything goes on by itself, also when 'Go on' does not arrive; 'Go on' ends it sooner. From afar: commands\pause.json ({"minutes": 60}) and commands\resume.json; status.json says until when. Helper 1.0.299.
+
+**New in 1.0.298.** E.27 uses the Transformers version Mini-Roformer needs; E.25, E.27 and E.28 no longer stop when one way fails; when the install beside the program fails, the result says what pip said. The murmel key is tried again at the next look for a helper where it went wrong.
+
+**New in 1.0.297.** Tasks for one computer now also reach computers with a dash in their name (EDE-1PY1TM4, EDE-JS6X0J4, Ninkear-Freek, Ninkear-Nel); that is why EDE-1 never got the murmel key. Tasks to several computers no longer stop when the first two fail. Helper 1.0.297. New: E.29, the Qwen models together on a new set (E.23's set is kept).
+
+**New in 1.0.296.** A helper no longer stops when the laptop cannot be reached for a moment; it waits and goes on. A helper update stops the helper only when the laptop can be reached; otherwise it goes on with the version it has. Every helper makes a key pair of its own, so the Hugging Face key (murmel) and the login reach web helpers too; helpers without murmel get the key again by themselves (at most once a day), and the log says per helper whether it worked. Extra lanes of web helpers the web site no longer knows no longer stand at 'busy'. A test put in line by start.json while the last test ends now begins as well. The helper writes down when the computer stood still (slept), with whether keep awake was on.
+
+**New in 1.0.295.** Tests for the new models and versions of the update check: E.25 (Dutch listeners BuzzASR, whisper-large-v3-high-mixed-nl, Parakeet and Canary beside Whisper and murmel), E.26 (Qwen3.5 9B and 35B-A3B beside Qwen2.5 on E.23's set), E.27 (voice out on the processor with Demucs ONNX and Mini-Roformer) and E.28 (PyTorch 2.13 beside the program). E.3 also measures rapid3_medium (PP-OCRv6 medium). New models go in a folder of their own beside the program and run in a process of their own.
+
+**New in 1.0.294.** Passing work to the web site for helpers starts anew when it hangs for over 10 minutes. A restart from afar can now come while tests run (restart.json with "now": true); the tests pause and go on afterwards.
+
+**New in 1.0.293.** C.16 keeps going and keeps the card. K.12 gives a video up after 2 failed tries. The better karaoke version has no time limit but stops when nothing happens for half an hour. An update sets old program files aside. Lyrics of another performance count where they fit (the language model hears it). C.21 looks up the carnival songs' lyrics by what was heard, after C.19.
+
+**New in 1.0.292.** K.12 no longer falls. The window stalls less. Listening (C.19/C.20) with Demucs; the karaoke version (music without the voice) lies beside every heard song in a folder karaoke. When nothing else waits (C.16 first), helpers with Roformer make a better karaoke version; the cleanest stays.
+
+**New in 1.0.291.** C.19 hands out work at once (lays again only what changed); the carnival and video tests run in their own process; C.20 finds the discs without picture; C.16 on the processor stops when other work waits; a helper update tries a failed copy again.
+
+**New in 1.0.290.** C.16 no longer stops when the storage drops out briefly. C.3's final pass no longer loses the files of a round a helper works on. E.17 can keep a computer for its script alone ("alone"). K.14 is in the settings, with its search terms. Dialect songs: their dialect words count as confirmed.
+
+**New in 1.0.289.** K.14 fetches only carnival of here (no Brazilian, Spanish-language and the like); what was fetched already and is plainly from elsewhere goes to kt_media\\carnaval_<year>\\nakijken, listed in logs\\carnaval_youtube_nakijken.csv. In doubt a song stays.
+
+**New in 1.0.288.** K.12 and K.14 (downloads from YouTube) begin at once beside the other tests instead of waiting in line.
+
+**New in 1.0.287.** K.14 (private) searches YouTube once a week for songs and playlists with "carnaval <year>" and fetches the sound as mp3 of the highest quality into kt_media\\carnaval_<year>. That folder does not go to karaoke listening.
+
+**New in 1.0.286.** Messages and Activity of the program and the helpers' messages go back to the newest lines after 5 minutes without scrolling. A new helper installation first clears what is left of an old one and installs Python 3.13 without asking (from python.org when winget fails). Helpers through the web site send their logs at every start and once a day (to logs\\helpers\\<computer>).
+
+**New in 1.0.285.** C.16 starts asking at once: files answered before are passed without reading them again. The helper window also counts while passing them.
+
+**New in 1.0.284.** C.20 listens to the videos V.1 read no text from and to the discs without picture (No Graphics), as C.19 does. Sung, it becomes a karaoke from the singing (discs come back from _to_delete to kt_media\\luisteren); not sung, it does not.
+
+**New in 1.0.283.** Fewer messages that the window does not answer: M.15 finds discs without picture in the register instead of on the storage, and the order of the rounds is written anew only when it changed. A task for the graphics card never goes to an extra lane.
+
+**New in 1.0.282.** E.24, the OCR proof: what splitting touching letters, the lyrics and the word list each add to reading discs from their letters.
+
+**New in 1.0.281.** Settings now has "murmel (Hugging Face)": fill in your user name and an access token (kind read, from huggingface.co > Settings > Access Tokens); the program puts it here and sends it sealed to every helper.
+
+**New in 1.0.280.** C.19 runs murmel again on a computer with access to it when it failed first, and counts every song again. Without (fitting) lyrics what Whisper hears is the text, sure where murmel hears it too. V.1 takes turns with C.18 and C.19.
+
+**New in 1.0.279.** The numbers on the site are updated every hour again, also while the library still waits. An update no longer waits for the listing of the storage.
+
+**New in 1.0.278.** C.19 lays heard words on the lyrics by their letters (dialect, a letter otherwise); lyrics that do not belong to the song are recognised. C.16 no longer waits for the extra lanes of Pav.
+
+**New in 1.0.277.** The language model now also runs on Probook's processor (config\\llm_cpu.json), beside the other tests: 500 words first, then as many as fit in about 2 hours.
+
+**New in 1.0.276.** C.16 finds its running task again after a restart. C.19 uses Roformer only on a computer with a card; on the processor the standard separation (Roformer took over two hours a song there). Songs without singing (instrumental) go to _to_delete: no text, no karaoke.
+
+**New in 1.0.275.** The program itself only does rounds of its own test's kind (C.18 stopped because C.19 took its lyrics rounds).
+
+**New in 1.0.274.** E.23 runs after an update only when the way of asking (or the test itself) changed.
+
+**New in 1.0.273.** C.18 and C.19 take turns: the helpers listen to songs while the lyrics are fetched.
+
+**New in 1.0.272.** C.19 runs beside C.18: first the songs with lyrics; a song whose lyrics were not looked for yet waits. An mp3 counts in the overviews only when C.19 heard 90 percent or more of its words sure (then to carnaval_read).
+
+**New in 1.0.271.** The KaraFun tests (K.1, K.5, K.10, K.13) are in the private part; reading videos stays public. Per computer and lyrics site nakijken\songteksten\sites.csv says how the site answers.
+
+**New in 1.0.270.** C.19 listens to the carnival songs: the voice apart with Roformer, heard by Whisper and murmel; every word of the lyrics both hear is sure. The songs with lyrics first.
+
+**New in 1.0.269.** Dark mode, on by default (top of Settings; at the bottom of the helper). Every answer of C.16 carries its subversion (C.16.4). After every update E.23 runs first. New: V.1 reads the karaoke videos that are not KaraFun's, with the results per maker.
+
+**New in 1.0.268.** C.16 asks only words not asked yet. Computers with 10 GB or more without a suitable card run the language model on the processor, in batches of about an hour, when there is nothing else to do. On computers with a card an extra lane comes while processor and card together stay under 133 percent. Artist names as most files write them (Tim McGraw). Discs without picture (No Graphics) go to _to_delete. New: C.18 for the carnival songs in carnaval_mp3.
+
 **New in 1.0.267.** A lyrics site gets 60 seconds per song; when it hangs, it is skipped on that computer for half an hour. A song is searched for 5 minutes at most. C.3 and C.11 take turns. Each helper can open one extra lane for lyrics, even when the processor is busy.
 
 **New in 1.0.266.** C.16 asks open words neutrally: the language model gets the word read and the lyrics word, without being told where they come from. A word is only settled without reviewers when the second reader read the same. All earlier answers are asked again.
@@ -277,7 +442,18 @@ once used.)
 
 **New in 1.0.263.** E.23 measures both ways of asking the language model (rules per word and the lyrics corrector per line) on a fixed set of 185 real reading faults of discs at 100 %, per kind of fault and per sureness.
 
+| C.21 | Carnival: lyrics by what was heard | After C.19: for songs with another song's lyrics (or none) looks up lyrics by stretches of what Whisper and murmel heard; lyrics that fit (also of another artist) count and C.19 lays the song again (nakijken\\carnaval\\lyrics_heard.json). |
+| C.20 | Songs without text on the screen | Listens to videos with no text read and discs without picture (voice apart, Whisper and murmel); sung to the listening route, not sung stays aside (nakijken\\luisteren\\c20.csv). |
+| E.24 | OCR proof | Reads 150 discs at 100 percent again from their letters, each time with one part left out (splitting touching letters, lyrics, word list), and counts the words and problem words right per way (nakijken\\ocr\\e24.json). |
 | E.23 | Language model: two ways of asking measured | nakijken\llm\e23.json, e23.csv |
+| E.25 | New Dutch listeners | BuzzASR/dutch, whisper-large-v3-high-mixed-nl, Parakeet TDT 0.6B v3 and Canary 1B v2 beside Whisper large-v3 and murmel, on own songs, originals and carnival songs (e25.json) |
+| E.26 | Qwen3.5 beside Qwen2.5 | E.23's set asked of Qwen3.5 9B and 35B-A3B (nakijken\llm\e26_<model>.json) |
+| E.27 | Voice out on the processor | Demucs, Demucs ONNX and Mini-BS-RoFormer-V2 on carnival songs: seconds, words in the music, lyrics in the voice (e27.json) |
+| E.29 | Qwen models together | A new set (other discs than E.23, twice the words) asked of Qwen2.5 7B, Qwen3.5 9B and 35B-A3B: each alone, choice per group, vote, best possible (nakijken\llm\e29_<model>.json) |
+| E.31 | Newer Qwen models | E.29's set asked of Qwen3.6 35B-A3B (4-bit) and Qwen4 35B-A3B (3-bit), on the computer with the card with nothing beside it, per group beside E.29's three models (nakijken\llm\e31_<model>.json) |
+| E.32 | Listeners: how sure per word | A fixed set of songs with reliable lyrics; every way to use the certainty per word side by side, with and without the language model, with statistics. How many songs: `config\e32.json`. Report: `nakijken\luisteraars\e32.md`. |
+| E.33 | Times of the songs heard | Learns how early or late every listener is, takes in the times of USDB and LRCLIB and has the helpers lay the lyrics on the voice. Learned: `config\timing_lags.json`. Report: `nakijken\timing\e33.md` and `e33.csv`. |
+| E.28 | PyTorch 2.13 beside the program | Demucs and torchaudio with the PyTorch of now and with 2.13 (e28.json) |
 
 **New in 1.0.262.** A test you stop on its own does not begin again after a restart, not even when it was asked again meanwhile.
 

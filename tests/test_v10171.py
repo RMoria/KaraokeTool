@@ -114,16 +114,25 @@ def test_the_copy_has_the_sound_the_lines_and_never_overwrites(
     discs = tmp_path / "karaokecd"
     discs.mkdir()
     (discs / "Jungle Book - The Bare Necessities.mp3").write_bytes(b"mp3")
-    made = fs.make_copy(tmp_path, "Jungle Book - The Bare Necessities",
+    song = {"name": "Jungle Book - The Bare Necessities", "kind": "cd"}
+    made = fs.make_copy(tmp_path, song,
                         "Jungle Book - Als je van beren leren kan",
                         ["regel een", "regel twee"], {"film": "x"})
     assert made.read_text(encoding="utf-8") == "regel een\nregel twee\n"
     assert (made.with_suffix(".mp3")).read_bytes() == b"mp3"
     assert json.loads(made.with_suffix(".json").read_text(
         encoding="utf-8"))["disc"] == "Jungle Book - The Bare Necessities"
-    assert fs.make_copy(tmp_path, "Jungle Book - The Bare Necessities",
+    assert fs.make_copy(tmp_path, song,
                         "Jungle Book - Als je van beren leren kan",
                         ["anders"], {}) is None
+    # v1.0.337: times are added to the same lines, never to other ones
+    times = [{"text": "regel een", "start": 1.0, "end": 2.0, "words": []}]
+    assert fs.make_copy(tmp_path, song, made.stem, ["anders"], {},
+                        times) is None
+    assert fs.make_copy(tmp_path, song, made.stem,
+                        ["regel een", "regel twee"], {}, times) == made
+    assert json.loads(made.with_name(made.stem + ".timing.json").read_text(
+        encoding="utf-8"))["lines"] == times
 
 
 def test_the_settings_keep_a_password_with_a_quote(tmp_path) -> None:
@@ -178,17 +187,109 @@ def test_a_dutch_spoken_subtitle_comes_first() -> None:
 def test_k11_plans_its_next_run_and_learns_the_day(tmp_path) -> None:
     fs = _fs()
     plan = fs.keep_plan(tmp_path, 12, True, 30, 0, now=1000.0)
-    assert plan["next"] == 1000.0 + 86400 + 60 and plan["per_day"] == 12
+    # v1.0.311: the next 02:00 (the owner: downloads at night)
+    import time
+
+    assert time.localtime(plan["next"]).tm_hour == 2
+    assert 1000.0 < plan["next"] <= 1000.0 + 86400 + 60
+    assert plan["per_day"] == 12
     plan = fs.keep_plan(tmp_path, 3, False, 0, 17, now=2000.0)
     assert plan["next"] is None and plan["per_day"] == 12
-    fs.keep_plan(tmp_path, 20, True, 5, 0, now=3000.0)
+    at = fs.keep_plan(tmp_path, 20, True, 5, 0, now=3000.0)["next"]
     commands = tmp_path / "commands"
-    assert not fs.due(tmp_path, commands, now=3000.0 + 86000)
-    assert fs.due(tmp_path, commands, now=3000.0 + 86460)
+    assert not fs.due(tmp_path, commands, now=at - 60)
+    assert fs.due(tmp_path, commands, now=at + 1)
     assert json.loads((commands / "start.json").read_text())["tests"] == [
         "K.11"]
     assert fs.load_plan(tmp_path)["per_day"] == 20
-    assert not fs.due(tmp_path, commands, now=3000.0 + 90000)
+    assert not fs.due(tmp_path, commands, now=at + 4000)
+    # v1.0.337: asked, but it never ran: asked again (once the program took
+    # the first)
+    (commands / "start.json").unlink()
+    assert not fs.due(tmp_path, commands, now=at + 4000)
+    assert fs.due(tmp_path, commands, now=at + 2 + fs.ASK_AGAIN_S)
+
+
+def test_our_disney_songs_come_from_the_register(monkeypatch) -> None:
+    from modules import song_store
+
+    fs = _fs()
+    kept = {"karaokecd": {"Frozen - Let It Go.cdg", "ABBA - SOS.cdg"},
+            "karafun": {"Moana - How Far I'll Go.mp4"}}
+    monkeypatch.setattr(song_store, "names",
+                        lambda place: kept.get(place, set()))
+    found = fs.our_songs()
+    assert {song["name"] for songs in found.values() for song in songs} == {
+        "Frozen - Let It Go", "Moana - How Far I'll Go"}
+    monkeypatch.setattr(song_store, "get", lambda place, name: {"lines": [
+        {"words": [{"text": "Let", "start": 2.0}, {"text": "it"}]},
+        {"words": []}]})
+    assert fs._lines(found[("Frozen", 2013)][0]) == [(2.0, "Let it")]
+
+
+def test_the_subtitle_with_the_sung_titles_comes_first() -> None:
+    fs = _fs()
+    items = [{"file": "a", "cues": [(1, 2, "Hoe ver ik zal gaan")]},
+             {"file": "b", "cues": [(1, 2, "Ver van hier,"),
+                                    (3, 4, "ver van hier!")]}]
+    assert [i["file"] for i in fs.best_dutch(items, ["Ver van hier"])] == [
+        "b", "a"]
+    assert [i["file"] for i in fs.best_dutch(items, [])] == ["a", "b"]
+
+
+def test_dutch_lines_get_the_times_of_our_karaoke() -> None:
+    fs = _fs()
+    words = ["look for the simple things", "forget about your worry",
+             "we go along together", "nothing here to hold me back",
+             "every morning brings a song", "under trees we sleep all day",
+             "honey from the highest branch", "laughing at the falling rain"]
+    english = [(1800.0 + 4 * n, 1803.0 + 4 * n, text)
+               for n, text in enumerate(words)]
+    ours = [(12.0 + 4 * n, text) for n, text in enumerate(words)]
+    fitted = fs.film_to_ours(english, ours)
+    made = fs.timed_dutch([(1804.0, 1807.0, "vergeet je zorgen maar")],
+                          fitted)
+    assert made[0]["start"] == pytest.approx(16.0, abs=0.1)
+    assert made[0]["end"] == pytest.approx(19.0, abs=0.1)
+    assert [w["text"] for w in made[0]["words"]] == [
+        "vergeet", "je", "zorgen", "maar"]
+    assert fs.film_to_ours(english[:3], ours) is None
+    assert fs.timed_dutch([(1.0, 2.0, "x")], None) == []
+
+
+def test_copies_get_the_dutch_title_found_since(tmp_path) -> None:
+    fs = _fs()
+    folder = tmp_path / "vertaald"
+    folder.mkdir()
+    for stem, disc in (("Frozen - Let It Go (Nederlands)",
+                        "Frozen - Let It Go [SF Karaoke]"),
+                       ("Film - Onbekend (Nederlands)", "Film - Onbekend")):
+        (folder / (stem + ".txt")).write_text("regel", encoding="utf-8")
+        (folder / (stem + ".mp3")).write_bytes(b"x")
+        (folder / (stem + ".json")).write_text(json.dumps({"disc": disc}),
+                                               encoding="utf-8")
+    titles = {"let it go": "Laat het los"}
+    assert fs.rename_copies(folder, titles) == 1
+    assert (folder / "Frozen - Laat het los.mp3").is_file()
+    assert (folder / "Film - Onbekend (Nederlands).txt").is_file()
+    assert fs.rename_copies(folder, titles) == 0
+    # one of that name there already: aside
+    (folder / "Frozen - Oud.txt").write_text("x", encoding="utf-8")
+    (folder / "Frozen - Oud.json").write_text(json.dumps(
+        {"disc": "Frozen - Let It Go"}), encoding="utf-8")
+    assert fs.rename_copies(folder, titles) == 1
+    assert (tmp_path / "vertaald" / "_to_delete" / "vertaald" /
+            "Frozen - Oud.txt").is_file()
+
+
+def test_the_subtitles_move_out_of_the_logs(tmp_path) -> None:
+    fs = _fs()
+    old, new = tmp_path / "logs", tmp_path / "data"
+    old.mkdir()
+    new.mkdir()
+    (old / "a.srt").write_text("x", encoding="utf-8")
+    assert fs.bring_over(old, new) == 1 and (new / "a.srt").is_file()
+    assert fs.bring_over(tmp_path / "none", new) == 0
 
 
 def _nl():
@@ -236,3 +337,57 @@ def test_k12_never_puts_a_video_over_another(tmp_path) -> None:
     made.write_bytes(b"new")
     assert nl.place_other(tmp_path, made, "A - B").name == "A - B (2).mp4"
     assert (tmp_path / "A - B.mp4").read_bytes() == b"old"
+
+
+# -- v1.0.338: only songs that are in the film ----------------------------
+
+def test_a_band_with_the_name_of_a_film_is_none(tmp_path, monkeypatch
+                                                ) -> None:
+    from modules import library
+
+    fs = _fs()
+    monkeypatch.setattr(library, "_config_dir", lambda: tmp_path)
+    assert fs.film_of("Cars - Life is a Highway") == ("Cars", 2006)
+    (tmp_path / library.SPLIT).write_text(
+        "Cars | Life is a Highway; Route 66 = Cars (film)\n"
+        "Cinderella | So This Is Love = Cinderella (film)\n",
+        encoding="utf-8")
+    assert fs.film_of("Cars - Drive [MH Karaoke]") is None
+    assert fs.film_of("Cars (John Mayer) - Route 66") == ("Cars", 2006)
+    assert fs.film_of("Cinderella - Nobody's Fool") is None
+    assert fs.film_of("Cinderella (1950 film) - Bibbidi-Bobbidi-Boo") == (
+        "Cinderella", 1950)
+    assert fs.film_of("Frozen Ghost - Dream Come True") is None
+    assert fs.film_of("Coco Jamboo - Mr President") is None
+    assert fs.film_of("Mary Poppins Returns Ost - A Cover") == (
+        "Mary Poppins Returns", 2018)
+
+
+def test_one_line_found_by_chance_is_no_song() -> None:
+    fs = _fs()
+    part = {"from": 10.0, "covered": 1, "lines": 51}
+    assert not fs.fits_film(part, False) and not fs.fits_film(part, True)
+    part["covered"] = 8
+    assert fs.fits_film(part, True) and not fs.fits_film(part, False)
+    part["covered"] = 20
+    assert fs.fits_film(part, False)
+    assert not fs.fits_film(dict(part, **{"from": None}), True)
+
+
+def test_wrong_copies_go_aside(tmp_path) -> None:
+    fs = _fs()
+    folder = tmp_path / "kt_media" / "karaokevideo" / "vertaald"
+    folder.mkdir(parents=True)
+    for stem, more in (("Cars - Drive (Nederlands)", {"subtitle": "x"}),
+                       ("Moana - Ver van hier", {"subtitle": "x"}),
+                       ("Cars - Los (songtekst)", {"lyrics": "x"})):
+        (folder / (stem + ".txt")).write_text("regel", encoding="utf-8")
+        (folder / (stem + ".mp3")).write_bytes(b"x")
+        (folder / (stem + ".json")).write_text(json.dumps(
+            dict(more, disc=stem.partition(" (")[0])), encoding="utf-8")
+    assert fs.put_wrong_aside(folder, lambda disc: "Cars" in disc) == 1
+    aside = tmp_path / "_to_delete" / "vertaald"
+    assert sorted(p.name for p in aside.iterdir()) == [
+        "Cars - Drive (Nederlands).json", "Cars - Drive (Nederlands).mp3",
+        "Cars - Drive (Nederlands).txt"]
+    assert len(list(folder.iterdir())) == 6

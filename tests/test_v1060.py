@@ -109,6 +109,7 @@ def test_a_round_is_asked_for_its_stacks_before_it_is_stopped() -> None:
     from modules import run_code
 
     source = inspect.getsource(run_code.run_round)
+    source = source[source.index("too_long = True"):]
     assert source.index("_ask_stacks(") < source.index("kill_tree(process)")
     runner = Path(run_code.__file__).parent.parent / "tools" / \
         "round_runner.py"

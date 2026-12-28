@@ -105,11 +105,11 @@ def test_tests_wait_for_their_version(tmp_path) -> None:
 
 
 def test_the_lyrics_lookup_says_how_far_it_is(monkeypatch) -> None:
-    from modules import karafun_check, lyrics_fetch
+    from modules import video_check, lyrics_fetch
 
     monkeypatch.setattr(lyrics_fetch, "fetch_reference", lambda a, t: None)
     told = []
-    found = karafun_check._lyrics_job(
+    found = video_check._lyrics_job(
         {"items": [{"key": str(k), "artist": "a", "title": "t"}
                    for k in range(30)]},
         lambda done, total: told.append((done, total)), lambda: False)

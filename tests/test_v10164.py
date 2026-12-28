@@ -6,7 +6,7 @@ disc has it is read (see tests/test_v10163.py)."""
 import csv
 import json
 
-from modules import karafun_check, video_lyrics
+from modules import video_check, video_lyrics
 
 
 def _line(text, appear, kind):
@@ -32,7 +32,7 @@ def test_a_line_without_colour_is_timed_by_the_line() -> None:
         _line("never let go", 20.0, "front"),
         _line("far away from here", 30.0, "line"),
         _line("come back to me", 40.0, "front")])
-    found = karafun_check.check(read, _Ref(), vote=False)
+    found = video_check.check(read, _Ref(), vote=False)
     third = found["lines"][2]
     assert third["timing"] == "line"
     assert all(w["timing"] == "line" and w["estimated"] and "start" in w
@@ -40,13 +40,13 @@ def test_a_line_without_colour_is_timed_by_the_line() -> None:
     assert found["numbers"]["line_timed"] == 1
     assert found["numbers"]["timed"] == found["numbers"]["words"]
     assert not [row for row in found["review"] if row[-1] == "no_front"]
-    assert karafun_check.FINISH_VERSION == "9"      # v1.0.199
+    assert video_check.FINISH_VERSION == "9"      # v1.0.199
 
 
 def test_the_room_rule_counts_also_with_words_open() -> None:
     import inspect
 
-    source = inspect.getsource(karafun_check.check)
+    source = inspect.getsource(video_check.check)
     assert "if not covered_enough and reference_lines and words_total:" \
         in source
 

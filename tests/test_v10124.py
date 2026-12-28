@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def test_twins_are_settled_only_at_100(tmp_path, monkeypatch) -> None:
-    from modules import karafun_check as kc
+    from modules import video_check as kc
 
     videos = tmp_path / "karaokevideo"
     home = videos / "karafun"
@@ -77,12 +77,12 @@ def test_a_run_going_on_here_is_never_over(tmp_path, monkeypatch) -> None:
 def test_k3_finishes_under_its_own_code() -> None:
     import inspect
 
-    from modules import karafun_check
+    from modules import video_check
 
-    source = inspect.getsource(karafun_check.run)
+    source = inspect.getsource(video_check.run)
     assert "least=FINISH_SINCE), todo, report, cancelled,\n        keep, code)" \
         in source
-    assert "test=code" in inspect.getsource(karafun_check.finish_on_helpers)
+    assert "test=code" in inspect.getsource(video_check.finish_on_helpers)
 
 
 def test_c3_lines_confirm_exact_words_and_signs_are_no_words() -> None:
@@ -118,7 +118,7 @@ def test_e10_measures_line_starts_of_own_dutch_songs() -> None:
 def test_a_line_without_a_front_outside_the_lyric_part_is_a_screen() -> None:
     from types import SimpleNamespace as N
 
-    from modules import karafun_check as kc
+    from modules import video_check as kc
 
     sung = [N(kind="front", text="one two", box=(100, 100 + 50 * k, 500,
                                                140 + 50 * k))

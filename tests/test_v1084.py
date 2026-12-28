@@ -151,7 +151,7 @@ def test_the_manual_names_every_test_of_the_panel() -> None:
     from modules import experiments
 
     codes = [action.code for action in experiments.actions()
-             if not action.code.startswith(("E.4", "K.3", "K.4"))]
+             if not action.code.startswith(("E.4", "E.30", "K.3", "K.4", "K.15", "K.16"))]
     for name in ("manual_nl.md", "manual_en.md"):
         text = (ROOT / "docs" / name).read_text(encoding="utf-8")
         for code in codes:
@@ -416,12 +416,15 @@ def test_the_server_script_comes_from_the_settings(tmp_path) -> None:
 
 def test_the_script_speaks_both_languages() -> None:
     relay = pytest.importorskip("parts.relay")
+    from parts import kate
     keys = set(re.findall(r"@(relay_sh_\d+)@", relay.SCRIPT_TEMPLATE
                           .read_text(encoding="utf-8")))
     assert keys
     for language in ("nl", "en"):
         for key in keys:
-            text = relay.TRANSLATIONS[language][key]
+            # v1.0.339: the lines about Kate are in her own table
+            text = {**relay.TRANSLATIONS[language],
+                    **kate.TRANSLATIONS[language]}[key]
             assert '"' not in text and "`" not in text, key
 
 

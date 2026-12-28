@@ -160,18 +160,18 @@ def test_a_few_changed_columns_are_no_front() -> None:
 
 
 def test_a_video_without_fronts_is_timed_by_its_lines() -> None:
-    from modules import karafun_check
+    from modules import video_check
 
-    times = karafun_check.line_times(["one", "three"], 10.0, 18.0)
+    times = video_check.line_times(["one", "three"], 10.0, 18.0)
     assert times[0][0] == 10.0 and times[-1][1] == 18.0
     assert all(item[2] for item in times)
     assert times[0][1] - times[0][0] < times[1][1] - times[1][0]
-    assert karafun_check.READ_VERSION >= "2" and \
-        karafun_check.FINISH_VERSION >= "3"
+    assert video_check.READ_VERSION >= "2" and \
+        video_check.FINISH_VERSION >= "3"
 
 
 def test_check_times_a_video_without_fronts_by_its_lines() -> None:
-    from modules import karafun_check, video_lyrics
+    from modules import video_check, video_lyrics
 
     read = video_lyrics.VideoLyrics("v", 30, [
         video_lyrics.LyricLine("hold me now", 2.0, 5.0, "line"),
@@ -183,7 +183,7 @@ def test_check_times_a_video_without_fronts_by_its_lines() -> None:
         def words(self):
             return " ".join(self.lines).split()
 
-    found = karafun_check.check(read, Ref(), vote=False)
+    found = video_check.check(read, Ref(), vote=False)
     numbers = found["numbers"]
     assert numbers["timing"] == "line"
     assert numbers["timed"] == numbers["words"] == 6
@@ -211,7 +211,7 @@ class _Packs:
 
 
 def test_the_site_that_fits_the_video_is_taken() -> None:
-    from modules import karafun_check, lyrics_fetch
+    from modules import video_check, lyrics_fetch
 
     read = _read(["walking down the road", "under a sky of blue",
                   "singing all the way home"])
@@ -219,14 +219,14 @@ def test_the_site_that_fits_the_video_is_taken() -> None:
                         "far away from this one"],
              "songteksten": ["walking down the road", "under a sky of blue",
                              "singing all the way home"]}
-    found = karafun_check._other_lyrics(read, "A", "B", {}, _Packs,
+    found = video_check._other_lyrics(read, "A", "B", {}, _Packs,
                                         lyrics_fetch, sites)
     assert found["numbers"]["lyrics_from"] == "site:songteksten"
     assert found["numbers"]["coverage"] == 100.0
 
 
 def test_a_cover_is_found_by_its_title(monkeypatch) -> None:
-    from modules import karafun_check, lyrics_fetch
+    from modules import video_check, lyrics_fetch
 
     read = _read(["walking down the road", "under a sky of blue",
                   "singing all the way home"])
@@ -243,14 +243,14 @@ def test_a_cover_is_found_by_its_title(monkeypatch) -> None:
     monkeypatch.setattr(lyrics_fetch, "search_by_text",
                         lambda q, limit=3: asked.append(q) or
                         [("Other", "Song"), ("Original", "Song")])
-    found = karafun_check._other_lyrics(read, "Standards", "Song", None,
+    found = video_check._other_lyrics(read, "Standards", "Song", None,
                                         _Packs, lyrics_fetch, {})
     assert found["numbers"]["lyrics_from"].startswith("title: Original")
     assert asked == ["Song"]
     # nothing that fits: no lyrics, and not called wrong
     monkeypatch.setattr(lyrics_fetch, "search_by_text",
                         lambda q, limit=3: [("Other", "Song")])
-    found = karafun_check._other_lyrics(read, "Standards", "Song", None,
+    found = video_check._other_lyrics(read, "Standards", "Song", None,
                                         _Packs, lyrics_fetch, {})
     assert not found["numbers"]["reference_lines"]
     assert "wrong_lyrics" not in found["numbers"]

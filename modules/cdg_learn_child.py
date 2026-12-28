@@ -21,7 +21,7 @@ SAVE_EVERY = 500
 
 def learn_job(job_path: Path, say=print) -> int:
     from . import cdg_glyphs, cdg_survey, cdg_text
-    from .karafun_check import reference_from
+    from .video_check import reference_from
 
     job = json.loads(Path(job_path).read_text(encoding="utf-8"))
     table_file = Path(job["table"])

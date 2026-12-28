@@ -33,7 +33,7 @@ def test_a_test_finishing_its_work_keeps_this_program_from_rounds(
     assert not wq.resting()                      # the test is over
     source = (ROOT / "modules" / "work_queue.py").read_text(encoding="utf-8")
     assert source.count("resting(") >= 3
-    for name in ("cdg_survey", "karafun_check"):
+    for name in ("cdg_survey", "video_check"):
         text = (ROOT / "modules" / f"{name}.py").read_text(encoding="utf-8")
         assert "with work_queue.finishing_here(" in text   # v1.0.90: named
 

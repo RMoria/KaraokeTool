@@ -70,6 +70,7 @@ import numpy as np
 
 from . import pipeline, separation, whisper
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -566,8 +567,7 @@ def run_round(job: dict, queue, stop) -> dict:
 
     # v1.0.23 (B647): the song fetched once, not read over the network.
     with fetched(queue.root, job["id"], [payload["mix"]]) as (mix,), \
-            tempfile.TemporaryDirectory(prefix="kt_round_",
-                                        ignore_cleanup_errors=True) as folder:
+            temp_tidy.work_dir("kt_round_") as folder:
         try:
             return measure_with(payload["facts"], way, mix,
                                 Path(folder) / "work",
@@ -869,8 +869,7 @@ def part_round(job: dict, queue, stop) -> dict:
     from .local_copy import fetched
 
     with fetched(queue.root, job["id"], [payload["mix"]]) as (mix,), \
-            tempfile.TemporaryDirectory(prefix="kt_part_",
-                                        ignore_cleanup_errors=True) as folder:
+            temp_tidy.work_dir("kt_part_") as folder:
         try:
             separation.separate_way(mix, Path(folder) / "work", part, store)
         except separation.SeparationError as exc:

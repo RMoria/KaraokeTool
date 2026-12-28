@@ -69,18 +69,6 @@ def test_actions_leave_the_board_soon(monkeypatch) -> None:
     assert codes == ["C.99"]
     test_board.clear()
 
-
-def test_m2_only_when_tools_are_looked_at(monkeypatch, tmp_path) -> None:
-    from modules import tool_updates
-
-    monkeypatch.setattr(tool_updates.sys, "platform", "win32")
-    monkeypatch.setattr(tool_updates.shutil, "which", lambda name: "w")
-    assert tool_updates.due(tmp_path)
-    tool_updates._save(tmp_path, {"looked": {"yt-dlp": time.time(),
-                                             "ffmpeg": time.time()}})
-    assert not tool_updates.due(tmp_path)
-
-
 def test_the_helper_follows_the_programs_order(tmp_path) -> None:
     from modules import round_order, work_queue
 

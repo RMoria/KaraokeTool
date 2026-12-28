@@ -121,6 +121,7 @@ STATUS_S = 30.0
 WORKER_FRESH_S = 120.0
 #: v1.0.89: a worker's status this old is taken away.
 STALE_WORKER_S = 7 * 24 * 3600.0
+STALE_EXTRA_S = 24 * 3600.0
 #: v1.0.69: a helper through the web site is seen here by way of the
 #: relay, which keeps its status this long (``index.php``,
 #: KT_WORKER_FRESH_S); its copy here is as fresh as the relay's.
@@ -144,6 +145,31 @@ HELPERS_COMMAND = "helpers_command.json"
 #: lanes or tasks beside it): a computer kept for the rounds marked
 #: ``exclusive``; it lapses after its ``until``.
 RESERVED = "reserved.json"
+#: v1.0.292: an answer nobody took for this long goes aside.
+ANSWER_LEFT_S = 3 * 86400.0
+#: v1.0.292: the answers read before (path -> ((mtime, size), answer)).
+_ANSWERS: dict = {}
+_ANSWERS_LOCK = threading.Lock()
+#: v1.0.290 (the owner, 16 December: a trial on the processor "zonder
+#: andere banen"): a computer that takes nothing but the rounds marked
+#: ``exclusive``, on none of its lanes, till its ``until``.
+ALONE = "alone.json"
+#: v1.0.317 (the owner, 24 December: with a song of priority every other
+#: task pauses until it is done): while this file says so, every lane
+#: takes only urgent rounds.
+PRIORITY = "voorrang.json"
+#: v1.0.299 (the owner, 18 December: a pause for x minutes, 60 by
+#: default - also so that a "go on" that does not arrive cannot leave a
+#: helper paused): the pause of
+#: the program and every helper, ``{"until", "at", "minutes"}`` - no lane
+#: takes a new round until ``until``; nothing is forgotten, and when the
+#: time is up everything goes on by itself.
+PAUSE_FILE = "pause.json"
+PAUSE_DEFAULT_MIN = 60
+#: v1.0.301: the hold of a stop for every helper lasts until it is taken
+#: back or the program starts again (a month as the outer end).
+HOLD_MIN = 30 * 24 * 60
+_PAUSED: dict = {"root": "", "read": 0.0, "until": 0.0}
 HELPER_COMMANDS = ("stop", "finish", "before")
 
 
@@ -270,14 +296,58 @@ def data_root(queue: "Queue") -> Path:
     return queue.root.parent / "kt_data"
 
 
+def card_task(job: dict) -> bool:
+    """A task that wants the card (the language model: a script with
+    ``card``)."""
+    args = ((job or {}).get("payload") or {}).get("args") or {}
+    return isinstance(args, dict) and bool(args.get("card"))
+
+
+def own_task(job: dict) -> bool:
+    """v1.0.320: a small task for one computer (the storage's kind, not the
+    language model): done while a song has priority too. v1.0.332: a script
+    of E.17 without the card (a look at the computer) is one too."""
+    return bool(job.get("for")) and job.get("kind") == "storage_task" \
+        and not card_task(job) and "LLM" not in str(job.get("label") or "")
+
+
+def _with_murmel(can):
+    """``can`` with ``murmel`` once this computer has its access (a flag
+    file, cheap to look at); v1.0.317: without it once that is gone."""
+    try:
+        from . import murmel_trial
+
+        here = murmel_trial.has_access()
+    except Exception:  # noqa: BLE001 - as it was
+        return can
+    if here and "murmel" not in can:
+        return sorted(set(can) | {"murmel"})
+    if not here and "murmel" in can:
+        return sorted(set(can) - {"murmel"})
+    return can
+
+
 def accept_for(capabilities, handlers) -> Callable[[dict], bool]:
     """A worker takes a job whose kind it knows and whose ``needs``
     (``demucs``, ``roformer``, ...) it has."""
     have = set(capabilities)
 
     def accept(job: dict) -> bool:
-        return job.get("kind") in handlers and \
-            set(job.get("needs") or ()) <= have
+        needs = set(job.get("needs") or ())
+        # v1.0.281: murmel's login can come while the helper runs (sent
+        # from the settings): it may take murmel's rounds from then on
+        # v1.0.317: and gone again when murmel said "no access" here
+        if "murmel" in needs:
+            try:
+                from . import murmel_trial
+
+                if murmel_trial.has_access():
+                    have.add("murmel")
+                else:
+                    have.discard("murmel")
+            except Exception:  # noqa: BLE001 - without murmel
+                pass
+        return job.get("kind") in handlers and needs <= have
 
     return accept
 
@@ -330,6 +400,20 @@ class Queue:
     root: Path
     #: B778: the statuses and speeds of one look at the queue
     _reach_cache = None
+    #: v1.0.332: ``room(job)`` - is there memory for it on this computer
+    #: now (:mod:`modules.round_room`; set by who works on rounds)
+    room = None
+
+    def _with_room(self, accept: Callable[[dict], bool]
+                   ) -> Callable[[dict], bool]:
+        if self.room is None:
+            return accept
+        return lambda job: accept(job) and self.room(job)
+
+    def look_at_room(self) -> None:
+        from . import round_room
+
+        self.room = lambda job: round_room.fits(job, self.peaks())
 
     @property
     def jobs(self) -> Path:
@@ -640,6 +724,32 @@ class Queue:
                          "at": time.time()})
         except OSError:
             pass
+        # v1.0.301 (the owner, 20 December: everything was meant to be
+        # off for reboots and the new storage disk, yet a web helper that
+        # was started got work): a stop or a stop after the round is also
+        # a hold in the middle (the pause file, without an end) that a
+        # helper started later sees first; taken back, or the program
+        # started again, it goes
+        try:
+            if command in ("stop", "finish"):
+                self.pause_all(HOLD_MIN, why=command)
+            elif command == "" and self.hold_why() in ("stop", "finish"):
+                self.resume_all()
+        except OSError:
+            pass
+
+    def hold_why(self) -> str:
+        """Why everything pauses: ``"pause"``, ``"stop"``, ``"finish"``,
+        or ``""`` (no pause)."""
+        try:
+            found = json.loads((self.root / PAUSE_FILE).read_text(
+                encoding="utf-8"))
+        except (OSError, ValueError):
+            return ""
+        if not isinstance(found, dict) or \
+                float(found.get("until") or 0) <= time.time():
+            return ""
+        return str(found.get("why") or "pause")
 
     def reserve(self, host: str, code: str, hours: float) -> None:
         """v1.0.230: ``host`` only for the rounds marked ``exclusive``
@@ -663,6 +773,82 @@ class Queue:
                 float(found.get("until") or 0) < time.time():
             return None
         return found
+
+    def alone(self, host: str, hours: float = 0.0) -> None:
+        """v1.0.290: ``host`` does only the rounds marked ``exclusive``,
+        also on its extra lanes (``""``: free again)."""
+        if not host:
+            try:
+                (self.root / ALONE).unlink()
+            except OSError:
+                pass
+            return
+        _write_json(self.root / ALONE, {"host": host,
+                                        "until": time.time() + hours * 3600})
+
+    def kept_host(self, host: str) -> bool:
+        """v1.0.332: is this computer kept for one test?"""
+        kept = str((self.reserved() or {}).get("host") or "").lower()
+        return bool(host) and host.lower() in (
+            kept, self.alone_host().lower())
+
+    def priority(self, hours: float = 0.0) -> None:
+        """v1.0.317: only urgent rounds for ``hours`` (0: over)."""
+        if hours <= 0:
+            try:
+                (self.root / PRIORITY).unlink()
+            except OSError:
+                pass
+            return
+        _write_json(self.root / PRIORITY,
+                    {"until": time.time() + hours * 3600})
+
+    def priority_on(self) -> bool:
+        try:
+            found = json.loads((self.root / PRIORITY).read_text(
+                encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return isinstance(found, dict) and \
+            float(found.get("until") or 0) > time.time()
+
+    def alone_host(self) -> str:
+        try:
+            found = json.loads((self.root / ALONE).read_text(
+                encoding="utf-8"))
+        except (OSError, ValueError):
+            return ""
+        if not isinstance(found, dict) or \
+                float(found.get("until") or 0) < time.time():
+            return ""
+        return str(found.get("host") or "")
+
+    def pause_all(self, minutes: float = PAUSE_DEFAULT_MIN,
+                  why: str = "pause") -> float:
+        """v1.0.299: everything pauses for ``minutes``; the moment it
+        ends. v1.0.301: ``why`` - a pause, or the hold of a stop."""
+        until = time.time() + max(1.0, float(minutes)) * 60.0
+        _write_json(self.root / PAUSE_FILE, {
+            "until": until, "at": time.time(), "minutes": float(minutes),
+            "why": why})
+        _PAUSED.update(root="", read=0.0)
+        return until
+
+    def resume_all(self) -> None:
+        """v1.0.299: the pause ends now."""
+        _write_json(self.root / PAUSE_FILE, {"until": 0, "at": time.time()})
+        _PAUSED.update(root="", read=0.0)
+
+    def paused_until(self) -> float:
+        """The moment the pause ends, or 0 when there is none (or it is
+        over, or the file cannot be read: then work goes on)."""
+        try:
+            found = json.loads((self.root / PAUSE_FILE).read_text(
+                encoding="utf-8"))
+            until = float(found.get("until") or 0)
+        except (OSError, ValueError, AttributeError, TypeError):
+            return 0.0
+        return until if until > time.time() else 0.0
 
     def helpers_command(self, since: float) -> dict | None:
         """The command for the helpers, when it was written after
@@ -846,12 +1032,40 @@ class Queue:
             return False
 
     def answers(self) -> list[dict]:
-        """Every answer lying in ``done``."""
+        """Every answer lying in ``done``. v1.0.292 (16 December: eight
+        loops each read all 218 answers - 31 MB - at every look, and the
+        window stood still): an answer read before is taken from memory
+        while its file is the same."""
         out = []
+        seen = set()
         for path in sorted(self.done.glob("*.json")):
-            answer = _read_json(path)
+            try:
+                facts = path.stat()
+            except OSError:
+                continue
+            key = str(path)
+            seen.add(key)
+            stamp = (facts.st_mtime, facts.st_size)
+            with _ANSWERS_LOCK:
+                kept = _ANSWERS.get(key)
+            if kept is not None and kept[0] == stamp:
+                answer = kept[1]
+            else:
+                answer = _read_json(path)
+                # v1.0.338 (26 December: E.32 waited for hours for a round
+                # that was answered, K.1 for eight): read while the helper
+                # or the network still held it, an answer was nothing, and
+                # that was remembered for as long as the program ran
+                if isinstance(answer, dict):
+                    with _ANSWERS_LOCK:
+                        _ANSWERS[key] = (stamp, answer)
             if isinstance(answer, dict) and "job" in answer:
-                out.append(answer)
+                out.append(dict(answer))
+        with _ANSWERS_LOCK:
+            for key in [key for key in _ANSWERS
+                        if key.startswith(str(self.done)) and
+                        key not in seen]:
+                _ANSWERS.pop(key, None)
         return out
 
     @property
@@ -1063,6 +1277,12 @@ class Queue:
             target = str(job.get("for") or "").strip()
             if not target or "," in target or "-" not in target:
                 continue                # a computer, or more than one
+            # v1.0.297 (17 December: EDE-1PY1TM4 never got the murmel key
+            # - its name has a dash, so it was taken for a lane whose
+            # status file did not exist): a computer is not a lane
+            if not is_lane_name(target) and \
+                    not (self.workers / f"{target}.json").exists():
+                continue
             status = self.workers / f"{target}.json"
             try:
                 silent = time.time() - status.stat().st_mtime
@@ -1124,6 +1344,12 @@ class Queue:
         # the program's own lane does more than its status line says
         if not holder or holder.endswith(OWN_LANE):
             return False
+        # v1.0.317 (24 December: 152 of 177 rounds put back as "on
+        # something else" were the Ninkears' - a helper by the web site
+        # holds the next rounds while it works on one, and never beats):
+        # the relay's own claims go back by the relay, not here
+        if beat.get("token") == "relay":
+            return False
         try:
             statuses = self._holders
         except AttributeError:
@@ -1165,7 +1391,10 @@ class Queue:
             age = now - moment
             # v1.0.89: a status nobody wrote for a week is a computer that
             # left (Pav-gpu still "worked" on a round of 23 September)
-            if age > STALE_WORKER_S:
+            # v1.0.293: an extra lane silent for a day is gone too (they
+            # stood "working" on rounds of runs long over)
+            if age > STALE_WORKER_S or (age > STALE_EXTRA_S and
+                                        "-extra" in path.stem):
                 try:
                     path.unlink()
                 except OSError:
@@ -1406,6 +1635,25 @@ class Queue:
                     path.unlink()
             except OSError:
                 pass
+        # v1.0.292 (16 December: 200 answers of C.11's run of 6 December
+        # were read at every look): an answer nobody took for
+        # :data:`ANSWER_LEFT_S` goes aside, with its files
+        aside = self.root / "_to_delete" / \
+            f"answers_{time.strftime('%Y%m%d')}"
+        try:
+            old = [path for path in self.done.glob("*.json")
+                   if now - path.stat().st_mtime > ANSWER_LEFT_S]
+        except OSError:
+            old = []
+        for path in old:
+            try:
+                aside.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(path), str(aside / path.name))
+                out = self.out_dir(path.stem)
+                if out.is_dir():
+                    shutil.move(str(out), str(aside / f"out_{path.stem}"))
+            except OSError:
+                continue
 
     # -- v1.0.105: helpers shut out of a kind of round for one test ----------
 
@@ -1598,6 +1846,7 @@ class Queue:
             accept = lambda job: plain(_without_ram(job))  # noqa: E731
         else:
             accept = self._memory_aware(accept)      # v1.0.61 (B793)
+        accept = self._with_room(accept)
         # v1.0.71: one look at the folder (on Windows the times come with
         # it - no extra question per file over the share), every job read
         # once per change
@@ -1637,15 +1886,34 @@ class Queue:
         from . import extra_lanes
 
         if extra_lanes.is_extra(str(worker).rsplit("-", 1)[-1]):
+            # v1.0.283 (15 December: Pav's extra lane took C.16's task of
+            # the card): a task for the card is never an extra lane's
+            ordered = [item for item in ordered if not card_task(item[4])]
             ordered = [item for item in ordered if job_class(item[4]) in
                        extra_lanes.ONE_AT_A_TIME] + \
                 [item for item in ordered if job_class(item[4]) not in
                  extra_lanes.ONE_AT_A_TIME]
         # v1.0.230: a computer kept for one test takes only its rounds
-        kept = self.reserved()
-        if kept and host_of(worker).lower() == kept["host"].lower():
-            ordered = [item for item in ordered
-                       if item[4].get("exclusive")]
+        # (v1.0.290: or kept alone for a trial); v1.0.332 (the owner, 25
+        # December: Pav begins extra lanes beside the language model, that
+        # is not meant to be; the one exception is work on the storage):
+        # its extra lanes take its own small tasks only
+        if self.kept_host(host_of(worker)):
+            extra = extra_lanes.is_extra(str(worker).rsplit("-", 1)[-1])
+            ordered = [item for item in ordered if (
+                own_task(item[4]) if extra else item[4].get("exclusive"))]
+        # v1.0.317: a song of priority - urgent rounds only, everything
+        # else waits (an urgent round waiting is enough too)
+        # v1.0.320 (24 December, looked over again: the language model's
+        # task of the song itself was not urgent, so no lane took it and
+        # everything stood still): only the file pauses the rest - an
+        # urgent round alone goes first -, and a computer's own small
+        # tasks (a key, a check) go on
+        if self.priority_on():
+            ordered = [item for item in ordered if item[4].get("urgent")
+                       or own_task(item[4])]
+        else:
+            ordered.sort(key=lambda item: not item[4].get("urgent"))
         # a check of this very computer (``for``) is no round of a test:
         # it is done when it comes, not after the work it would check
         ordered = [item for item in ordered if item[4].get("for")
@@ -1949,8 +2217,11 @@ class Queue:
         that is worth it (``faster(job, beat)``). v1.0.55 (B765): up to
         two twins per job (:data:`TWIN_MARKS`), the longest-running job
         first; the first good answer counts and the others stop."""
+        # v1.0.320: no second go at other rounds while a song has priority
+        if self.priority_on():
+            return None
         found = []
-        accept = self._memory_aware(accept)          # v1.0.61 (B793)
+        accept = self._with_room(self._memory_aware(accept))
         for path in self.claimed.glob("*.json"):
             jid = path.stem
             if self.answered(jid):
@@ -2120,6 +2391,9 @@ class Queue:
                          # v1.0.249: a task the computer is kept for
                          "exclusive": bool((job or {}).get("exclusive")),
                          "class": job_class(job) if job else "",
+                         # v1.0.317: what the round uses (murmel, Whisper,
+                         # Demucs, ...), for the helper's window
+                         "uses": uses_of(job) if job else [],
                          # v1.0.57 (B774): when the round began
                          "since": (job or {}).get("began_at"),
                          # B777: when it should be done
@@ -2148,7 +2422,10 @@ class Queue:
                          # before, update, switch, ended)
                          "why": why,
                          "stopped_at": time.time() if state == "stopped"
-                         else None})
+                         else None,
+                         # v1.0.296: the open half of the computer's key
+                         # pair - what is sealed with it only it can open
+                         "seal_key": _seal_key()})
         except OSError:
             pass                    # the share is away for a moment
 
@@ -3029,8 +3306,12 @@ def _work(queue: Queue, worker: str, device: str, version: str,
         if count >= Queue.SHUT_OUT_AFTER:
             say("helper_excluded", {"kind": job_class(job)})
 
+    os.environ[QUEUE_ENV] = str(queue.root)
+    from . import round_room
+
     coming_said = ""
     too_new_said = [False]
+    paused_said = [0.0]          # v1.0.299: the pause said (its end)
     while not stop():
         if finish_check is not None and _asked(finish_check):
             say("helper_finish_asked", {})
@@ -3065,9 +3346,38 @@ def _work(queue: Queue, worker: str, device: str, version: str,
             say("helper_update", {})
             queue.status(worker, "stopped", device, done=done, can=can)
             return "update"
+        # v1.0.301 (EDE-1 got the murmel key at 03:32 and said murmel only
+        # after a restart): what the lane can do, looked at again
+        can = _with_murmel(can)
+        # v1.0.299: everything pauses - the lane waits, stays open, and
+        # goes on by itself when the time is up
+        try:
+            pause_end = all_paused(queue)
+        except Exception:  # noqa: BLE001 - not known: no pause
+            pause_end = 0.0
+        if pause_end:
+            queue.status(worker, "paused", device, done=done, can=can,
+                         version=version)
+            if paused_said[0] != pause_end:
+                say("helper_paused", {"until": time.strftime(
+                    "%H:%M", time.localtime(pause_end))})
+                paused_said[0] = pause_end
+            for _step in range(max(1, int(idle_s))):
+                if stop():
+                    break
+                sleep(1.0)
+            continue
+        if paused_said[0]:
+            say("helper_pause_over", {})
+            paused_said[0] = 0.0
         try:
             queue.ensure()
             job, newer = smart.claim(version, take)
+            if job is not None and getattr(queue, "room", None) and \
+                    not round_room.enter(job, queue.peaks()):
+                # another lane took the room meanwhile
+                queue.release(job, count_try=False)
+                job = None
         except OSError:
             # The laptop sleeps or the network is gone: wait, do not fall
             # over - the helper is meant to stay open.
@@ -3202,6 +3512,7 @@ def _work(queue: Queue, worker: str, device: str, version: str,
         finally:
             beating.set()
             beater.join(timeout=STATUS_S + 5.0)
+            round_room.done()
             if hasattr(stop, "current"):
                 stop.current = None
         if away[0]:
@@ -3230,6 +3541,15 @@ def _work(queue: Queue, worker: str, device: str, version: str,
         # ISP outage): such a round is tried again - out of memory like a
         # crash, the network without holding it against this worker
         fault = str(answer.get("failed") or "")
+        # v1.0.332: no room for it here (memory, or the disk for its
+        # model): another computer does it, this one leaves the kind alone
+        if answer.get("no_room"):
+            round_room.leave(job_class(job), fault, queue, host_of(worker))
+            queue.release(job, count_try=False)
+            hung.add(job["id"])
+            say("helper_round_no_room", {
+                "job": job.get("label", job["id"]), "why": fault})
+            continue
         if fault and not stop() and passing_fault(fault):
             queue.release(job, count_try=True)
             say("helper_round_passing", {"job": job.get("label", job["id"])})
@@ -3288,7 +3608,19 @@ def _work(queue: Queue, worker: str, device: str, version: str,
         if answer.get("failed"):
             shut_out(job, "failed")
         answer.setdefault("seconds", round(time.monotonic() - began, 1))
-        while True:
+        # v1.0.299 (the owner: in a pause the round is finished, but its
+        # result is sent only when the pause is over): the answer waits on
+        # this computer and goes when the pause ends
+        held = False
+        try:
+            held = bool(parked is not None and all_paused(queue))
+        except Exception:  # noqa: BLE001 - not known: sent
+            held = False
+        if held:
+            _park(parked, job, dict(answer, held_in_pause=True), worker,
+                  device)
+            say("helper_answer_held", {"job": job.get("label", job["id"])})
+        while not held:
             try:
                 queue.finish(job, answer, worker, device)
                 break
@@ -3353,6 +3685,12 @@ def _park(folder: Path, job: dict, answer: dict, worker: str,
         pass
 
 
+def _held_in_pause(path: Path) -> bool:
+    kept = _read_json(path)
+    return isinstance(kept, dict) and bool(
+        (kept.get("answer") or {}).get("held_in_pause"))
+
+
 def _deliver_parked(queue: "Queue", folder: Path | None, say) -> int:
     """The kept answers to the share, when it is there. Returns how many
     went."""
@@ -3364,6 +3702,8 @@ def _deliver_parked(queue: "Queue", folder: Path | None, say) -> int:
             old = time.time() - path.stat().st_mtime > AWAY_S
         except OSError:
             continue
+        if old and _held_in_pause(path):
+            old = False             # v1.0.299: kept for the pause
         if old:
             # v1.0.155: kept longer than 3 hours - done elsewhere long ago
             try:
@@ -3375,6 +3715,7 @@ def _deliver_parked(queue: "Queue", folder: Path | None, say) -> int:
         if not isinstance(kept, dict) or "job" not in kept:
             continue
         try:
+            (kept.get("answer") or {}).pop("held_in_pause", None)
             queue.finish(kept["job"], kept["answer"], kept.get("worker", ""),
                          kept.get("device", "cpu"))
         except OSError:
@@ -4003,6 +4344,37 @@ def _shared_place(found: list) -> bool:
     return False
 
 
+#: v1.0.317: the needs of a round that are parts it uses (not memory,
+#: not the card), in the words of the helper's window.
+USES_NAMES = {"ffmpeg": "ffmpeg", "demucs": "Demucs", "roformer": "Roformer",
+              "whisper": "Whisper", "murmel": "murmel", "murmel7": "murmel v7",
+              "ocr": "OCR",
+              "llama": "llama", "yt": "yt-dlp", "aligner": "aligner",
+              "buzz": "BuzzASR", "mixednl": "mixed-nl",
+              "parakeet": "Parakeet", "canary": "Canary"}
+
+
+def uses_of(job: dict) -> list[str]:
+    """v1.0.317 (the owner, 24 December: the helper's block shows what a
+    round uses - murmel, Whisper, Demucs, ...): from its needs, and the
+    listener or model it names."""
+    out: list[str] = []
+    payload = (job or {}).get("payload") or {}
+    for need in (job or {}).get("needs") or ():
+        name = USES_NAMES.get(str(need))
+        if name and name not in out:
+            out.append(name)
+    for key in ("system", "model"):
+        value = payload.get(key)
+        if isinstance(value, str) and value:
+            name = USES_NAMES.get(value, value)
+            if name not in out:
+                out.append(name)
+    if payload.get("murmel_only"):
+        out = [name for name in out if name != "Whisper"]
+    return out
+
+
 def weight_order(found: list, weights: dict, top: bool,
                  busy: dict | None = None) -> list:
     """v1.0.151: the waiting rounds ``(_, moment, name, path, job)``
@@ -4023,6 +4395,10 @@ def weight_order(found: list, weights: dict, top: bool,
             seq = int(job.get("seq"))
         except (TypeError, ValueError):
             seq = 1 << 30
+        # v1.0.313 (K.16, the owner: "Dit heeft voorrang op alles"): an
+        # urgent round before every run
+        if job.get("urgent"):
+            seq = -1
         if top:
             return (seq, -took, -ram, item[1], item[2])
         return (seq, took, ram, item[1], item[2])
@@ -4725,6 +5101,34 @@ _RESTING: set = set()
 _RESTING_LOCK = threading.Lock()
 
 
+#: v1.0.299: the work queue a round belongs to, for what runs in it (the
+#: store asks whether everything pauses - in a process of its own too).
+QUEUE_ENV = "KT_QUEUE_ROOT"
+
+
+def paused_here() -> float:
+    """The end of the pause of the queue this process works for (0:
+    none, or no queue known)."""
+    root = os.environ.get(QUEUE_ENV, "").strip()
+    if not root:
+        return 0.0
+    return all_paused(Queue(Path(root)))
+
+
+def all_paused(queue) -> float:
+    """v1.0.299: the end of the pause of everything (0: none), read at
+    most every 10 s."""
+    root = str(getattr(queue, "root", ""))
+    now = time.monotonic()
+    if _PAUSED["root"] != root or now - _PAUSED["read"] >= 10.0:
+        try:
+            until = queue.paused_until()
+        except Exception:  # noqa: BLE001 - not known: no pause
+            until = 0.0
+        _PAUSED.update(root=root, read=now, until=until)
+    return _PAUSED["until"] if _PAUSED["until"] > time.time() else 0.0
+
+
 def resting(own: bool = False, skip: str | None = None) -> bool:
     """v1.0.82 (the owner: "Maak iets dat het hoofdprogramma uitsluit van
     taken als nog rest dingen ... gedaan moeten worden"): does a test
@@ -4943,6 +5347,15 @@ def _helpers_there(queue: "Queue") -> int:
 #: songs a new test tries first.
 TRIAL_SONGS = 2
 
+#: v1.0.297: the endings of a lane's name (``<computer>-cpu``,
+#: ``-extra2``, ``-mixed``, ``-program``, ``-gpu``, ``-card``).
+_LANE = re.compile(r"-(cpu|gpu|card|cuda|mixed|program|extra\d+)$", re.I)
+
+
+def is_lane_name(name: str) -> bool:
+    """Is ``name`` a lane (``Pav-extra1``), not a computer (``EDE-1PY1TM4``)?"""
+    return bool(_LANE.search(str(name)))
+
 
 def song_of(job: dict) -> str:
     """What a round is about, for the trial: its song, video or project
@@ -5069,8 +5482,14 @@ def run_jobs(*args, **kwargs) -> dict:
     # v1.0.193: not for a pass beside a test (C.11T) - its rounds are
     # those of a test that runs, and after every restart it was "new"
     # again: two rounds out, the others taken back
-    if found["feed"] is None and SEQ_AS is None and \
-            is_new_test(found["test"]):
+    # v1.0.297 (17 December: the murmel key to three computers stopped
+    # after the first two, as if a test went wrong): tasks each for one
+    # computer are no songs to try first
+    each_for_one = bool(found["jobs"]) and all(
+        str(job.get("for") or "") and "," not in str(job.get("for"))
+        for job in found["jobs"])
+    if found["feed"] is None and SEQ_AS is None and not each_for_one and \
+            found["try_first"] and is_new_test(found["test"]):
         trial = Trial(list(found["jobs"]))
         if trial.rest:
             found["jobs"] = trial.first
@@ -5124,8 +5543,12 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
               can=(), test: str = "",
               useful: Callable[[dict], bool] | None = None,
               feed: Callable[[], list | None] | None = None,
-              feed_kinds=(), helpers_only: bool = False) -> dict:
+              feed_kinds=(), helpers_only: bool = False,
+              try_first: bool = True) -> dict:
     """Every job of a test through the queue (v1.0.19, for all tests).
+    v1.0.298: ``try_first`` False - no trial of two songs first (a
+    comparison of ways, where one way may fail without the others
+    stopping).
 
     Puts the jobs out, lets any worker take them - this computer too,
     unless a helper runs on it - and hands every answer to
@@ -5342,6 +5765,10 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
             return False
         on_answer({"job": job, "result": dict(line.get("result") or {}),
                    "worker": line.get("worker") or "", "replayed": True})
+        if test:                    # v1.0.321: no measure of the pace
+            from . import test_board
+
+            test_board.taken_over(test)
         counts["answered"] += 1
         replay_count[0] += 1
         return True
@@ -5439,8 +5866,13 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
 
     def gather() -> None:
         legacy.tend()
-        for where, answer in [(queue, answer) for answer in queue.answers()] \
-                + legacy.answers():
+        for number, (where, answer) in enumerate(
+                [(queue, answer) for answer in queue.answers()] +
+                legacy.answers()):
+            # v1.0.340: between two answers a stop is heard; the rest stays
+            # for next time
+            if number and cancelled():
+                break
             job = answer.get("job") or {}
             if job.get("kind") not in kinds:
                 continue
@@ -5531,6 +5963,10 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
                      can=can, lanes=local_lanes)
 
     smart = Smart(queue, me)
+    from . import proc
+
+    if proc.is_windows():
+        queue.look_at_room()
     finished = [False]
 
     def pause_now() -> None:
@@ -5619,6 +6055,11 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
         # hands out, it could do light rounds too): except a light one
         if _helpers_there(queue) >= HEAVY_HELPERS and not light_round(job):
             return False
+        # v1.0.274 (14 December: C.19's run took C.18's lyrics rounds,
+        # which share its place in the line, and answered "unknown kind" 27
+        # times - C.18 stopped): only rounds this run has a handler for
+        if job.get("kind") not in handlers:
+            return False
         return job.get("id") not in crashed_here and local_accept(job)
 
     while pool is not None and feeding[0] and not cancelled():
@@ -5641,7 +6082,7 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
                 pool.shutdown(wait=False, cancel_futures=True)
                 pause_now()
             while not broken[0] and not finishing() and \
-                    not pausing() and \
+                    not pausing() and not all_paused(queue) and \
                     len(running) < local_lanes and \
                     not resting():                        # v1.0.81/82
                 # v1.0.250: with the helpers at work, light rounds only
@@ -5748,14 +6189,16 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
         # v1.0.81 (the owner: hand out more, do less here): no round here
         # while a helper waits that could do one - this program's round
         # holds up the answers and the next rounds of the test meanwhile
-        if not resting() and (stuck or (
+        if not resting() and not all_paused(queue) and (stuck or (
                 not finishing() and may_work_here(queue)
                 and not helper_could_take(queue)
                 and not (helpers_only and helpers_alive(queue)))) and \
                 _LOCAL_ROUND.acquire(blocking=False):
             try:
                 if stuck:
-                    job, _newer = queue.claim(me, version, local_accept)
+                    job, _newer = queue.claim(
+                        me, version, lambda found: found.get("kind") in
+                        handlers and local_accept(found))
                 else:
                     job, _newer = smart.claim(version, accept_here)
             except BaseException:
@@ -5914,3 +6357,19 @@ def _run_jobs(queue: Queue, jobs: list[dict], version: str,
             "queue_stopped_where").format(path=kept_at))
     counts["analysis"] = str(kept_at)
     return counts
+
+
+_SEAL_KEY: list = []
+
+
+def _seal_key() -> str:
+    """v1.0.296: this computer's open half (:mod:`modules.secret_box`),
+    made once."""
+    if not _SEAL_KEY:
+        try:
+            from . import secret_box
+
+            _SEAL_KEY.append(secret_box.own_public())
+        except Exception:  # noqa: BLE001 - then nothing to seal with
+            _SEAL_KEY.append("")
+    return _SEAL_KEY[0]

@@ -9,7 +9,7 @@ import inspect
 import json
 
 from modules import aligners, cdg_glyphs, cdg_survey, cdg_vocals
-from modules import counterparts, extra_lanes, karafun_check, load_watch
+from modules import counterparts, extra_lanes, video_check, load_watch
 from modules import lyrics_fetch, test_board, work_queue
 from modules.translations import TRANSLATIONS
 
@@ -80,7 +80,7 @@ def test_a_finishing_step_shows_progress() -> None:
     assert "2/4" in test_board.chip_text(entry)
     assert sent[-1][2:] == (2, 4)
     assert "test_board.Phase" in inspect.getsource(
-        karafun_check.finish_on_helpers)
+        video_check.finish_on_helpers)
     test_board.clear()
 
 
@@ -108,7 +108,7 @@ def test_the_singer_in_brackets_is_asked() -> None:
     assert lyrics_fetch.search_variants("8 Mile (Eminem)",
                                         "Lose Yourself")[0] == \
         ("Eminem", "Lose Yourself")
-    assert "_other_lyrics" in inspect.getsource(karafun_check.finish_one)
+    assert "_other_lyrics" in inspect.getsource(video_check.finish_one)
 
 
 def test_the_lead_of_a_disc_in_the_counterparts() -> None:
@@ -172,21 +172,21 @@ def test_k1_finishes_on_the_helpers_and_keeps_what_it_finished(
     monkeypatch.setattr(work_queue, "data_root",
                         lambda q: tmp_path / "store")
     read = {"lines": [{"text": "hello"}]}
-    mark = karafun_check.fingerprint(read, "A", "B")
-    assert mark != karafun_check.fingerprint(read, "A", "C")
-    assert karafun_check.kept_finish(queue, "v.mp4", mark) is None
+    mark = video_check.fingerprint(read, "A", "B")
+    assert mark != video_check.fingerprint(read, "A", "C")
+    assert video_check.kept_finish(queue, "v.mp4", mark) is None
     sheet = tmp_path / "s.png"
     sheet.write_bytes(b"png")
-    karafun_check.keep_finish(queue, "v.mp4", {"fingerprint": mark,
+    video_check.keep_finish(queue, "v.mp4", {"fingerprint": mark,
                                                "numbers": {"x": 1}}, [sheet])
-    kept = karafun_check.kept_finish(queue, "v.mp4", mark)
+    kept = video_check.kept_finish(queue, "v.mp4", mark)
     # v1.0.100: every page of the sheet is kept
     assert kept["numbers"] == {"x": 1} and kept["sheets"] == 1
-    assert karafun_check.kept_finish(queue, "v.mp4", "other") is None
-    assert queue_jobs.handlers()[karafun_check.FINISH_KIND] is \
-        karafun_check.run_finish_round
-    assert karafun_check.FINISH_CLASS in extra_lanes.LIGHT_DEFAULT
-    source = inspect.getsource(karafun_check.run)
+    assert video_check.kept_finish(queue, "v.mp4", "other") is None
+    assert queue_jobs.handlers()[video_check.FINISH_KIND] is \
+        video_check.run_finish_round
+    assert video_check.FINISH_CLASS in extra_lanes.LIGHT_DEFAULT
+    source = inspect.getsource(video_check.run)
     assert "kept_finish" in source and "finish_on_helpers" in source
 
 
@@ -194,14 +194,14 @@ def test_a_finish_round_answers_per_video(tmp_path, monkeypatch) -> None:
     queue = work_queue.Queue(tmp_path / "kt_work").ensure()
     (queue.files / "r").mkdir(parents=True)
     (queue.files / "r" / "0.json").write_text(json.dumps({"lines": []}))
-    monkeypatch.setattr(karafun_check, "finish_one",
+    monkeypatch.setattr(video_check, "finish_one",
                         lambda read, a, b, clip, sheet, *more, **named: {
                             "numbers": {"complete": "no"}, "lines": [],
                             "review": [], "pairs": [["a", "b"]]})
     job = {"id": "j1", "payload": {"videos": [{
         "key": "v.mp4", "artist": "A", "title": "B", "clip": "",
         "read": "files/r/0.json"}]}}
-    found = karafun_check.run_finish_round(job, queue, None)
+    found = video_check.run_finish_round(job, queue, None)
     assert found["done"] == [0]
     answer = json.loads((queue.out_dir("j1") / "0.json").read_text())
     assert answer["key"] == "v.mp4" and answer["pairs"] == [["a", "b"]]

@@ -46,7 +46,9 @@ def test_why_a_disc_is_to_be_read(tmp_path) -> None:
     now = cdg_text.stamp(disc)
     assert cdg_text.kept_reason(discs, disc, "4") == cdg_text.NOT_READ
     _reading(kept, "a", now["size"], now["mtime"], [])
-    assert cdg_text.kept_reason(discs, disc, "4") == cdg_text.NO_LINES
+    # v1.0.329: only by another reader
+    assert cdg_text.kept_reason(discs, disc, "4") == ""
+    assert cdg_text.kept_reason(discs, disc, "5") == cdg_text.NO_LINES
     _reading(kept, "a", now["size"] + 1, now["mtime"], [{"text": "x"}])
     assert cdg_text.kept_reason(discs, disc, "4") == cdg_text.OTHER_DISC
     _reading(kept, "a", now["size"], now["mtime"], [{"text": "x"}],

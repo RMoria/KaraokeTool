@@ -52,7 +52,7 @@ def test_the_order_is_written_with_the_rules(tmp_path) -> None:
     ow._RULES.clear()
     ow._LATER.clear()
     (ow.home(tmp_path) / ow.OPEN).mkdir(parents=True)
-    ow.learned(tmp_path)
+    ow.scan(tmp_path)       # v1.0.320: on the computer of the storage
     # v1.0.194: beside the work
     ow._LATER[str(ow.home(tmp_path))][1].join()
     assert (ow.home(tmp_path) / ow.SECOND_ORDER).exists()

@@ -73,6 +73,12 @@ def main(argv: list[str]) -> int:
     here = Path(__file__).resolve().parent
     if str(here) not in sys.path:
         sys.path.insert(0, str(here))
+    try:
+        from modules import storage_disk
+
+        storage_disk.use_hub()
+    except ImportError:                 # code of before v1.0.312
+        pass
     job = json.loads(Path(job_file).read_text(encoding="utf-8"))
     _watch_dump(stop_file)
     began = time.monotonic()

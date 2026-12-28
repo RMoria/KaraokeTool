@@ -111,9 +111,9 @@ def test_the_status_carries_it(tmp_path) -> None:
 
 
 def test_k1_hands_out_while_it_copies() -> None:
-    from modules import karafun_check
+    from modules import video_check
 
-    source = inspect.getsource(karafun_check.run)
+    source = inspect.getsource(video_check.run)
     assert "feed=feed" in source and "copier.start()" in source
     assert 'finishing_here(code)' in source
 

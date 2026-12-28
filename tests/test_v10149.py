@@ -127,7 +127,9 @@ def test_answers_are_kept_and_a_complete_disc_moves(tmp_path,
 
     monkeypatch.setattr(cdg_survey, "with_task", with_task)
     found = cdg_survey.settle_answers(discs)
-    assert found == {"discs": 1, "words": 1, "complete": 1, "moved": 1}
+    assert found == {"discs": 1, "words": 1, "complete": 1, "moved": 1,
+                     "unreadable": 0, "no_disc": 0, "no_reading": 0,
+                     "by_sites": 0, "complete_collection": 0}
     moved = cdg_done.read_folder(discs)
     assert (moved / f"{name}.cdg").exists() and not disc.exists()
     kept = cdg_text.raw(moved, moved / f"{name}.cdg")     # v1.0.219

@@ -272,9 +272,18 @@ def keep_clearing(context, stop: threading.Event | None = None,
     stop = stop or threading.Event()
 
     def loop() -> None:
+        from . import aside_home, stems_done
+
         run_once(context, force=True)
+        beside, gathering = None, aside_home.beside(context)
         while not stop.wait(every_s):
             run_once(context)
+            # v1.0.321: M.19, once a day
+            if beside is None or not beside.is_alive():
+                beside = stems_done.beside(context)
+            # v1.0.335: M.20, until it is done
+            if not gathering.is_alive():
+                gathering = aside_home.beside(context)
 
     thread = threading.Thread(target=loop, daemon=True, name="housekeeping")
     thread.start()

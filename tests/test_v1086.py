@@ -18,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # -- a test that is done does not begin again --------------------------------
 
 def test_a_finished_test_is_not_resumed(tmp_path) -> None:
+    import os as _os
+
+    import pytest as _pytest
+
+    if _os.environ.get("KT_NO_PRIVATE"):
+        _pytest.skip("v1.0.271: the KaraFun tests are private")
     test_panel.remember_running(tmp_path, ["C.3", "C.7", "K.1"], "all")
     test_panel.done_running(tmp_path, "C.7")
     test_panel.add_running(tmp_path, "C.4")

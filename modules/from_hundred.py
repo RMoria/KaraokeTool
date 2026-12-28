@@ -32,7 +32,8 @@ READ_FOLDERS = ("karaokecd_read", "karafun_read")
 
 def sources(videos_folder: Path) -> list[dict]:
     """Every song at 100 %: ``{"name", "kind", "music", "timing"}`` from
-    ``karaokecd_read`` and ``karafun_read`` beside the videos folder."""
+    ``karaokecd_read`` and ``karafun_read`` beside the videos folder, and
+    the other videos read completely."""
     found = []
     for folder_name in READ_FOLDERS:
         folder = Path(videos_folder).parent / folder_name
@@ -47,6 +48,15 @@ def sources(videos_folder: Path) -> list[dict]:
                               if folder_name == "karaokecd_read"
                               else "karafun", "music": music,
                               "timing": timing})
+    # v1.0.337: the videos of other makers read completely, their timing
+    # beside them
+    from . import library
+
+    for video in library.paths_under(videos_folder, ("100",)) or []:
+        timing = video.with_name(video.stem + ".timing.json")
+        if timing.exists():
+            found.append({"name": video.stem, "kind": "video",
+                          "music": video, "timing": timing})
     return found
 
 
@@ -128,8 +138,16 @@ def make_project(paths, source: dict, parody: list[str],
         made.append(target.name)
 
     music = Path(source["music"])
-    put(paths.input_dir / f"{pipeline.TRACK_KARAOKE}{music.suffix.lower()}",
-        lambda target: shutil.copyfile(music, target))
+    if music.suffix.lower() in AUDIO:
+        put(paths.input_dir /
+            f"{pipeline.TRACK_KARAOKE}{music.suffix.lower()}",
+            lambda target: shutil.copyfile(music, target))
+    else:                               # v1.0.337: a video, its sound
+        from . import ffmpeg
+
+        put(paths.input_dir / f"{pipeline.TRACK_KARAOKE}.mp3",
+            lambda target: ffmpeg.encode_mp3(music, target, 44100, 2,
+                                             bitrate=320000))
     lines = source_lines(source)
 
     def original(target: Path) -> None:

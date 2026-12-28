@@ -149,13 +149,11 @@ def main() -> int:
     model_register.apply_settings(app_config.models)
     switched_off = model_register.apply_disabled()
 
-    # B443/B444: record what this installation runs on, and report what
-    # the launcher found in the way of updates last time. Both without a
-    # network and without waiting: the stamp is a dictionary lookup, and
-    # the update check itself runs in the background from the bat.
+    # B443: record what this installation runs on (a dictionary lookup,
+    # no network); v1.0.311: what could be newer is a monthly task of
+    # Claude, not of the program
     from modules import versions
     versions.stamp(__version__)
-    versions.report_pending()
     logger.info(t("log_models_state"), model_register.state_line())
     if switched_off:
         print(t("console_models_off").format(
@@ -240,8 +238,9 @@ def main() -> int:
     # v1.0.198 (the owner: a backup of the register at every close, also
     # for an update)
     try:
-        from modules import song_db
+        from modules import gui_watchdog, song_db
 
+        gui_watchdog.stop()
         song_db.backup(song_db.path_of(paths.config_dir),
                        song_db.backup_folder(context))
     except Exception:  # noqa: BLE001 - closing, whatever happens

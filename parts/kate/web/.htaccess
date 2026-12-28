@@ -1,0 +1,17 @@
+# Kate, the karaoke player: index.php answers, and the plain files of the
+# page (the folder above lets only index.php answer).
+Options -Indexes
+DirectoryIndex index.php
+AddType text/javascript .js
+<FilesMatch "^(index\.php)?$">
+    Require all granted
+</FilesMatch>
+<FilesMatch "\.(js|css|png)$">
+    Require all granted
+</FilesMatch>
+<IfModule mod_headers.c>
+    Header set X-Robots-Tag "noindex, nofollow"
+    <FilesMatch "\.(js|css)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>

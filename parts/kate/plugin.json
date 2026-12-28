@@ -1,0 +1,10 @@
+{
+ "name": "kate",
+ "title": {
+  "nl": "Kate, de afspeler",
+  "en": "Kate, the player"
+ },
+ "needs": [
+  "relay"
+ ]
+}

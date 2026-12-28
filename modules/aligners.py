@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .translations import t
+from . import temp_tidy
 
 CODE = "E.9"
 JOB_KIND = "aligner_round"
@@ -159,8 +160,11 @@ def compare(truth: Sequence[dict], found: Sequence[float]) -> dict:
 # ------------------------------------------------------------ installation
 
 def install_root() -> Path:
-    base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "KaraokeToolAligners"
+    """v1.0.317: on a helper inside its own folder
+    (:func:`modules.side_install.root_of`)."""
+    from . import side_install
+
+    return side_install.root_of("KaraokeToolAligners")
 
 
 def folder_size_mb(folder: Path) -> float:
@@ -196,8 +200,10 @@ def ensure_installed(name: str, root: Path | None = None) -> dict:
     marker = root / name / "installed.json"
     if marker.exists():
         try:
-            return json.loads(marker.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            # v1.0.318: the place it is now, not where it was installed
+            return dict(json.loads(marker.read_text(encoding="utf-8")),
+                        repo=str(repo), deps=str(deps))
+        except (OSError, ValueError, TypeError):
             pass
     began = time.monotonic()
     shutil.rmtree(root / name, ignore_errors=True)
@@ -495,7 +501,6 @@ def disc_folders(context, queue, version: str, area: str = "aligners"
 
 def run_round(job: dict, queue, stop) -> dict:
     """One song with one aligner, held against the hand timing."""
-    import tempfile
 
     from . import ffmpeg, separation
     from .local_copy import fetched
@@ -503,8 +508,7 @@ def run_round(job: dict, queue, stop) -> dict:
     payload = job["payload"]
     variant = payload["variant"]
     with fetched(queue.root, job["id"], [payload["folder"]]) as (folder,), \
-            tempfile.TemporaryDirectory(prefix="kt_e9_",
-                                        ignore_cleanup_errors=True) as work:
+            temp_tidy.work_dir("kt_e9_") as work:
         folder, work = Path(folder), Path(work)
         original = next(iter(sorted(folder.glob("original.*"))), None)
         if original is None:

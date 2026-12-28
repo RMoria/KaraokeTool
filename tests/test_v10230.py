@@ -20,7 +20,8 @@ def test_a_kept_computer_takes_only_the_exclusive_round(tmp_path) -> None:
     _put(queue, "a")
     _put(queue, "b", exclusive=True, **{"for": "Pav"})
     queue.reserve("Pav", "E.18", 1.0)
-    job, _ = queue.claim("Pav-extra1", "1.0.230")
+    assert queue.claim("Pav-extra1", "1.0.230")[0] is None   # v1.0.332
+    job, _ = queue.claim("Pav-cpu", "1.0.230")
     assert job["id"] == "b"
     assert queue.claim("Pav-cpu", "1.0.230")[0] is None
     # another computer goes on as before
@@ -94,7 +95,8 @@ def test_the_script_clears_up_and_keeps_the_processor_low() -> None:
     source = (Path(__file__).resolve().parents[1] / "tools" /
               "llm_host.py").read_text(encoding="utf-8")
     assert "shutil.rmtree(BASE" in source and '"-ngl"' in source
-    assert '"-t", "2"' in source and "RESULT" in source
+    assert 'str(cpu_threads() if CPU["on"] else 2)' in source
+    assert "RESULT" in source
 
 
 def test_a_script_on_one_helper_begins_at_once() -> None:

@@ -1,25 +1,20 @@
-"""v1.0.173: the tools of the program kept up to date, and their versions
-in the log - on the laptop and on the helpers.
+"""v1.0.173: yt-dlp kept up to date, and the tools' versions in the log -
+on the laptop and on the helpers.
 
 The owner, 26 November: "yt-dlp een update gegeven. Graag in script
 inbouwen om de laatste versie te controleren via winget en up-to-date te
-houden ook voor karafun" and "Houdt bij het hoofdprogramma en bij de
-helpers, de software afhankelijkheden up-to-date en check de versies via
-logs. Als een helper niet up-to-date is moet die na de huidige taak
-opnieuw starten om het op te lossen."
+houden ook voor karafun".
 
-* :func:`update`: ``winget upgrade`` of a tool, at most once a day
-  (``config/tool_updates.json``), the version before and after in the log.
-  yt-dlp before every download (KaraFun, K.7, K.12), yt-dlp and ffmpeg when
-  the program and a helper start.
-* :func:`publish`: the versions of the laptop for the helpers
-  (``kt_work/tool_versions.json``).
-* :func:`behind`: what a helper has older than the laptop - after its
-  round it starts anew (``--needs-update`` and the update at its start),
-  at most once a day for the same versions.
-The Python packages keep the versions of ``requirements.txt`` (they are
-installed with the program and the helpers); the program logs what pip
-offers newer (:mod:`modules.versions`).
+v1.0.311 (the owner, 22 December: "Update check is 1 maal per maand. Voor
+modellen, hulp programma's en onderdelen" - a monthly task of Claude, not
+of the program - and "Yt-dlp bij iedere programma/helper opstarten en als
+er foutmeldingen van het downloaden komen. Die moet up-to-date blijven"):
+
+* :func:`log_versions`: at every start of the program and of a helper,
+  ``winget upgrade`` of yt-dlp, and the versions of yt-dlp and ffmpeg in
+  the log (ffmpeg is only said).
+* :func:`after_error`: a download that failed updates yt-dlp at once (at
+  most every :data:`AFTER_ERROR_S`), and the download is tried once more.
 """
 from __future__ import annotations
 
@@ -38,13 +33,11 @@ from .translations import t
 logger = logging.getLogger(__name__)
 
 STATE = "tool_updates.json"
-PUBLISHED = "tool_versions.json"
 #: The winget packages per tool (the first that is installed counts);
 #: ``config/tool_updates.json`` "ids" may name others.
-IDS = {"yt-dlp": ("yt-dlp.yt-dlp",),
-       "ffmpeg": ("Gyan.FFmpeg", "Gyan.FFmpeg.Essentials", "BtbN.FFmpeg.GPL",
-                  "FFmpeg.FFmpeg")}
-EVERY_S = 86400.0
+IDS = {"yt-dlp": ("yt-dlp.yt-dlp",)}
+#: After a failed download yt-dlp is updated at most this often.
+AFTER_ERROR_S = 600.0
 WINGET_TIMEOUT_S = 900
 
 
@@ -97,10 +90,10 @@ def _save(config_dir: Path, state: dict) -> None:
         pass
 
 
-def update(config_dir: Path, tools=("yt-dlp",), force: bool = False,
+def update(config_dir: Path, tools=("yt-dlp",), every_s: float = 0.0,
            run=None, now: float | None = None) -> dict:
-    """``winget upgrade`` of the tools not looked at today; returns
-    ``{tool: version}`` after it."""
+    """``winget upgrade`` of the tools not looked at in ``every_s``;
+    returns ``{tool: version}`` after it."""
     now = time.time() if now is None else now
     state = _load(config_dir)
     looked = dict(state.get("looked") or {})
@@ -112,8 +105,7 @@ def update(config_dir: Path, tools=("yt-dlp",), force: bool = False,
         out[tool] = before
         if not sys.platform.startswith("win") or not shutil.which("winget"):
             continue
-        if not force and tool in looked and \
-                now - float(looked[tool]) < EVERY_S:
+        if tool in looked and now - float(looked[tool]) < every_s:
             continue
         looked[tool] = now
         for package in ids.get(tool, ()):
@@ -153,94 +145,44 @@ def _winget(package: str) -> str:
     return "ok"
 
 
-def publish(queue_root: Path, versions: dict) -> None:
-    try:
-        (Path(queue_root) / PUBLISHED).write_text(json.dumps(
-            {"versions": versions,
-             "at": time.strftime("%Y-%m-%d %H:%M:%S")}), encoding="utf-8")
-    except OSError:
-        pass
-
-
-def _key(version: str) -> tuple:
-    return tuple(int(part) for part in re.findall(r"\d+", str(version))[:4])
-
-
-def behind(queue_root: Path, mine: dict) -> list[str]:
-    """The tools this computer has older than the laptop."""
-    try:
-        theirs = json.loads((Path(queue_root) / PUBLISHED).read_text(
-            encoding="utf-8")).get("versions") or {}
-    except (OSError, ValueError, AttributeError):
-        return []
-    return [tool for tool, version in theirs.items()
-            if version and mine.get(tool) and
-            _key(mine[tool]) < _key(version)]
-
-
-def restart_due(home: Path, late: list[str], now: float | None = None
-                ) -> bool:
-    """A helper with older tools starts anew after its round - once a
-    day for the same versions, so a tool that cannot be updated there
-    does not make it start anew after every round."""
-    if not late:
-        return False
-    now = time.time() if now is None else now
-    flag = Path(home) / "tools_restart.json"
-    key = ",".join(sorted(late))
-    try:
-        found = json.loads(flag.read_text(encoding="utf-8"))
-        if found.get("key") == key and now - float(found.get("at") or 0) < \
-                EVERY_S:
-            return False
-    except (OSError, ValueError, AttributeError):
-        pass
-    try:
-        flag.write_text(json.dumps({"key": key, "at": now}),
-                        encoding="utf-8")
-    except OSError:
-        return False
-    logger.info(t("log_tool_behind"), key)
-    return True
-
-
-def restarted_for_tools(home: Path, now: float | None = None) -> bool:
-    """This start follows a start anew for older tools (the last hour):
-    then they are updated now, whatever was looked at today."""
-    now = time.time() if now is None else now
-    try:
-        found = json.loads((Path(home) / "tools_restart.json").read_text(
-            encoding="utf-8"))
-        return now - float(found.get("at") or 0) < 3600
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
-def due(config_dir: Path, tools=("yt-dlp", "ffmpeg"),
-        now: float | None = None) -> bool:
-    """v1.0.197: whether a tool is to be looked at now (else M.2 does not
-    show on the board: it only says the versions)."""
-    if not sys.platform.startswith("win") or not shutil.which("winget"):
-        return False
-    now = time.time() if now is None else now
-    looked = dict(_load(config_dir).get("looked") or {})
-    return any(tool not in looked or now - float(looked[tool]) >= EVERY_S
-               for tool in tools)
-
-
-def log_versions(config_dir: Path, queue_root: Path | None = None,
-                 update_first: bool = True, force: bool = False) -> dict:
-    """At a start: the tools updated (once a day, ``force``: now), their
-    versions in the log, and - on the laptop - published for the
-    helpers."""
-    versions = update(config_dir, ("yt-dlp", "ffmpeg"), force=force) \
-        if update_first \
-        else {tool: version_of(tool) for tool in ("yt-dlp", "ffmpeg")}
+def log_versions(config_dir: Path) -> dict:
+    """At a start: yt-dlp updated, the versions of yt-dlp and ffmpeg in
+    the log."""
+    versions = update(config_dir, ("yt-dlp",))
+    versions["ffmpeg"] = version_of("ffmpeg")
     logger.info(t("log_tool_versions"), ", ".join(
         f"{tool} {version or '-'}" for tool, version in versions.items()))
-    if queue_root is not None:
-        publish(queue_root, versions)
     return versions
+
+
+#: What a newer yt-dlp does not change: the video itself is gone, private,
+#: of the wrong length or may not be played elsewhere.
+LASTING = ("Video unavailable", "Private video", "does not pass filter",
+           "Playback on other websites", "This video has been removed")
+
+
+def worth_updating(said: str) -> bool:
+    """A failed download that a newer yt-dlp might mend."""
+    return not any(mark in str(said) for mark in LASTING)
+
+
+def after_error(config_dir: Path, run=None, now: float | None = None
+                ) -> bool:
+    """A download failed: yt-dlp updated now (at most every
+    :data:`AFTER_ERROR_S`); ``True`` when it was looked at (then the
+    download is tried once more)."""
+    state = _load(config_dir)
+    now = time.time() if now is None else now
+    last = float((state.get("looked") or {}).get("yt-dlp") or 0)
+    if now - last < AFTER_ERROR_S:
+        return False
+    try:
+        update(config_dir, ("yt-dlp",), run=run, now=now)
+    except Exception:  # noqa: BLE001 - the download goes on without it
+        logger.exception(t("log_tool_update_failed"), "yt-dlp", "-")
+        return False
+    logger.info(t("log_ytdlp_after_error"))
+    return True
 
 
 #: v1.0.173 (K.12 of 26 November: every download failed, yt-dlp found no
@@ -287,10 +229,9 @@ def ensure_pot_server(home: Path | None = None, start=None) -> str:
 
 
 def before_download(config_dir: Path) -> None:
-    """Before the program downloads from YouTube: yt-dlp up to date
-    (once a day) and the PO-token server running."""
+    """Before the program downloads from YouTube: the PO-token server
+    running (yt-dlp is updated at the start and after an error)."""
     try:
-        update(config_dir, ("yt-dlp",))
         ensure_pot_server()
     except Exception:  # noqa: BLE001 - a download goes on without it
-        logger.exception(t("log_tool_update_failed"), "yt-dlp", "-")
+        logger.exception(t("log_tool_update_failed"), "pot", "-")

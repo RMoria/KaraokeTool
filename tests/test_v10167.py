@@ -137,9 +137,9 @@ def test_e_the_readings_vote_per_word() -> None:
 
 def test_e_d_the_readers_file_holds_two_readings_and_the_colour(
         tmp_path, monkeypatch) -> None:
-    from modules import karafun_check, video_parseq_check as k6
+    from modules import video_check, video_parseq_check as k6
 
-    monkeypatch.setattr(karafun_check, "readers_dir",
+    monkeypatch.setattr(video_check, "readers_dir",
                         lambda queue: tmp_path / "readers")
     lines = [{"appear": 10.0, "timing": "line",
               "words": [{"text": "hold"}, {"text": "me"}, {"text": "now"}]}]
@@ -148,13 +148,13 @@ def test_e_d_the_readers_file_holds_two_readings_and_the_colour(
                   "wipe": {"starts": [10.5, 11.0, 11.4], "end": 12.0}}}
     k6.keep_readers(None, "video.mp4", lines, read)
     # v1.0.220: in the register
-    kept = karafun_check.kept_readers(None, "video.mp4")
+    kept = video_check.kept_readers(None, "video.mp4")
     assert kept["10.0"] == ["hold", "me"]       # "now" read once only
     assert kept[k6.WIPE]["10.0"]["starts"] == [10.5, 11.0, 11.4]
 
 
 def test_d_k1_times_a_line_by_its_colour() -> None:
-    from modules import karafun_check, video_lyrics
+    from modules import video_check, video_lyrics
 
     def line(text, appear, kind):
         words = [video_lyrics.WordTime(w, appear + k * 0.4,
@@ -178,7 +178,7 @@ def test_d_k1_times_a_line_by_its_colour() -> None:
         line("far away from here", 30.0, "line"),
         line("come back to me", 40.0, "front")])
     wipe = {"30.0": {"starts": [30.4, 30.9, 31.3, 31.8], "end": 32.5}}
-    found = karafun_check.check(read, Ref(), vote=False,
+    found = video_check.check(read, Ref(), vote=False,
                                 readers={"wipe": wipe})
     third = found["lines"][2]
     assert "timing" not in third
@@ -204,14 +204,14 @@ def test_f_stretches_without_a_line_and_what_was_missed() -> None:
 
 
 def test_i_the_review_per_video_fewest_first() -> None:
-    from modules import karafun_check
+    from modules import video_check
 
     review = [["b.mp4", "-", "12.00", "x", "y", "differs"],
               ["b.mp4", 3, "15.00", "x", "x", "unconfirmed"],
               ["a.mp4", 1, "30.00", "x", "x", "unconfirmed"],
               ["a.mp4", "-", "", "", "", "lines_missing:2"],
               ["c.mp4", "-", "", "", "", "no_lyrics"]]
-    rows = karafun_check.per_video(review)
+    rows = video_check.per_video(review)
     assert [r["video"] for r in rows] == ["a.mp4", "b.mp4", "c.mp4"]
     assert rows[0]["open"] == 1 and rows[0]["other"] == "lines_missing:2"
     assert rows[1]["differs"] == 1 and rows[1]["first"] == "12.0"

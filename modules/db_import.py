@@ -268,7 +268,7 @@ def _video_names(db, videos: Path) -> dict[str, str]:
     """``{round id: video name}``: K.1 kept its finishes by the id of the
     video's key (its path in the videos folder); a video at 100 % had the
     key of its place before."""
-    from . import karafun_check, library, work_queue
+    from . import video_check, library, work_queue
 
     out = {}
     base = str(videos).rstrip("\\/")
@@ -279,7 +279,7 @@ def _video_names(db, videos: Path) -> dict[str, str]:
         keys = []
         if path.startswith(base):
             keys.append(path[len(base):].lstrip("\\/").replace("\\", "/"))
-        if karafun_check.READ_FOLDER in [part.lower() for part in parts]:
+        if video_check.READ_FOLDER in [part.lower() for part in parts]:
             keys += [f"{library.KARAFUN}/{stem}{suffix}"
                      for suffix in library.VIDEO_SUFFIXES]
         for key in keys:
@@ -291,7 +291,7 @@ def _finished(db, folder: Path, videos: Path, report, cancelled
               ) -> tuple[dict, list[str]]:
     """K.1's finished videos into ``reading`` (place ``karafun``), by the
     name of their video; the counts and the files brought in."""
-    from . import karafun_check, song_store
+    from . import video_check, song_store
 
     names = _video_names(db, videos)
     counts = {"karafun": 0, "karafun_newer_here": 0, "karafun_unknown": 0}
@@ -315,12 +315,12 @@ def _finished(db, folder: Path, videos: Path, report, cancelled
         except (OSError, ValueError):
             continue
         files.append(entry.path)
-        if not _newer(db, karafun_check.FINISH_PLACE, name, mtime):
+        if not _newer(db, video_check.FINISH_PLACE, name, mtime):
             counts["karafun_newer_here"] += 1
             continue
         db.execute("INSERT OR REPLACE INTO reading (place, name, data, "
                    "source, at) VALUES (?,?,?,?,?)",
-                   (karafun_check.FINISH_PLACE, name, song_store.pack(data),
+                   (video_check.FINISH_PLACE, name, song_store.pack(data),
                     "file", round(mtime, 1)))
         counts["karafun"] += 1
         if number % PORTION == 0:
@@ -409,7 +409,7 @@ def _aside_here(paths: list[str], base: Path, aside: Path) -> int:
 def run(context, cancelled=lambda: False, force: bool = False) -> dict:
     """The sweep once (``force``: again); the counts (``{}`` when done
     before or stopped)."""
-    from . import (counterparts, housekeeping, karafun_check, library,
+    from . import (counterparts, housekeeping, video_check, library,
                    lyrics_fetch, song_db, song_store, storage_host,
                    test_board, work_queue)
 
@@ -449,7 +449,7 @@ def run(context, cancelled=lambda: False, force: bool = False) -> dict:
         queue = work_queue.queue_for(context).ensure()
         videos = media / library.VIDEOS
         found, finished = _finished(
-            db, karafun_check.finished_dir(queue), videos,
+            db, video_check.finished_dir(queue), videos,
             lambda done, total=None: report(done, total, "m6_finished"),
             cancelled)
         counts.update(found)
@@ -468,7 +468,7 @@ def run(context, cancelled=lambda: False, force: bool = False) -> dict:
         return counts
     # put aside: on the storage by its computer, here by the program
     test_board.running(CODE, phase=t("m6_aside"))
-    aside = media / "_to_delete" / f"clear_up_{day}" / ASIDE
+    aside = library.aside_of(media) / f"clear_up_{day}" / ASIDE
     storage_files.append(str(out))
     args = {"files": storage_files, "base": str(media), "aside": str(aside)}
     got = storage_host.ask(context, "set_aside", args, cancelled, CODE)
@@ -566,7 +566,7 @@ def run_second(context, cancelled=lambda: False, force: bool = False
                ) -> dict:
     """The second sweep once (``force``: again); the counts."""
     from . import (cd_collection, cdg_survey, cdg_text, cdg_truth,
-                   housekeeping, karafun_check, karafun_colour_check,
+                   housekeeping, video_check, karafun_colour_check,
                    library, song_db, song_store, storage_host, test_board,
                    video_on_original, work_queue)
 
@@ -585,9 +585,9 @@ def run_second(context, cancelled=lambda: False, force: bool = False
     db = song_store.connect()
     names = _video_names(db, media / library.VIDEOS)
     for place, folder in (
-            (karafun_check.READERS_PLACE, karafun_check.readers_dir(queue)),
-            (karafun_check.READS_PLACE, karafun_check.reads_dir(queue)),
-            (karafun_colour_check.PLACE, karafun_check.readers_dir(queue)
+            (video_check.READERS_PLACE, video_check.readers_dir(queue)),
+            (video_check.READS_PLACE, video_check.reads_dir(queue)),
+            (karafun_colour_check.PLACE, video_check.readers_dir(queue)
              .parent / karafun_colour_check.FOLDER)):
         count, files = _per_video(db, folder, place, names, cancelled)
         counts[place] = count
@@ -628,8 +628,8 @@ def run_second(context, cancelled=lambda: False, force: bool = False
     counts["aside_storage"] = 0
     if storage_files:
         args = {"files": storage_files, "base": str(media),
-                "aside": str(media / "_to_delete" / f"clear_up_{day}" /
-                             ASIDE)}
+                "aside": str(library.aside_of(media) /
+                             f"clear_up_{day}" / ASIDE)}
         got = storage_host.ask(context, "set_aside", args, cancelled, CODE)
         if got is None and not cancelled():
             got = set_aside(**args)
@@ -639,9 +639,9 @@ def run_second(context, cancelled=lambda: False, force: bool = False
         db.commit()
         song_store.swept(song_store.SWEPT_2)
     test_board.done(CODE)
-    logger.info(t("log_m6_second"), counts.get(karafun_check.READERS_PLACE,
+    logger.info(t("log_m6_second"), counts.get(video_check.READERS_PLACE,
                                                0),
-                counts.get(karafun_check.READS_PLACE, 0),
+                counts.get(video_check.READS_PLACE, 0),
                 counts.get(karafun_colour_check.PLACE, 0),
                 counts.get(cdg_truth.C8_PLACE, 0), counts["languages"],
                 counts["aside_here"], counts["aside_storage"])

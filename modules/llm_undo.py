@@ -19,6 +19,7 @@ import shutil
 import time
 from pathlib import Path
 
+from . import library
 from .translations import t
 
 logger = logging.getLogger(__name__)
@@ -83,10 +84,10 @@ def _back(discs: Path, done: Path, name: str, media: Path) -> bool:
             target = discs / part.name
             if target.exists():
                 return False
-            shutil.move(str(part), str(target))
+            library.move(part, target)
         timing = done / (Path(name).stem + ".timing.json")
         if timing.exists():
-            aside = media / "_to_delete" / \
+            aside = library.aside_of(media) / \
                 f"llm_undone_{time.strftime('%Y%m%d')}"
             aside.mkdir(parents=True, exist_ok=True)
             shutil.move(str(timing), str(aside / timing.name))

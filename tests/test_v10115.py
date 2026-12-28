@@ -123,12 +123,12 @@ def test_the_last_pass_does_not_learn_again(tmp_path) -> None:
 
 
 def test_c3_and_k1_carry_on_after_an_update() -> None:
-    from modules import cdg_survey, karafun_check
+    from modules import cdg_survey, video_check
 
     source = inspect.getsource(cdg_survey.run)
     assert "kinds={JOB_KIND}" in source and ", True)" not in source
-    assert not hasattr(karafun_check, "_fresh_finishing")
-    source = inspect.getsource(karafun_check.run)
+    assert not hasattr(video_check, "_fresh_finishing")
+    source = inspect.getsource(video_check.run)
     assert "kinds={video_trial.JOB_KIND}" in source
     assert "kinds={FINISH_KIND}" in source
     assert "kinds=kinds" in inspect.getsource(work_queue._run_jobs)

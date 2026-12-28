@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from modules import karafun_check, video_lyrics
+from modules import video_check, video_lyrics
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,7 +31,7 @@ def test_a_line_shown_before_it_is_sung_is_no_line_to_time() -> None:
 
         def words(self):
             return " ".join(self.lines).split()
-    found = karafun_check.check(read, Ref())
+    found = video_check.check(read, Ref())
     assert found["numbers"]["echoes"] == 1
     assert [line["text"] for line in found["lines"]] == ["hold me now",
                                                         "never let go"]
@@ -42,11 +42,11 @@ def test_a_line_shown_before_it_is_sung_is_no_line_to_time() -> None:
 def test_words_the_front_missed_get_a_time_between() -> None:
     line = _line("hold me right now", "front",
                  [("hold", 1.0, 1.3), ("now", 2.0, 2.4)])
-    times = karafun_check._word_times(line, line.text.split())
+    times = video_check._word_times(line, line.text.split())
     assert times[0] == (1.0, 1.3, False) and times[3] == (2.0, 2.4, False)
     assert times[1][2] and times[2][2]
     assert 1.3 <= times[1][0] < times[2][0] < 2.0
-    assert karafun_check._word_times(_line("a b", "line"), ["a", "b"]) == \
+    assert video_check._word_times(_line("a b", "line"), ["a", "b"]) == \
         [None, None]
 
 
@@ -73,16 +73,16 @@ def test_the_sound_is_kept_as_it_was(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(ffmpeg, "probe", probe)
     monkeypatch.setattr(ffmpeg, "_tool", lambda name: name)
     monkeypatch.setattr(proc, "run", run)
-    made = karafun_check.keep_sound(tmp_path / "v.mp4", tmp_path, "v")
+    made = video_check.keep_sound(tmp_path / "v.mp4", tmp_path, "v")
     assert made == tmp_path / "v.m4a" and made.exists()
     assert calls[-1][calls[-1].index("-c:a") + 1] == "copy"
-    assert karafun_check.keep_sound(tmp_path / "w.mp4", tmp_path, "w") \
+    assert video_check.keep_sound(tmp_path / "w.mp4", tmp_path, "w") \
         == tmp_path / "w.opus"
     # too short: nothing kept
-    assert karafun_check.keep_sound(tmp_path / "x.mp4", tmp_path, "x") \
+    assert video_check.keep_sound(tmp_path / "x.mp4", tmp_path, "x") \
         is None
     assert not list(tmp_path.glob("x.*"))
-    assert karafun_check.sound_of(tmp_path, "w") == tmp_path / "w.opus"
+    assert video_check.sound_of(tmp_path, "w") == tmp_path / "w.opus"
 
 
 def test_b800_may_move_past_the_first_syllable() -> None:

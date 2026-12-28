@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import cdg_videos, karafun_check, timing
+from modules import cdg_videos, video_check, timing
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -115,28 +115,28 @@ def test_a_finished_video_is_remembered_and_kept(tmp_path,
         (folder / f"{stem}.opus").write_bytes(b"opus")
         return folder / f"{stem}.opus"
 
-    monkeypatch.setattr(karafun_check, "keep_sound", fake_sound)
+    monkeypatch.setattr(video_check, "keep_sound", fake_sound)
     lines = [{"text": "la la", "appear": 1.0, "vanish": 3.0,
               "words": [{"text": "la", "start": 1.0, "end": 1.5},
                         {"text": "la", "start": 1.6, "end": 2.0}]}]
-    assert karafun_check.move_complete(videos, video, lines)
-    done = karafun_check.read_folder(videos)
+    assert video_check.move_complete(videos, video, lines)
+    done = video_check.read_folder(videos)
     # v1.0.125: the video stays beside its text (no longer set aside)
     assert sorted(p.name for p in done.iterdir()) == [
         "A - B.mp4", "A - B.opus", "A - B.timing.json", "A - B.txt",
         "read.json"]
     assert not video.exists()
     aside = done / "A - B.mp4"
-    ledger = karafun_check.read_ledger(videos)
+    ledger = video_check.read_ledger(videos)
     assert ledger["A - B"]["size"] == 500
-    assert ledger["A - B"]["sha256"] == karafun_check.file_hash(aside)
+    assert ledger["A - B"]["sha256"] == video_check.file_hash(aside)
     # the same file again is known; another file of the same size is not
     again = videos / "karafun" / "A - B (2).mp4"
     again.write_bytes(b"video" * 100)
-    assert karafun_check.known_video(ledger, again)
+    assert video_check.known_video(ledger, again)
     other = videos / "karafun" / "C - D.mp4"
     other.write_bytes(b"other" * 100)
-    assert not karafun_check.known_video(ledger, other)
+    assert not video_check.known_video(ledger, other)
 
 
 def test_c4_takes_the_sound_and_timing_of_karafun(tmp_path) -> None:

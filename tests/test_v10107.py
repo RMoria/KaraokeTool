@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from modules import karafun_check, lyrics_fetch, text_check, video_lyrics
+from modules import video_check, lyrics_fetch, text_check, video_lyrics
 
 
 # -- I2 -------------------------------------------------------------------
@@ -117,7 +117,7 @@ def _read(lines):
 
 def test_k1_uses_the_steps_and_says_by_what() -> None:
     reference = lyrics_fetch.Reference("A", "B", list(LYRICS), ["x"])
-    found = karafun_check.check(_read(["ikhouvanjou", "jij bemt de zon"]),
+    found = video_check.check(_read(["ikhouvanjou", "jij bemt de zon"]),
                                 reference)
     texts = [line["text"] for line in found["lines"]]
     assert texts[0] == "ik hou van jou"
@@ -132,7 +132,7 @@ def test_a_split_word_shares_the_time_it_had() -> None:
                                   words=[word])
     read = video_lyrics.VideoLyrics("v.mp4", 100.0, [line])
     reference = lyrics_fetch.Reference("A", "B", list(LYRICS), ["x"])
-    found = karafun_check.check(read, reference)
+    found = video_check.check(read, reference)
     words = found["lines"][0]["words"]
     assert [w["text"] for w in words] == ["ik", "hou", "van", "jou"]
     assert words[0]["start"] == 10.0 and words[-1]["end"] == 12.0
@@ -162,7 +162,7 @@ def test_one_site_against_one_does_not_win() -> None:
 
 
 def test_k1_lets_the_sites_vote_and_counts_words_two_sites_have() -> None:
-    source = inspect.getsource(karafun_check.check)
+    source = inspect.getsource(video_check.check)
     assert "lyrics_fetch.voted(reference)" in source
     assert "many >= 2" in source
 
@@ -172,12 +172,12 @@ def test_k1_lets_the_sites_vote_and_counts_words_two_sites_have() -> None:
 def test_1521_leaves_the_karafun_videos_to_k1() -> None:
     from modules import video_trial
 
-    assert karafun_check.is_karafun("karafun/A - B.mp4")
-    assert karafun_check.is_karafun("top/A - B.mp4",
+    assert video_check.is_karafun("karafun/A - B.mp4")
+    assert video_check.is_karafun("top/A - B.mp4",
                                     {"top/A - B.mp4": "karafun/recisio"})
-    assert not karafun_check.is_karafun("A - B.mp4", {"A - B.mp4": "zoom"})
+    assert not video_check.is_karafun("A - B.mp4", {"A - B.mp4": "zoom"})
     source = inspect.getsource(video_trial.run)
-    assert "karafun_check.is_karafun(" in source
+    assert "video_check.is_karafun(" in source
 
 
 def test_1521_reports_what_putting_right_adds() -> None:
@@ -215,7 +215,7 @@ def test_the_rounds_say_what_their_video_is() -> None:
     assert '"content": _content(match.video)' in inspect.getsource(
         video_trial.run)
     assert '"content": video_trial._content(video)' in inspect.getsource(
-        karafun_check)
+        video_check)
     round_source = inspect.getsource(video_trial.run_round)
     assert "adopt_tracks" in round_source and "remember_content" in \
         round_source and '@{width}' in round_source

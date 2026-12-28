@@ -81,17 +81,17 @@ def fits(found: dict | None) -> str:
 
 
 def _kept(queue, key: str) -> dict | None:
-    from . import karafun_check
+    from . import video_check
 
-    return karafun_check.finish_of(queue, key)     # v1.0.219
+    return video_check.finish_of(queue, key)     # v1.0.219
 
 
 def complete_keys(context, queue) -> list[str]:
     """The videos K.1 finished at 100 %: its overview and the register."""
-    from . import karafun_check, song_db, video_trial
+    from . import video_check, song_db, video_trial
 
     keys = set()
-    place = karafun_check.check_folder(video_trial.videos_folder(context))
+    place = video_check.check_folder(video_trial.videos_folder(context))
     try:
         with (place / "overzicht.csv").open(encoding="utf-8-sig",
                                             newline="") as handle:
@@ -151,12 +151,12 @@ def _references(place: Path, keys: list[str]) -> dict[str, dict]:
 
 
 def run(context, report, cancelled) -> str:
-    from . import (__version__, cdg_yardstick, karafun_check, test_board,
+    from . import (__version__, cdg_yardstick, video_check, test_board,
                    video_trial, work_queue)
 
     queue = work_queue.queue_for(context).ensure()
     config_dir = Path(context.paths.config_dir)
-    place = karafun_check.check_folder(
+    place = video_check.check_folder(
         video_trial.videos_folder(context)) / FOLDER
     names = listed(config_dir)
     try:

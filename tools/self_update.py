@@ -156,6 +156,51 @@ def install(root: Path, archive_path: Path, backup: Path) -> tuple[int, int]:
     return written, same
 
 
+#: v1.0.293: the folders of the program whose files are its version's:
+#: one no longer in the zips goes to the backup. ``private`` and ``parts``
+#: per part (a part not installed now is left alone).
+PRUNED = ("modules", "tools", "tests", "languages")
+PER_PART = ("private", "parts")
+#: Never pruned: what the program writes there itself.
+KEEP_NAMES = {"helper_files.sha"}
+KEEP_FOLDERS = {"karaokevideo", "kt_code", "web_src"}
+
+
+def prune(root: Path, archives, backup: Path) -> int:
+    names = set()
+    for archive_path in archives:
+        with zipfile.ZipFile(archive_path) as archive:
+            names |= {name[len(PREFIX):] for name in archive.namelist()
+                      if name.startswith(PREFIX) and not name.endswith("/")}
+    places = {name.split("/")[0] for name in names
+              if name.split("/")[0] in PRUNED}
+    places |= {"/".join(name.split("/")[:2]) for name in names
+               if name.split("/")[0] in PER_PART and name.count("/") >= 2}
+    gone = 0
+    for place in sorted(places):
+        folder = root.joinpath(*place.split("/"))
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.rglob("*")):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(root).as_posix()
+            parts = relative.split("/")
+            if relative in names or path.name in KEEP_NAMES or \
+                    any(part in SKIP or part in KEEP_FOLDERS
+                        for part in parts) or \
+                    path.suffix in (".pyc", ".update_tmp"):
+                continue
+            target = backup / "removed" / relative
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(path), str(target))
+                gone += 1
+            except OSError:
+                continue
+    return gone
+
+
 #: v1.0.163 (23 November: 1.0.162 failed - "Toegang geweigerd" on
 #: helper\install_helper.bat, which a helper was running from the share at
 #: that moment): a file in use is tried again this often, this far apart.
@@ -244,6 +289,12 @@ def main(argv: list[str] | None = None) -> int:
             written, same = install(root, path, backup)
             log(root, t("self_update_written").format(
                 name=path.name, written=written, same=same))
+        # v1.0.293 (16 December: 15 files of older versions were still
+        # there - karafun_check.py, song_catalog.py, ...): what is no
+        # longer in the version goes aside too
+        gone = prune(root, [path for path, _wanted in zips], backup)
+        if gone:
+            log(root, t("self_update_pruned").format(count=gone))
     except Exception as exc:  # noqa: BLE001 - whatever it was: undo
         log(root, t("self_update_failed").format(
             error=f"{type(exc).__name__}: {exc}"))

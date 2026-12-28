@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from modules import karafun_check, video_lyrics
+from modules import video_check, video_lyrics
 from modules import work_queue
 
 
@@ -35,10 +35,10 @@ def test_the_last_line_sung_again_is_kept() -> None:
         _line("hold me now", 40.0, "line"),       # after the last front
         _line("thank you for singing", 50.0, "line")])
     texts = [line["text"] for line in
-             karafun_check.check(read, _Ref(), vote=False)["lines"]]
+             video_check.check(read, _Ref(), vote=False)["lines"]]
     assert texts.count("hold me now") == 2
     assert "thank you for singing" not in texts
-    assert karafun_check.FINISH_VERSION >= "7"   # see test_v10164
+    assert video_check.FINISH_VERSION >= "7"   # see test_v10164
 
 
 def test_every_helper_of_the_share_gets_its_own_key(tmp_path,

@@ -441,17 +441,30 @@ def test_the_experiments_and_their_rounds_are_known() -> None:
     # yardstick of CDs) after C.12; v1.0.199: K.13 (of KaraFun) after K.8
     # v1.0.206: C.14 (the capitals) after C.13
     # v1.0.215: E.17 (a script on a helper) after E.15; v1.0.230: E.18
-    assert codes[7:38] == ["C.1", "C.3", "C.5", "C.6", "C.11", "C.12",
-                           "C.13", "C.14", "K.1", "C.7", "C.8", "C.9",
-                           "C.10", "K.5", "K.6", "K.8", "K.13", "K.10",
+    # v1.0.271: K.1, K.5, K.13 and K.10 among the private ones
+    # v1.0.284: C.20 (songs without text on the screen) before E.24
+    # v1.0.293: C.21 (carnival lyrics by what was heard) before C.20
+    # v1.0.295: E.25-E.28 (the trials of the update check) after E.23
+    # v1.0.310: E.31 (the newer Qwen models) after E.29
+    assert codes[7:48] == ["C.1", "C.3", "C.5", "C.6", "C.11", "C.12",
+                           "C.13", "C.14", "C.7", "C.8", "C.9",
+                           "C.10", "K.6", "K.8",
                            "E.13", "E.14", "E.15", "E.17", "E.18", "C.15",
                            "E.19", "E.20", "C.16", "E.21",
-                           "E.22", "C.17", "E.23"]
+                           "E.22", "C.17", "V.1", "C.18",
+                           "C.19", "C.21", "C.20", "E.24", "E.23",
+                           "E.25", "E.26", "E.27", "E.28", "E.29", "E.31",
+                           "E.32",                 # v1.0.335
+                           "E.33"]                 # v1.0.337
     # v1.0.143: W.1 went
     # v1.0.165: and K.7 (the originals) among the private ones;
     # v1.0.167: K.9 (the subtitles); v1.0.171: K.11 (film subtitles) and
     # K.12 (Dutch karaoke from YouTube)
-    assert sorted(codes[38:]) in ([], ["E.4", "K.11", "K.12", "K.3", "K.4",
+    # v1.0.287: K.14 (carnival from YouTube)
+    # v1.0.303: E.30 (UltraStar); v1.0.307: K.15 (USDB download);
+    # v1.0.313: K.16 (a song with priority)
+    assert sorted(codes[48:]) in ([], ["E.30", "E.4", "K.1", "K.10", "K.11", "K.12",
+                                       "K.13", "K.14", "K.15", "K.16", "K.3", "K.4", "K.5",
                                        "K.7", "K.9"])
     from modules import experiments as ex
 

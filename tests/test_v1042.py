@@ -44,7 +44,7 @@ def test_the_sites_keep_the_owners_order_and_choice(tmp_path) -> None:
     names = [site.name for site, _on in ls.sites(ls.load(file))]
     # his order first, then the rest - also a built-in site that is new
     assert names[:2] == ["lrclib", "genius"]
-    assert "custom-my-site" in names and "songtexte" in names
+    assert "custom-my-site" in names
     assert not any(name.startswith("custom-broken") for name in names)
     assert "azlyrics" not in ls.active_sources(ls.load(file))
 

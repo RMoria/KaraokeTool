@@ -28,11 +28,11 @@ import logging
 import re
 import shutil
 import statistics
-import tempfile
 import time
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -598,8 +598,7 @@ def run_round(job: dict, queue, stop) -> dict:
     began = time.monotonic()
     # v1.0.23 (B647): the song fetched once, not read over the network.
     with fetched(queue.root, job["id"], [payload["folder"]]) as (folder,), \
-            tempfile.TemporaryDirectory(prefix="kt_jamendo_",
-                                        ignore_cleanup_errors=True) as work:
+            temp_tidy.work_dir("kt_jamendo_") as work:
         extras: dict = {}
         try:
             fresh, hand, variants, coupling, selfs = make_song(

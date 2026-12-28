@@ -166,21 +166,37 @@ def tidy_old_layout(base: Path | None = None) -> list[Path]:
         return moved
     aside = base.parent.parent / "_to_delete" / \
         f"private_old_layout_{time.strftime('%Y%m%d_%H%M%S')}"
+    helper = bool(os.environ.get("KT_HELPER_HOME"))
+    if helper:
+        # v1.0.335 (the owner, 26 December: no folder to throw away on a
+        # helper, straight away): and what was put there before
+        for old in (base.parent.parent / "_to_delete").glob("private_*"):
+            shutil.rmtree(old, ignore_errors=True)
+        try:
+            (base.parent.parent / "_to_delete").rmdir()
+        except OSError:
+            pass
+
+    def away(path: Path) -> None:
+        if helper:
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+            return
+        aside.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(path), str(aside / path.name))
+
     for path in sorted(base.glob("*.py")):
         if path.name.startswith("_"):
             continue
         if (base / path.stem / "__init__.py").is_file():
-            aside.mkdir(parents=True, exist_ok=True)
             try:
-                shutil.move(str(path), str(aside / path.name))
+                away(path)
                 moved.append(path)
             except OSError:
                 pass
     old_web = base / "web_relay"
     if old_web.is_dir() and (base / "relay" / "web_relay").is_dir():
-        aside.mkdir(parents=True, exist_ok=True)
         try:
-            shutil.move(str(old_web), str(aside / "web_relay"))
+            away(old_web)
             moved.append(old_web)
         except OSError:
             pass

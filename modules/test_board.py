@@ -12,8 +12,10 @@ generous estimate (marked "±") where the time is not known yet.
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
+from pathlib import Path
 
 from .translations import t
 
@@ -50,7 +52,7 @@ def waiting(codes) -> None:
             entry = _entry(str(code))
             if entry["state"] != RUNNING:
                 entry.update(state=WAITING, done=0, total=0, left_s=None,
-                             phase="", at=time.time(), run=None)
+                             phase="", at=time.time(), run=None, taken=0)
 
 
 def running(code: str, done: int | None = None, total: int | None = None,
@@ -68,6 +70,139 @@ def running(code: str, done: int | None = None, total: int | None = None,
         if phase is not None:
             entry["phase"] = phase
         entry["at"] = time.time()
+        if left_s is None and done is not None and entry["total"]:
+            _mark(entry)
+
+
+#: v1.0.321 (the owner, 24 December: the time of C.19 was not realistic -
+#: it says no time itself, so the board took three hours for the whole of
+#: it): the pace of the last hours, per test and phase; what it was last is
+#: kept for after a restart.
+PACE_WINDOW_S = 2 * 3600.0
+PACE_LEAST_S = 600.0
+PACE_BEGIN_S = 60.0
+PACE_ROUGH_S = 1800.0
+PACE_KEEP_EVERY_S = 300.0
+PACE_FILE = Path(__file__).resolve().parents[1] / "config" / \
+    "board_pace.json"
+_MARKS: dict = {}
+_KEPT: dict = {}
+
+
+#: v1.0.326 (24 December: C.19 stood at three weeks while everything
+#: waited for a song of priority): time in which the rest pauses is no
+#: time of its pace.
+_HELD = {"since": None, "sum": 0.0}
+
+
+def hold(on: bool) -> None:
+    now = time.monotonic()
+    if on and _HELD["since"] is None:
+        _HELD["since"] = now
+    elif not on and _HELD["since"] is not None:
+        _HELD["sum"] += now - _HELD["since"]
+        _HELD["since"] = None
+
+
+def _clock() -> float:
+    now, since = time.monotonic(), _HELD["since"]
+    return now - _HELD["sum"] - (now - since if since is not None else 0.0)
+
+
+def _pace_key(entry: dict) -> str:
+    return f"{entry['code']}|{entry.get('phase') or ''}"
+
+
+def _mark(entry: dict) -> None:
+    """How far a test is now (under the lock)."""
+    now = _clock()
+    key = _pace_key(entry)
+    count = entry["done"] - entry.get("taken", 0)
+    marks = _MARKS.setdefault(key, [])
+    if marks and count < marks[-1][1]:
+        marks.clear()
+    if marks and count == marks[-1][1]:
+        return
+    # v1.0.322 (24 December: "1 min" for C.19 after a restart): what
+    # comes in together at the begin (the answers that lay ready) is no
+    # pace
+    if len(marks) == 1 and now - marks[0][0] < PACE_BEGIN_S:
+        marks[0] = (marks[0][0], count)
+        return
+    marks.append((now, count))
+    while len(marks) > 2 and now - marks[1][0] >= PACE_WINDOW_S:
+        marks.pop(0)
+    pace = _measured(marks, now)
+    kept = _kept_paces()
+    if pace and pace[1] >= PACE_LEAST_S and now - kept["at"].get(
+            key, float("-inf")) >= PACE_KEEP_EVERY_S:
+        kept["at"][key] = now
+        kept["paces"][key] = round(pace[0], 3)
+        try:
+            PACE_FILE.write_text(json.dumps(kept["paces"], indent=1,
+                                            ensure_ascii=False),
+                                 encoding="utf-8")
+        except OSError:
+            pass
+
+
+def _measured(marks: list, now: float) -> tuple[float, float] | None:
+    """``(seconds an item, seconds measured)``."""
+    if len(marks) < 2:
+        return None
+    span = now - marks[0][0]
+    count = marks[-1][1] - marks[0][1]
+    return (span / count, span) if count > 0 and span >= PACE_BEGIN_S \
+        else None
+
+
+def _kept_paces() -> dict:
+    if not _KEPT:
+        try:
+            found = json.loads(PACE_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            found = {}
+        _KEPT.update(at={}, paces=found if isinstance(found, dict) else {})
+    return _KEPT
+
+
+def taken_over(code: str) -> None:
+    """An answer of before a restart was counted: no pace of now."""
+    with _LOCK:
+        entry = _BOARD.get(str(code))
+        if entry is not None and entry["state"] == RUNNING:
+            entry["taken"] = entry.get("taken", 0) + 1
+            # v1.0.323: only this answer out of the measure - C.19 takes
+            # some over with every portion, and each threw the pace away
+            marks = _MARKS.get(_pace_key(entry)) or []
+            count = entry["done"] - entry["taken"]
+            if marks and marks[-1][1] > count:
+                marks[-1] = (marks[-1][0], count)
+                if len(marks) > 1 and marks[-2][1] >= count:
+                    marks.pop()
+
+
+#: Fewer rounds in say nothing of the pace.
+PACE_ANSWERS = 3
+
+
+def pace_left(entry: dict) -> tuple[float, bool] | None:
+    """``(seconds left, rough)`` at the pace measured, else at the pace of
+    the last time."""
+    left = int(entry.get("total") or 0) - int(entry.get("done") or 0)
+    if left <= 0:
+        return None
+    with _LOCK:
+        key = _pace_key(entry)
+        pace = _measured(_MARKS.get(key) or [], _clock())
+        kept = _kept_paces()["paces"].get(key)
+    # v1.0.329 (C.15 behind C.18: one round in two hours, "589 hours
+    # left"): a test that waits for others has no pace yet
+    if int(entry.get("done") or 0) < PACE_ANSWERS:
+        pace = None
+    if pace and (pace[1] >= PACE_LEAST_S or not kept):
+        return pace[0] * left, pace[1] < PACE_ROUGH_S
+    return (float(kept) * left, True) if kept else None
 
 
 def after(code: str, count: int) -> None:
@@ -119,7 +254,10 @@ def done(code: str) -> None:
     with _LOCK:
         entry = _entry(str(code))
         entry.update(state=DONE, left_s=0.0, phase="", at=time.time(),
-                     after=0)
+                     after=0, taken=0)
+        for key in [key for key in _MARKS
+                    if key.startswith(f"{code}|")]:
+            _MARKS.pop(key)
 
 
 def forget(code: str) -> None:
@@ -130,6 +268,8 @@ def forget(code: str) -> None:
 def clear() -> None:
     with _LOCK:
         _BOARD.clear()
+        _MARKS.clear()
+        _KEPT.clear()
 
 
 def snapshot(now: float | None = None) -> list[dict]:
@@ -192,9 +332,15 @@ def estimate(entry: dict) -> tuple[float, bool]:
         return 0.0, False
     if entry["state"] == RUNNING and entry.get("left_s") is not None:
         return float(entry["left_s"]), bool(entry.get("rough"))
+    if entry["state"] == RUNNING:
+        found = pace_left(entry)
+        if found is not None:
+            return max(60.0, found[0]), found[1]
     whole = known_duration(entry["code"])
     rough = True
-    if whole is None:
+    # v1.0.323: a run of a second (nothing to do then) says nothing of
+    # one with thousands of rounds
+    if whole is None or whole < (entry.get("total") or 0):
         whole = DEFAULT_S
     share = 0.0
     if entry.get("total"):

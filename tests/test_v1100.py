@@ -9,7 +9,7 @@ import json
 import os
 import time
 
-from modules import cdg_text, extra_lanes, karafun_check, load_watch
+from modules import cdg_text, extra_lanes, video_check, load_watch
 from modules import work_queue, word_alignment
 from modules.translations import TRANSLATIONS
 
@@ -63,18 +63,18 @@ def test_old_tmp_files_leave_the_queue(tmp_path) -> None:
 def test_sheet_pages_and_lyrics_along(tmp_path, monkeypatch) -> None:
     for name in ("3_1.png", "3_2.png", "3_x.png", "13_1.png"):
         (tmp_path / name).write_bytes(b"p")
-    pages = karafun_check.sheet_pages(tmp_path / "3.png")
+    pages = video_check.sheet_pages(tmp_path / "3.png")
     assert [p.name for p in pages] == ["3_1.png", "3_2.png"]
     from modules import lyrics_fetch
 
     ref = lyrics_fetch.Reference("A", "B", ["la la"], ["s"])
-    assert karafun_check.reference_from(
-        karafun_check.reference_data(ref)) == ref
+    assert video_check.reference_from(
+        video_check.reference_data(ref)) == ref
     monkeypatch.setattr(lyrics_fetch, "fetch_reference", lambda a, b: ref)
     items = [{"artist": "A", "title": "B"}]
-    assert karafun_check.lyrics_along(items) == 1
+    assert video_check.lyrics_along(items) == 1
     assert items[0]["lyrics"]["lines"] == ["la la"]
-    source = inspect.getsource(karafun_check.run_finish_round)
+    source = inspect.getsource(video_check.run_finish_round)
     assert '"lyrics" in item' in source and "sheet_pages" in source
 
 
@@ -86,18 +86,18 @@ def test_kept_finish_keeps_every_page(tmp_path, monkeypatch) -> None:
         page = tmp_path / f"0_{number}.png"
         page.write_bytes(b"p")
         pages.append(page)
-    karafun_check.keep_finish(queue, "v.mp4", {"fingerprint": "f"}, pages)
-    assert len(karafun_check.kept_pages(queue, "v.mp4")) == 2
+    video_check.keep_finish(queue, "v.mp4", {"fingerprint": "f"}, pages)
+    assert len(video_check.kept_pages(queue, "v.mp4")) == 2
     place = tmp_path / "place"
     place.mkdir()
-    karafun_check.place_pages(pages, place, "v.mp4")
+    video_check.place_pages(pages, place, "v.mp4")
     assert (place / "v_nakijken_2.png").exists()
 
 
 def test_a_twin_answer_counts_once() -> None:
-    source = inspect.getsource(karafun_check.run)
+    source = inspect.getsource(video_check.run)
     assert "counts once" in source
-    assert "counted" in inspect.getsource(karafun_check.finish_on_helpers)
+    assert "counted" in inspect.getsource(video_check.finish_on_helpers)
 
 
 def test_extra_lanes_quiet_and_heavy_rounds_alone(tmp_path) -> None:

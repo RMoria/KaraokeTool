@@ -57,7 +57,7 @@ BUILTIN: tuple[Site, ...] = (
     Site("lrclib", "LRCLIB", "https://lrclib.net"),
 )
 #: The first order when the private parts are there too (as before).
-FIRST_ORDER = ("songteksten", "genius", "lrclib", "songtexte")
+FIRST_ORDER = ("songteksten", "genius", "lrclib")
 
 
 def builtin_sites() -> tuple[Site, ...]:
@@ -185,6 +185,8 @@ def build_group(parent=None):
                                    QListWidget, QListWidgetItem, QPushButton,
                                    QVBoxLayout)
 
+    from . import site_pace
+
     group = QGroupBox(t("lyrics_sites_group"), parent)
     layout = QVBoxLayout(group)
     note = QLabel(t("lyrics_sites_note"))
@@ -208,7 +210,10 @@ def build_group(parent=None):
             item.setCheckState(Qt.Checked if on else Qt.Unchecked)
             hint = t(f"lyrics_site_hint_{site.name}") if site.builtin \
                 else site.search
-            item.setToolTip(f"{site.home}\n{hint}")
+            # v1.0.328: how often this location asks it, and any rest
+            how = site_pace.said(site.name)
+            item.setText(f"{item.text()}  -  {how}")
+            item.setToolTip(f"{site.home}\n{hint}\n{how}")
             listing.addItem(item)
             if site.name == select:
                 listing.setCurrentItem(item)

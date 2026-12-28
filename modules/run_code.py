@@ -551,6 +551,10 @@ def run_round(job: dict, queue_root: Path, stop: Callable[[], bool],
     last_tick = clock()
     peak = [0.0, None]          # most MB held, moment last looked
     said_long = False
+    from . import round_room
+
+    room = round_room.Watch(job)
+    no_room = False
     try:
         while True:
             try:
@@ -558,6 +562,14 @@ def run_round(job: dict, queue_root: Path, stop: Callable[[], bool],
                 break
             except subprocess.TimeoutExpired:
                 pass
+            if room.look(lambda: memory(process.pid)):
+                no_room = True
+                proc.kill_tree(process)
+                try:
+                    process.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    pass
+                break
             tick = clock()
             if tick - last_tick > PAUSED_GAP_S:
                 # B780: the computer slept: what it did not do then is
@@ -613,6 +625,10 @@ def run_round(job: dict, queue_root: Path, stop: Callable[[], bool],
         reader.join(timeout=5.0)
     answer = _read_json(answer_file)
     shutil.rmtree(work, ignore_errors=True)
+    if no_room:
+        logger.warning(t("log_round_no_room"), job.get("label", ""))
+        return {"failed": t("err_round_no_room"), "release": True,
+                "no_room": True}
     if stalled:
         minutes = round((CROWDED_S if stalled == "crowded" else stall_s)
                         / 60)

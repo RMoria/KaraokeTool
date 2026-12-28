@@ -296,8 +296,12 @@ def _say(lane: str):
     log = logging.getLogger("helper")
 
     def say(key: str, values: dict) -> None:
+        import time as _time
+
         text = t(key).format(**values)
-        print(f"[{lane}] " + text, flush=True)
+        # v1.0.317 (the owner, 24 December: the time of every message in
+        # the window)
+        print(f"{_time.strftime('%H:%M:%S')} [{lane}] " + text, flush=True)
         # v1.0.21: what the window shows is in the log too, and so on the
         # share (see mirror_logs). DEBUG: the file takes it, the window
         # (which shows INFO) has it already.
@@ -365,6 +369,37 @@ def mirror_logs(local: Path, central: Path,
     except OSError:
         pass
     return copied
+
+
+#: v1.0.286 (the owner, 15 December: the helpers' logs once a day, to
+#: look into what went wrong): a
+#: helper through the web site sends its logs at every start (so after
+#: every update, with the installation's log) and then once a day; one
+#: of the share puts them there every :data:`MIRROR_EVERY_S`
+SEND_LOGS_EVERY_S = 86400.0
+_sending_logs: list = []
+
+
+def _keep_sending_logs(relay, client, wait=None) -> None:
+    import threading
+
+    if _sending_logs:
+        return
+    _sending_logs.append(True)
+    from modules import work_queue
+
+    pause = wait or threading.Event().wait
+
+    def loop() -> None:
+        while True:
+            pause(SEND_LOGS_EVERY_S)
+            try:
+                relay.upload_logs(client, HOME / "logs",
+                                  work_queue.host_name(), days=1.5)
+            except Exception:  # noqa: BLE001 - tried again tomorrow
+                pass
+
+    threading.Thread(target=loop, daemon=True, name="send_logs").start()
 
 
 def _keep_mirroring(share: str, stop) -> None:
@@ -466,6 +501,23 @@ def capabilities(say, problems: dict | None = None) -> set[str]:
     gb = cuda.card_memory_gb() or cuda._driver_memory_gb()
     if gb and gb >= LLM_LEAST_GB and os.name == "nt":
         have.update({"llm", f"vram{int(round(gb))}"})
+    elif os.name == "nt":
+        # v1.0.268 (the owner, 11 December: the model on the processor of
+        # a computer with 10 GB or more without a card for it - in batches
+        # of about an hour, when there is nothing else to do)
+        from modules import proc as _proc
+
+        ram = _proc.total_ram_gb() or 0.0
+        if ram >= LLM_CPU_LEAST_GB:
+            have.add("llm_cpu")
+    # v1.0.280: murmel where it ran before (its model needs access)
+    try:
+        from modules import murmel_trial
+
+        if murmel_trial.has_access():
+            have.add("murmel")
+    except Exception:  # noqa: BLE001 - without murmel
+        pass
     say("helper_can", {"ways": ", ".join(sorted(
         have - {"ffmpeg", "whisper", "whisperx"})) or "-"})
     if "whisperx" in have:
@@ -501,6 +553,16 @@ class _NotChatty:
 
         name = record.name.split(".")[0]
         return name not in CHATTY_LOGGERS or record.levelno >= logging.WARNING
+
+
+def tidy_temp() -> None:
+    """v1.0.304: old work folders of rounds in %TEMP% cleared, in the
+    background (:mod:`modules.temp_tidy`). v1.0.312: and on the computer
+    of the storage the daily backup kept (:mod:`modules.storage_disk`)."""
+    from modules import storage_disk, temp_tidy
+
+    temp_tidy.in_background()
+    storage_disk.keep_backup(_tell)
 
 
 def quiet_window() -> None:
@@ -817,24 +879,28 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
     logger.setup_logging(home / "logs" / f"helper_{lane}")
     quiet_window()
     # v1.0.173 (the owner: the software of the helpers up to date, the
-    # versions in the log; a helper behind starts anew after its round):
-    # the tools updated (once a day) and their versions
+    # versions in the log); v1.0.311: yt-dlp at every start
     from modules import tool_updates
 
     # v1.0.209 (the owner, 3 December: a new lane needs no check of the
     # versions): only the first lane of the computer looks; an extra lane
     # starts at once
-    tools_here = {}
     if not extra_lanes.is_extra(lane):
         try:
-            tools_here = tool_updates.log_versions(
-                home, force=tool_updates.restarted_for_tools(home))
+            tool_updates.log_versions(home)
         except Exception:  # noqa: BLE001 - a look, never the helper
-            tools_here = {}
+            pass
     os.environ["KT_WHISPER_LANES"] = "1"
     # v1.0.224: where this helper's own key and share are (the task that
     # gives it the login of the shares, modules.storage_login.set_login)
     os.environ["KT_HELPER_HOME"] = str(ROOT.parent)
+    if not extra_lanes.is_extra(lane):
+        try:
+            from modules import secret_box
+
+            secret_box.one_key_place(ROOT.parent)
+        except Exception:  # noqa: BLE001 - tidying, never the helper
+            pass
     card_env = cpu_env = None
     if lane == MIXED:
         cuda.add_cuda_libraries()
@@ -983,7 +1049,9 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
                 extra_lanes.ONE_AT_A_TIME:
             # v1.0.267: one such round a computer, on an extra lane too
             if extra_lanes.busy_with(Path(queue.root) / "workers",
-                                     _host_name(), but=worker):
+                                     _host_name(), but=worker) or \
+                    extra_lanes.claimed_by(Path(queue.root) / "claimed",
+                                           _host_name(), but=worker):
                 return False
         elif light is not None and work_queue.job_class(job) not in light \
                 and not work_queue.meant_for(job, worker):
@@ -1051,12 +1119,6 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
 
     update_check = (lambda: update_waiting(share)) if share else None
 
-    def tools_late() -> bool:
-        try:
-            return tool_updates.restart_due(home, tool_updates.behind(
-                queue_dir, tools_here))
-        except Exception:  # noqa: BLE001 - a look, never the helper
-            return False
     if relay_config is not None:
         # B798: a helper of the web site updates from there; one of the
         # share waits for the share for that
@@ -1064,11 +1126,8 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
         # v1.0.174: also one of the share that went over to the web site
         update_check = lambda: bool(relay_part.newer_offered(  # noqa: E731
             queue.client, _helper_version()))
-    if update_check is not None:
-        newer = update_check
-        update_check = lambda: newer() or tools_late()  # noqa: E731
-    else:
-        update_check = tools_late
+    # v1.0.332: only rounds there is memory for now
+    queue.look_at_room()
     try:
         outcome = work_queue.work(
             queue, worker, device, __version__, handlers, stop, say,
@@ -1598,7 +1657,26 @@ def _newest_in(folder: Path) -> float:
     return newest
 
 
+def quiet_crashes() -> bool:
+    """v1.0.301 (Pav, 18 December: a crash of Demucs showed Windows'
+    "Application Error" window and its round waited until someone clicked
+    OK): no such windows for this process and what it starts - a crash
+    is a failed round at once."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX |
+        # SEM_NOOPENFILEERRORBOX - inherited by the processes it starts
+        ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
+        return True
+    except Exception:  # noqa: BLE001 - then as before
+        return False
+
+
 def main(argv: list[str]) -> int:
+    quiet_crashes()
     parser = argparse.ArgumentParser(
         description="KaraokeTool helper: works on the long tests of the "
                     "program on the share.")
@@ -1720,6 +1798,7 @@ def main(argv: list[str]) -> int:
         from modules import logger as log_setup
 
         log_setup.setup_logging(HOME / "logs" / "helper")
+        tidy_temp()
         remember(args.share)
         mirror_logs(HOME / "logs", central_logs(args.share))
         stop_mirror = threading.Event()
@@ -2242,6 +2321,7 @@ def headless(requested: str = "cpu") -> int:
 
     (HOME / "logs").mkdir(parents=True, exist_ok=True)
     log_setup.setup_logging(HOME / "logs" / "helper")
+    tidy_temp()
     clear_flags(keep_before=True)
     helper_health.clear_broken(HOME)
     window = {"ended": lambda: None}
@@ -2372,6 +2452,13 @@ def session(requested: str, window: dict, find=None, serve_=None,
         try:
             code = serve_(share, work_queue.queue_folder(share), requested,
                           window)
+        except OSError as exc:
+            # v1.0.296: the share away for a moment - looked for again
+            if not _network_fault(exc):
+                raise
+            _share_blip(exc)
+            _wait(60.0, sleep)
+            continue
         finally:
             stop_mirror.set()
         if code == OWNER_EXIT:
@@ -2535,6 +2622,7 @@ def relay_session(requested: str, window: dict, relay, config: dict,
     if not config.get("always"):
         _tell(t("relay_helper_switch"))
     relay.upload_logs(client, HOME / "logs", work_queue.host_name())
+    _keep_sending_logs(relay, client)
     _tell(t("relay_helper_working").format(url=config["url"]))
     return serve_("", HOME / "relay" / "kt_work", requested, window,
                   relay=True)
@@ -2549,6 +2637,7 @@ def start(requested: str = "auto") -> int:
 
     (HOME / "logs").mkdir(parents=True, exist_ok=True)
     log_setup.setup_logging(HOME / "logs" / "helper")
+    tidy_temp()
     clear_flags(keep_before=True)
     # v1.0.95: "remove after stopping" stays ticked over an update or a
     # restart, like the moment of "stop before"
@@ -2612,14 +2701,17 @@ _ALIGNER_FILES = ("wav2vec2_fairseq_base_ls960_asr_ls960.pth",)
 
 
 def installed_by_helper(home: Path | None = None) -> set[str]:
-    """What this helper installed itself. Without a note - a helper from
-    before v1.0.24 - it counts as both: the owner's choice."""
+    """What this helper installed itself. "unknown" in the note - a helper
+    from before v1.0.24 - counts as both: the owner's choice."""
     try:
         words = {line.strip().lower() for line in
                  ((home or HOME) / INSTALLED_BY_FILE).read_text(
                      encoding="utf-8", errors="replace").splitlines()}
     except OSError:
-        return set(WINGET_IDS)
+        # v1.0.286 (15 December: an installation that failed before it
+        # wrote its count took the owner's own Python): no note, nothing
+        # of the helper's
+        return set()
     if "unknown" in words:
         return set(WINGET_IDS)
     return {word for word in words if word in WINGET_IDS}
@@ -2741,6 +2833,8 @@ HOME_LEFTOVERS = ("web_src", "web_src.zip", "llm_trial")
 LEFTOVER_AGE_S = 3600.0
 #: v1.0.253: the least memory on a card that carries the language model.
 LLM_LEAST_GB = 3.5
+#: v1.0.268: memory for the model on the processor.
+LLM_CPU_LEAST_GB = 10.0
 #: v1.0.252: how long the language model's cache stays unused.
 LLM_CACHE_KEEP_S = 30 * 86400.0
 
@@ -3055,6 +3149,13 @@ def _grower(queue_dir: Path):
             work_queue.HELPER_COMMANDS
         if held or now - state["owner_at"] < OWNER_QUIET_S:
             return 0
+        # v1.0.299 (the owner: the pause holds for everything, also lanes
+        # made or closed): while everything pauses no lane comes or goes
+        try:
+            if work_queue.all_paused(queue):
+                return 0
+        except OSError:
+            pass
         if now - state["last"] < extra_lanes.LOOK_S:
             return 0
         state["last"] = now
@@ -3067,21 +3168,17 @@ def _grower(queue_dir: Path):
         if extra_lanes.heavy_busy(Path(queue_dir) / "workers",
                                   _host_name()):
             return -1 if extras else 0
-        # v1.0.249 (the owner, 8 December: while Pav does the language
-        # model its other lanes waited for work; he wants them closed and
-        # not started): a computer kept for one task closes its extra
-        # lanes (each after its round) and starts none until it is free
+        # v1.0.332 (the owner, 25 December: no extra lanes beside the
+        # language model, but for work on the storage): a computer kept for
+        # one test opens one, while a small task of its own waits
         try:
-            kept = queue.reserved()
+            kept = queue.kept_host(_host_name())
         except OSError:
-            kept = None
-        if kept and str(kept.get("host") or "").lower() == \
-                _host_name().lower():
-            # v1.0.251 (the owner: beside the language model Pav may take
-            # its own tasks, as M.5's listing of the storage): one extra
-            # lane while such a task waits for this computer
-            wanted = 1 if _own_task_waiting(queue) else 0
-            return 1 if extras < wanted else -1 if extras > wanted else 0
+            kept = False
+        if kept:
+            waits = _own_task_waiting(queue)
+            return 1 if waits and not extras else \
+                -1 if extras > (1 if waits else 0) else 0
         taker = extra_lanes.taker(Path(queue_dir) / "workers", _host_name())
         waiting = extra_lanes.light_waiting(Path(queue_dir) / "jobs", light,
                                             accept=taker)
@@ -3108,8 +3205,9 @@ def _grower(queue_dir: Path):
 
 
 def _own_task_waiting(queue) -> bool:
-    """v1.0.251: a round meant for this computer that is not the task it is
-    kept for (a task of the storage) waits in the queue."""
+    """v1.0.251: a small task of the storage for this computer waits."""
+    from modules import work_queue
+
     host = _host_name().lower()
     try:
         waiting = queue.waiting_files()
@@ -3120,9 +3218,8 @@ def _own_task_waiting(queue) -> bool:
             job = queue._waiting_job(path, moment)
         except (OSError, ValueError):
             continue
-        if isinstance(job, dict) and job.get("exclusive") and \
-                str(job.get("for") or "").lower() == host and \
-                job.get("class") != "storage:script":
+        if isinstance(job, dict) and work_queue.own_task(job) and \
+                str(job.get("for") or "").lower() == host:
             return True
     return False
 
@@ -3161,99 +3258,119 @@ def _supervise(start, lanes: list[str], share: str,
             except Exception:  # noqa: BLE001 - the window, never the lanes
                 pass
 
+    def step():
+        """One look of the supervision: a result ends it."""
+        nonlocal parked
+        tell_lanes()
+        if replaced():
+            # v1.0.117: one helper per computer - the newer one goes on
+            _tell(t("helper_replaced"))
+            for child in children.values():
+                try:
+                    child.kill()
+                except OSError:
+                    pass
+            return {lane: REPLACED_EXIT for lane in children}
+        # v1.0.99: an extra lane while the computer has room.
+        # v1.0.101 (the owner: the stop buttons count for every lane):
+        # while a stop of any kind is asked no lane is added, and the
+        # extra lanes there are end after their round
+        # v1.0.115 (the owner, 4 November: the stop on BarWin10 took
+        # so long that he closed the window - extra lanes kept coming
+        # after it): once "stop now" is asked, no lane is added any more
+        # ("stop after the round" can be taken back)
+        stopped_once[0] = stopped_once[0] or _flag(STOP_FLAG).exists()
+        # v1.0.147: a new version seen - no extra lanes, those there end
+        stopping = stopped_once[0] or _flag(FINISH_FLAG).exists() or \
+            _flag(STOP_FLAG).exists() or _stop_before_set() or \
+            _flag(UPDATE_SEEN).exists()
+        if stopping:
+            for lane in extras:
+                _flag(extra_lanes.STOP_FLAG.format(lane=lane)).write_text(
+                    "1", encoding="utf-8")
+        if grow is not None and not stopping:
+            step = grow(len(extras))
+            if step > 0:
+                number = 1
+                while extra_lanes.name(number) in extras:
+                    number += 1
+                lane = extra_lanes.name(number)
+                _flag(extra_lanes.STOP_FLAG.format(lane=lane)).unlink(
+                    missing_ok=True)
+                extras.append(lane)
+                restarts[lane] = []
+                children[lane] = start(lane)
+                _tell(t("helper_extra_lane_on").format(lane=lane))
+            elif step < 0 and extras:
+                lane = extras[-1]
+                _flag(extra_lanes.STOP_FLAG.format(lane=lane)).write_text(
+                    "1", encoding="utf-8")
+                # v1.0.100 (the owner): a lane that stops is not
+                # announced - only written down
+                import logging
+
+                logging.getLogger("helper").debug(
+                    t("helper_extra_lane_off").format(lane=lane))
+        if parked and not _flag(FINISH_FLAG).exists() and \
+                not _flag(STOP_FLAG).exists():
+            for lane in parked:
+                codes.pop(lane, None)
+                children[lane] = start(lane)
+            parked = []
+        for lane, child in list(children.items()):
+            code = child.poll()
+            if code is None:
+                continue
+            del children[lane]
+            if extra_lanes.is_extra(lane):
+                # v1.0.99: an extra lane that ends is not started again
+                if lane in extras:
+                    extras.remove(lane)
+                _flag(extra_lanes.STOP_FLAG.format(lane=lane)).unlink(
+                    missing_ok=True)
+                codes[lane] = code
+                continue
+            if code == 0 and _flag(FINISH_FLAG).exists() and \
+                    not _flag(STOP_FLAG).exists():
+                parked.append(lane)
+                codes[lane] = code
+                continue
+            if code in (0, work_queue.UPDATE_EXIT, SWITCH_EXIT) or \
+                    _flag(FINISH_FLAG).exists() or \
+                    _flag(STOP_FLAG).exists():
+                codes[lane] = code
+                continue
+            now = time.monotonic()
+            recent = [moment for moment in restarts[lane]
+                      if now - moment < _RESTART_WINDOW_S]
+            if len(recent) >= _MAX_RESTARTS:
+                _tell(t("helper_lane_gave_up").format(lane=lane))
+                codes[lane] = code
+                continue
+            restarts[lane] = recent + [now]
+            _tell(t("helper_lane_restart").format(lane=lane, code=code))
+            time.sleep(30.0)
+            children[lane] = start(lane)
+        return None
+
+    last_seen = [time.time(), _awake_s()]
     try:
         while children:
             time.sleep(2.0)
-            tell_lanes()
-            if replaced():
-                # v1.0.117: one helper per computer - the newer one goes on
-                _tell(t("helper_replaced"))
-                for child in children.values():
-                    try:
-                        child.kill()
-                    except OSError:
-                        pass
-                return {lane: REPLACED_EXIT for lane in children}
-            # v1.0.99: an extra lane while the computer has room.
-            # v1.0.101 (the owner: the stop buttons count for every lane):
-            # while a stop of any kind is asked no lane is added, and the
-            # extra lanes there are end after their round
-            # v1.0.115 (the owner, 4 November: the stop on BarWin10 took
-            # so long that he closed the window - extra lanes kept coming
-            # after it): once "stop now" is asked, no lane is added any more
-            # ("stop after the round" can be taken back)
-            stopped_once[0] = stopped_once[0] or _flag(STOP_FLAG).exists()
-            # v1.0.147: a new version seen - no extra lanes, those there end
-            stopping = stopped_once[0] or _flag(FINISH_FLAG).exists() or \
-                _flag(STOP_FLAG).exists() or _stop_before_set() or \
-                _flag(UPDATE_SEEN).exists()
-            if stopping:
-                for lane in extras:
-                    _flag(extra_lanes.STOP_FLAG.format(lane=lane)).write_text(
-                        "1", encoding="utf-8")
-            if grow is not None and not stopping:
-                step = grow(len(extras))
-                if step > 0:
-                    number = 1
-                    while extra_lanes.name(number) in extras:
-                        number += 1
-                    lane = extra_lanes.name(number)
-                    _flag(extra_lanes.STOP_FLAG.format(lane=lane)).unlink(
-                        missing_ok=True)
-                    extras.append(lane)
-                    restarts[lane] = []
-                    children[lane] = start(lane)
-                    _tell(t("helper_extra_lane_on").format(lane=lane))
-                elif step < 0 and extras:
-                    lane = extras[-1]
-                    _flag(extra_lanes.STOP_FLAG.format(lane=lane)).write_text(
-                        "1", encoding="utf-8")
-                    # v1.0.100 (the owner): a lane that stops is not
-                    # announced - only written down
-                    import logging
-
-                    logging.getLogger("helper").debug(
-                        t("helper_extra_lane_off").format(lane=lane))
-            if parked and not _flag(FINISH_FLAG).exists() and \
-                    not _flag(STOP_FLAG).exists():
-                for lane in parked:
-                    codes.pop(lane, None)
-                    children[lane] = start(lane)
-                parked = []
-            for lane, child in list(children.items()):
-                code = child.poll()
-                if code is None:
-                    continue
-                del children[lane]
-                if extra_lanes.is_extra(lane):
-                    # v1.0.99: an extra lane that ends is not started again
-                    if lane in extras:
-                        extras.remove(lane)
-                    _flag(extra_lanes.STOP_FLAG.format(lane=lane)).unlink(
-                        missing_ok=True)
-                    codes[lane] = code
-                    continue
-                if code == 0 and _flag(FINISH_FLAG).exists() and \
-                        not _flag(STOP_FLAG).exists():
-                    parked.append(lane)
-                    codes[lane] = code
-                    continue
-                if code in (0, work_queue.UPDATE_EXIT, SWITCH_EXIT) or \
-                        _flag(FINISH_FLAG).exists() or \
-                        _flag(STOP_FLAG).exists():
-                    codes[lane] = code
-                    continue
-                now = time.monotonic()
-                recent = [moment for moment in restarts[lane]
-                          if now - moment < _RESTART_WINDOW_S]
-                if len(recent) >= _MAX_RESTARTS:
-                    _tell(t("helper_lane_gave_up").format(lane=lane))
-                    codes[lane] = code
-                    continue
-                restarts[lane] = recent + [now]
-                _tell(t("helper_lane_restart").format(lane=lane, code=code))
-                time.sleep(30.0)
-                children[lane] = start(lane)
+            _noticed_sleep(last_seen)
+            # v1.0.296 (17 December: EDE-1 stood still for eight hours -
+            # the laptop's share was away for a moment, a look at it failed
+            # and the supervision ended while the window stayed open): a
+            # network fault is said and the next look tries again
+            try:
+                result = step()
+            except OSError as exc:
+                if not _network_fault(exc):
+                    raise
+                _share_blip(exc)
+                continue
+            if result is not None:
+                return result
     except KeyboardInterrupt:
         for child in children.values():
             try:
@@ -3264,6 +3381,82 @@ def _supervise(start, lanes: list[str], share: str,
             mirror_logs(HOME / "logs", central_logs(share))
         codes = {lane: 0 for lane in lanes}
     return codes
+
+
+#: v1.0.296: Windows' numbers for a network place that is away for a
+#: while (53 path not found on the network, 64 name gone, 67 name not
+#: found, 121 timeout, 1231/1232 not reachable, 59/51 network errors).
+NETWORK_FAULTS = frozenset({51, 53, 59, 64, 67, 121, 1219, 1222, 1231, 1232})
+_BLIP = {"said": 0.0}
+
+
+def _network_fault(exc: OSError) -> bool:
+    """A share that is away for a moment (not a file the helper got
+    wrong)."""
+    if getattr(exc, "winerror", None) in NETWORK_FAULTS:
+        return True
+    name = str(getattr(exc, "filename", "") or "")
+    return name.startswith("\\\\") and not isinstance(
+        exc, (FileNotFoundError, PermissionError, FileExistsError))
+
+
+#: v1.0.296: a look of the supervision this much later than the last
+#: one means the computer slept (or stood still) in between.
+SLEPT_S = 120.0
+
+
+def _awake_s() -> float:
+    """v1.0.312: a clock that stands still while the computer sleeps
+    (Windows: the unbiased interrupt time; elsewhere the monotonic clock,
+    which leaves a suspend out on Linux)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            value = ctypes.c_ulonglong(0)
+            if ctypes.windll.kernel32.QueryUnbiasedInterruptTime(
+                    ctypes.byref(value)):
+                return value.value / 1e7
+        except Exception:  # noqa: BLE001 - the monotonic clock then
+            pass
+    return time.monotonic()
+
+
+def _noticed_sleep(last_seen: list, now: float | None = None,
+                   awake: float | None = None) -> bool:
+    """v1.0.296 (the owner: EDE-1 falls asleep although "keep awake" is
+    on): a gap in the supervision is written down, with whether keep
+    awake was on - so it can be seen when and how long.
+
+    v1.0.312 (the owner, 23 December: the message on helpers that never
+    slept): only the part of the gap the computer was asleep counts - a
+    supervision that was busy for a while is no sleep."""
+    now = time.time() if now is None else now
+    awake = _awake_s() if awake is None else awake
+    if len(last_seen) < 2:
+        last_seen[:] = [last_seen[0] if last_seen else now, awake]
+    gap = now - last_seen[0]
+    asleep = gap - (awake - last_seen[1])
+    last_seen[:] = [now, awake]
+    if gap < SLEPT_S or asleep < SLEPT_S:
+        return False
+    _tell(_text("helper_slept").format(
+        since=time.strftime("%H:%M", time.localtime(now - gap)),
+        minutes=round(asleep / 60),
+        awake=_text("yes" if _flag("keep_awake.flag").exists() else "no")))
+    return True
+
+
+def _share_blip(exc: OSError) -> None:
+    """Said once a minute at most; the supervision looks again."""
+    import logging
+
+    now = time.monotonic()
+    if now - _BLIP["said"] >= 60.0:
+        _BLIP["said"] = now
+        _tell(_text("helper_share_blip"))
+        logging.getLogger("helper").debug("%s", exc)
+    time.sleep(10.0)
 
 
 #: v1.0.23: where :func:`_tell` puts its lines when the helper has a window.

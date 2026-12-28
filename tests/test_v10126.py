@@ -20,15 +20,15 @@ def test_a_word_where_the_lyrics_have_another_is_not_confirmed() -> None:
 def test_k1_is_complete_only_against_lyrics() -> None:
     import inspect
 
-    from modules import karafun_check
+    from modules import video_check
 
-    source = inspect.getsource(karafun_check.check)
+    source = inspect.getsource(video_check.check)
     assert "reference_lines and covered_enough" in source
     assert "text_check.differing(" in source
 
 
 def test_a_video_at_100_stays_beside_its_text(tmp_path, monkeypatch) -> None:
-    from modules import karafun_check as kc
+    from modules import video_check as kc
 
     videos = tmp_path / "karaokevideo"
     (videos / "karafun").mkdir(parents=True)

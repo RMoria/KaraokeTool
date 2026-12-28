@@ -26,6 +26,8 @@ from .translations import t
 logger = logging.getLogger(__name__)
 
 EVERY_S = 15.0
+#: v1.0.283: the order written anew at least this often.
+REFRESH_S = 120.0
 
 
 #: v1.0.202 (the owner, 2 December: the CDs are much work, KaraFun
@@ -37,7 +39,27 @@ FIRST_TESTS = ("K.",)
 #: C.3 stood at 0 of 47 for an hour: the run that began first goes first,
 #: and C.11 gets a new portion before it runs dry): the rounds of these
 #: tests share one place in the line and take turns.
-TOGETHER = (("C.3", "C.11"),)
+#: v1.0.273 (the owner, 14 December: the listening of the carnival songs
+#: beside the fetching of their lyrics): C.18 and C.19 too.
+#: v1.0.280 (14 December: V.1 stood at 37 of 1330 for hours behind
+#: C.19's 2200 songs): V.1 takes turns with them.
+TOGETHER = (("C.3", "C.11"), ("C.18", "C.19", "V.1", "C.20", "E.33"))
+
+
+#: v1.0.330 (the owner, 25 December: it is high time the new listeners
+#: were tested; E.25 stood still for days behind C.19's run, that began
+#: first): a measurement (E.) with at most
+#: this many rounds waiting goes before the long tests.
+SMALL_MOST = 100
+
+
+def small_ones(found: list) -> set:
+    """The codes of the measurements with few rounds waiting."""
+    from collections import Counter
+
+    counts = Counter(code_of(item[4]) for item in found)
+    return {code for code, count in counts.items()
+            if code.startswith("E.") and count <= SMALL_MOST}
 
 
 def code_of(job: dict) -> str:
@@ -76,15 +98,17 @@ def together(found: list) -> list:
 
 def order(found: list, weights: dict, top: bool, busy: dict | None) -> list:
     """The waiting rounds in the order they are to be taken: those for
-    one computer, those of :data:`FIRST_TESTS`, then as the helpers
-    would."""
+    one computer, those of :data:`FIRST_TESTS`, the small measurements
+    (:func:`small_ones`), then as the helpers would."""
     from . import work_queue
 
     ordered = work_queue.weight_order(together(found), weights, top, busy)
     # v1.0.204: a round for one computer (a task of the storage's)
     # before all, then the K tests
-    return sorted(ordered, key=lambda item: (not item[4].get("for"),
-                                             not first(item[4])))
+    small = small_ones(found)
+    return sorted(ordered, key=lambda item: (
+        not item[4].get("for"), not first(item[4]),
+        code_of(item[4]) not in small))
 
 
 def write(queue) -> int:
@@ -116,10 +140,21 @@ def keep_writing(queue, stop: threading.Event | None = None,
     """:func:`write` every ``every_s`` in a thread of its own."""
     stop = stop or threading.Event()
 
+    last = {"sign": None, "at": 0.0}
+
     def loop() -> None:
         while not stop.is_set():
             try:
-                write(queue)
+                # v1.0.283 (15 December: reading every waiting round each
+                # 15 s held the program's window): only when the line
+                # changed, else at most every REFRESH_S (the turns follow
+                # the lanes at work)
+                sign = tuple(sorted((path.name, moment) for path, moment
+                                    in queue.waiting_files()))
+                if sign != last["sign"] or \
+                        time.monotonic() - last["at"] >= REFRESH_S:
+                    write(queue)
+                    last.update(sign=sign, at=time.monotonic())
             except Exception:  # noqa: BLE001 - the helpers decide then
                 logger.debug(t("log_round_order_failed"), exc_info=True)
             stop.wait(every_s)

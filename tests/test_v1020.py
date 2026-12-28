@@ -199,7 +199,7 @@ def test_the_installer_updates_and_starts_the_helper_again() -> None:
     assert raw.count(b"\n") == raw.count(b"\r\n"), "CRLF"
     install = raw.decode("utf-8")
     assert 'call "%APP%\\tools\\find_python.bat" %ASK%' in install
-    assert 'if defined UPDATE set "ASK=auto"' in install
+    assert 'set "ASK=auto"' in install  # v1.0.286: always
     assert '--installed %HELPER_VERSION%' in install
     ending = install[install.index("--installed %HELPER_VERSION%"):]
     # v1.0.24 (B653): the helper starts in its window, without a console.

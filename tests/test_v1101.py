@@ -13,10 +13,10 @@ def test_models_load_one_at_a_time() -> None:
 
 
 def test_less_network_on_the_laptop_of_the_program() -> None:
-    from modules import karafun_check
+    from modules import video_check
     import tools.helper as helper
 
-    source = inspect.getsource(karafun_check.run_finish_round)
+    source = inspect.getsource(video_check.run_finish_round)
     assert "direct.exists()" in source
     assert helper.EXTRA_IDLE_S > 15.0
     assert "EXTRA_IDLE_S" in inspect.getsource(helper.run_lane)

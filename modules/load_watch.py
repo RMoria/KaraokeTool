@@ -113,7 +113,17 @@ def memory() -> tuple[float, float] | None:
         return None
 
 
-_GPU = {"absent": False}
+#: v1.0.331 (25 December: Pav's memory was full, nvidia-smi came too late
+#: once, and its card was "gone" for the rest of the day): so many misses
+#: in a row and there is no card.
+GPU_MISSES = 5
+_GPU = {"absent": False, "missed": 0}
+
+
+def _missed() -> None:
+    _GPU["missed"] = _GPU.get("missed", 0) + 1
+    if _GPU["missed"] >= GPU_MISSES:
+        _GPU["absent"] = True
 
 
 def gpu() -> tuple[float, float, float] | None:
@@ -128,12 +138,16 @@ def gpu() -> tuple[float, float, float] | None:
                          "memory.used,memory.total",
                          "--format=csv,noheader,nounits"],
                         timeout=15, check=False)
-    except Exception:  # noqa: BLE001 - no card, no driver
+    except FileNotFoundError:           # no driver
         _GPU["absent"] = True
+        return None
+    except Exception:  # noqa: BLE001 - too late, or no driver
+        _missed()
         return None
     if done.returncode != 0 or not (done.stdout or "").strip():
-        _GPU["absent"] = True
+        _missed()
         return None
+    _GPU["missed"] = 0
     try:
         load, used, total = (float(x) for x in
                              done.stdout.strip().splitlines()[0].split(","))

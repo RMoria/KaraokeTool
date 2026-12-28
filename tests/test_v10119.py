@@ -2,7 +2,7 @@
 complete, unless it has room where they could have been."""
 from types import SimpleNamespace
 
-from modules import karafun_check
+from modules import video_check
 
 
 def _line(text, appear, vanish):
@@ -20,7 +20,7 @@ def test_lines_left_out_where_the_video_goes_on() -> None:
              _line("looking for a light", 13.2, 16),
              _line("coming home again at last", 16.5, 19),
              _line("the final line goes here", 19.2, 22)]
-    assert karafun_check.left_out_room(lines, REF) == 0
+    assert video_check.left_out_room(lines, REF) == 0
 
 
 def test_lines_left_out_where_the_video_has_room() -> None:
@@ -28,4 +28,4 @@ def test_lines_left_out_where_the_video_has_room() -> None:
              _line("looking for a light", 13.2, 16),
              _line("coming home again at last", 30, 33),
              _line("the final line goes here", 33.2, 36)]
-    assert karafun_check.left_out_room(lines, REF) == 2
+    assert video_check.left_out_room(lines, REF) == 2

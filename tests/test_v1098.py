@@ -146,13 +146,13 @@ def test_the_load_is_measured() -> None:
 
 
 def test_a_karafun_video_counts_without_its_screens() -> None:
-    from modules import karafun_check
+    from modules import video_check
 
-    assert karafun_check.is_credits("Music Sales Publishing")
-    assert karafun_check.is_credits("© 2013 RECISIO")
-    assert not karafun_check.is_credits("I hear the train a comin'")
-    source = inspect.getsource(karafun_check.check)
+    assert video_check.is_credits("Music Sales Publishing")
+    assert video_check.is_credits("© 2013 RECISIO")
+    assert not video_check.is_credits("I hear the train a comin'")
+    source = inspect.getsource(video_check.check)
     assert "MISSING_SHARE" in source and "is_credits" in source
     # v1.0.99: the finishing of one video moved to finish_one
     assert "line.text for line in read.lines" in inspect.getsource(
-        karafun_check.finish_one)
+        video_check.finish_one)

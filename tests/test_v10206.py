@@ -88,6 +88,6 @@ def test_new_songs_at_100_get_the_rules_and_pav_does_c14() -> None:
 
     assert {"c14_scan", "c14_fix"} <= set(storage_host.TASKS)
     root = Path(cr.__file__).resolve().parents[1] / "modules"
-    for name in ("cdg_done.py", "karafun_check.py"):
+    for name in ("cdg_done.py", "video_check.py"):
         assert "case_rules.fix_song(song" in (root / name).read_text(
             encoding="utf-8")

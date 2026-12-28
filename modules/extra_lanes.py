@@ -32,16 +32,25 @@ LOOK_S = 60.0
 WINDOW = 5
 LOW_CPU = 60.0
 HIGH_CPU = 92.0
-#: v1.0.216 (the owner, 3 December: the temperature went too high with
-#: the processor and the card both at 100 %): while the card works (this
-#: share or more, mean of the window) the processor stays under HOT_CPU -
-#: no extra lane comes, the newest goes above it.
+#: v1.0.268 (the owner, 11 December: C.16 kept Pav's card at 20 % and its
+#: processor at 25 %): on a computer with a card an extra lane comes while
+#: processor and card together stay under this (mean of the window), and
+#: the newest goes above it - so never both at full (this replaced the
+#: rule of v1.0.216, HOT_CPU beside a busy card). The card's own work is
+#: never stopped; only extra lanes, below normal priority.
+CARD_SUM = 133.0
+#: A card working this much counts as busy (no lane for the sites beside).
 CARD_BUSY = 40.0
-HOT_CPU = 70.0
 MIN_FREE_MB = 2500.0
 LOW_FREE_MB = 1200.0
 #: Kinds of rounds known to leave the processor waiting.
-LIGHT_DEFAULT = frozenset({"cdg:finish", "cdg:read", "vid:finish"})
+LIGHT_DEFAULT = frozenset({"cdg:finish", "cdg:read", "vid:finish",
+                           # v1.0.292 (16 December: Pav's main lane was kept
+                           # for C.16, the listing of the storage waited
+                           # and the program listed it itself - the window
+                           # stood still): the storage's reading tasks
+                           "storage:lib_listing", "storage:k_listing",
+                           "storage:k1_cd_lines", "storage:c11_listing"})
 #: v1.0.256 (the owner, 9 December: keep it at one, the sites time out):
 #: kinds that stay one at a time on a computer, however light
 #: they measure - the lyrics sites time out when asked more at once.
@@ -112,18 +121,16 @@ def decide(samples: Sequence[dict], extras: int, light_waiting: int,
                                           and free < LOW_FREE_MB)):
         return -1
     cards = [float(s["gpu"]) for s in recent if s.get("gpu") is not None]
-    card_busy = bool(cards) and statistics.mean(cards) >= CARD_BUSY
-    if card_busy and extras > 0 and cpu > HOT_CPU:
-        return -1                       # v1.0.216: not both at full
+    load = cpu + (statistics.mean(cards) if cards else 0.0)
+    if cards and extras > 0 and load > CARD_SUM:
+        return -1                       # v1.0.268: together too much
     # v1.0.113 (the owner: no extra lanes when there is nothing to do):
     # no light round for this computer - the newest goes
     if extras > 0 and light_waiting <= 0:
         return -1
-    if card_busy:
-        return 0                        # no lane more beside a busy card
     room = min(MAX_EXTRA, max(0, int(cpus) - 1))
     if light_waiting > extras and extras < room and cpu < LOW_CPU and \
-            (free is None or free > MIN_FREE_MB):
+            load < CARD_SUM and (free is None or free > MIN_FREE_MB):
         return 1
     return 0
 
@@ -211,9 +218,11 @@ def busy_with(workers: Path, host: str, classes=ONE_AT_A_TIME,
     """Does a lane of ``host`` (not ``but``; only an extra one with
     ``extra_only``) work on a round of ``classes``? Without the lanes'
     statuses here (a helper through the website) it counts as busy."""
-    if not Path(workers).is_dir():
-        return True
     try:
+        # v1.0.296: a share away for a moment raises here (EDE-1, 17
+        # December) - then busy, as without the statuses
+        if not Path(workers).is_dir():
+            return True
         paths = list(Path(workers).glob(f"{host}-*.json"))
     except OSError:
         return True
@@ -248,3 +257,33 @@ def net_lane(samples: Sequence[dict], extras: int, waiting: int,
         return False
     cards = [float(s["gpu"]) for s in recent if s.get("gpu") is not None]
     return not (cards and statistics.mean(cards) >= CARD_BUSY)
+
+
+def claimed_by(claimed: Path, host: str, classes=ONE_AT_A_TIME,
+               but: str = "") -> bool:
+    """v1.0.278 (14 December: Pav did two lyrics rounds at once - both
+    extra lanes claimed before either said so in its status): a round of
+    ``classes`` claimed by a lane of ``host`` (not ``but``), by the
+    claims themselves."""
+    try:
+        owners = list(Path(claimed).glob("*.owner"))
+    except OSError:
+        return False
+    for path in owners:
+        try:
+            owner = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        lane = owner.split()[0] if owner else ""
+        if not lane.lower().startswith(host.lower() + "-") or \
+                (but and lane.lower() == but.lower()):
+            continue
+        try:
+            job = json.loads(path.with_suffix(".json").read_text(
+                encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        job = job.get("job", job) if isinstance(job, dict) else {}
+        if str(job.get("class") or job.get("kind") or "") in classes:
+            return True
+    return False

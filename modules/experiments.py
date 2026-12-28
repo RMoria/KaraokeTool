@@ -61,9 +61,6 @@ def actions() -> tuple:
         # v1.0.206: the capitals of the songs at 100 %
         TestAction("C.14", "c14_name", "c14_hint",
                    True, _case_rules, on_request=True),
-        # v1.0.79: the KaraFun videos towards 100 %
-        TestAction("K.1", "karafun_check_name", "karafun_check_hint",
-                   True, _karafun_check, on_request=True),
         # v1.0.84: the tags of the songs' music the same everywhere
         TestAction("C.7", "song_tags_name", "song_tags_hint",
                    True, _song_tags, on_request=True),
@@ -76,21 +73,12 @@ def actions() -> tuple:
         # v1.0.152: the discs at 100 % read again with PARSeq and rapid
         TestAction("C.10", "c10_name", "c10_hint",
                    True, _cdg_parseq, on_request=True),
-        # v1.0.130: the same for the KaraFun videos at 100 %
-        TestAction("K.5", "k5_name", "k5_hint",
-                   True, _karafun_recheck, on_request=True),
         # v1.0.153: the videos at 100 % read again with PARSeq and rapid
         TestAction("K.6", "k6_name", "k6_hint",
                    True, _video_parseq, on_request=True),
         # v1.0.167: the golden set as a fixed yardstick
         TestAction("K.8", "k8_name", "k8_hint",
                    True, _golden_measure, on_request=True),
-        # v1.0.199: the fixed yardstick of KaraFun videos at 100 %
-        TestAction("K.13", "k13_name", "k13_hint",
-                   True, _karafun_yardstick, on_request=True),
-        # v1.0.168: the KaraFun lines by their colours
-        TestAction("K.10", "k10_name", "k10_hint",
-                   True, _karafun_colour, on_request=True),
         # v1.0.148: the text readers together against the reviewers
         TestAction("E.13", "e13_name", "e13_hint",
                    True, _ocr_together, on_request=True),
@@ -128,8 +116,47 @@ def actions() -> tuple:
         TestAction("C.17", "c17_name", "c17_hint",
                    True, _lyrics_versions, on_request=True),
         # v1.0.263: two ways of asking the language model, measured
+        # v1.0.269: the karaoke videos that are not KaraFun's
+        TestAction("V.1", "v1_name", "v1_hint",
+                   True, _other_videos, on_request=True),
+        # v1.0.268: the carnival songs of the owner
+        TestAction("C.18", "c18_name", "c18_hint",
+                   True, _carnaval, on_request=True),
+        # v1.0.270: and listened to
+        TestAction("C.19", "c19_name", "c19_hint",
+                   True, _carnaval_listen, on_request=True),
+        # v1.0.293: the carnival songs' lyrics by what was heard
+        TestAction("C.21", "c21_name", "c21_hint",
+                   True, _lyrics_heard, on_request=True),
+        # v1.0.284: the songs without text on the screen, listened to
+        TestAction("C.20", "c20_name", "c20_hint",
+                   True, _listen_rest, on_request=True),
+        # v1.0.282: the OCR proof
+        TestAction("E.24", "e24_name", "e24_hint",
+                   True, _ocr_proof, on_request=True),
         TestAction("E.23", "e23_name", "e23_hint",
                    True, _llm_rules_trial, on_request=True),
+        # v1.0.295: the new models and versions of the update check
+        TestAction("E.25", "e25_name", "e25_hint",
+                   True, _dutch_listeners, on_request=True),
+        TestAction("E.26", "e26_name", "e26_hint",
+                   True, _llm_new_models, on_request=True),
+        TestAction("E.27", "e27_name", "e27_hint",
+                   True, _separation_new, on_request=True),
+        TestAction("E.28", "e28_name", "e28_hint",
+                   True, _torch_new, on_request=True),
+        # v1.0.297: the Qwen models together, on a new set
+        TestAction("E.29", "e29_name", "e29_hint",
+                   True, _llm_combo, on_request=True),
+        # v1.0.310: the newer Qwen models on E.29's set
+        TestAction("E.31", "e31_name", "e31_hint",
+                   True, _llm_qwen_new, on_request=True),
+        # v1.0.335: how sure the listeners were, tried in many ways
+        TestAction("E.32", "e32_name", "e32_hint",
+                   True, _sure_trial, on_request=True),
+        # v1.0.337: the songs heard timed per line, word and syllable
+        TestAction("E.33", "e33_name", "e33_hint",
+                   True, _heard_timing, on_request=True),
     ) + _private()
 
 
@@ -151,12 +178,12 @@ def _private() -> tuple:
     out = []
     for build in plugins.registry().tests:
         try:
-            out.append(build())
+            made = build()
         except Exception:  # noqa: BLE001 - a plug-in, not the panel
-            pass
+            continue
+        # v1.0.271: a part may bring more tests at once
+        out.extend(made if isinstance(made, (list, tuple)) else [made])
     return tuple(out)
-
-
 
 
 def _aligners(context, report, cancelled) -> str:
@@ -187,18 +214,6 @@ def _cdg_reread(context, report, cancelled) -> str:
     from . import cdg_reread
 
     return cdg_reread.run(context, report, cancelled)
-
-
-def _karafun_colour(context, report, cancelled) -> str:
-    from . import karafun_colour_check
-
-    return karafun_colour_check.run(context, report, cancelled)
-
-
-def _karafun_yardstick(context, report, cancelled) -> str:
-    from . import karafun_yardstick
-
-    return karafun_yardstick.run(context, report, cancelled)
 
 
 def _helper_script(context, report, cancelled) -> str:
@@ -235,6 +250,54 @@ def _llm_rules_trial(context, report, cancelled) -> str:
     from . import llm_rules_trial
 
     return llm_rules_trial.run(context, report, cancelled)
+
+
+def _dutch_listeners(context, report, cancelled) -> str:
+    from . import dutch_listeners
+
+    return dutch_listeners.run(context, report, cancelled)
+
+
+def _heard_timing(context, report, cancelled) -> str:
+    from . import heard_timing
+
+    return heard_timing.run(context, report, cancelled)
+
+
+def _sure_trial(context, report, cancelled) -> str:
+    from . import sure_trial
+
+    return sure_trial.run(context, report, cancelled)
+
+
+def _llm_new_models(context, report, cancelled) -> str:
+    from . import llm_new_models
+
+    return llm_new_models.run(context, report, cancelled)
+
+
+def _separation_new(context, report, cancelled) -> str:
+    from . import separation_new
+
+    return separation_new.run(context, report, cancelled)
+
+
+def _llm_qwen_new(context, report, cancelled) -> str:
+    from . import llm_qwen_new
+
+    return llm_qwen_new.run(context, report, cancelled)
+
+
+def _llm_combo(context, report, cancelled) -> str:
+    from . import llm_combo
+
+    return llm_combo.run(context, report, cancelled)
+
+
+def _torch_new(context, report, cancelled) -> str:
+    from . import torch_new
+
+    return torch_new.run(context, report, cancelled)
 
 
 def _problem_words(context, report, cancelled) -> str:
@@ -309,12 +372,6 @@ def _difference(context, report, cancelled) -> str:
     return difference.run(context, report, cancelled)
 
 
-def _karafun_recheck(context, report, cancelled) -> str:
-    from . import karafun_recheck
-
-    return karafun_recheck.run(context, report, cancelled)
-
-
 def _cdg_recheck(context, report, cancelled) -> str:
     from . import cdg_recheck
 
@@ -349,6 +406,43 @@ def _video_on_own(context, report, cancelled) -> str:
     from . import video_on_original
 
     return video_on_original.run_own(context, report, cancelled)
+
+
+def _other_videos(context, report, cancelled) -> str:
+    from . import video_check
+
+    return video_check.run(context, report, cancelled,
+                             code=video_check.OTHER_CODE, pick="other")
+
+
+def _lyrics_heard(context, report, cancelled) -> str:
+    from . import carnaval_lyrics_heard
+
+    return carnaval_lyrics_heard.run(context, report, cancelled)
+
+
+def _listen_rest(context, report, cancelled) -> str:
+    from . import listen_rest
+
+    return listen_rest.run(context, report, cancelled)
+
+
+def _ocr_proof(context, report, cancelled) -> str:
+    from . import ocr_proof
+
+    return ocr_proof.run(context, report, cancelled)
+
+
+def _carnaval_listen(context, report, cancelled) -> str:
+    from . import carnaval_listen
+
+    return carnaval_listen.run(context, report, cancelled)
+
+
+def _carnaval(context, report, cancelled) -> str:
+    from . import carnaval_mp3
+
+    return carnaval_mp3.run(context, report, cancelled)
 
 
 def _video_on_alone(context, report, cancelled) -> str:
@@ -386,12 +480,6 @@ def _song_tags(context, report, cancelled) -> str:
     from . import song_tags
 
     return song_tags.run(context, report, cancelled)
-
-
-def _karafun_check(context, report, cancelled) -> str:
-    from . import karafun_check
-
-    return karafun_check.run(context, report, cancelled)
 
 
 def _cdg_videos(context, report, cancelled) -> str:

@@ -67,12 +67,12 @@ def test_music_services_are_lyrics_sites(monkeypatch) -> None:
         "[00:02.00]first line here\n[00:04.00]second line here")
     assert lines == ["first line here", "second line here"]
     e4 = _private("private.synced_sources")
-    monkeypatch.setitem(e4.OWN, "QQMusic", lambda terms, duration:
+    monkeypatch.setitem(e4.OWN, "QQMusic", lambda terms, duration, plain=False:
                         "[00:01.00]hello")
     found = sites._timed_finder("QQMusic")("A", "B", None)
     assert isinstance(found, lyrics_fetch.Text) and "hello" in found
 
-    def broken(terms, duration):
+    def broken(terms, duration, plain=False):
         raise KeyError("videoId")
 
     monkeypatch.setitem(e4.OWN, "YTMusic", broken)

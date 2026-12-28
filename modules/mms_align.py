@@ -101,6 +101,15 @@ def _parts():
     return _bundle
 
 
+def release() -> None:
+    """v1.0.338: the model out of the memory (another one comes after it)."""
+    import gc
+
+    global _bundle
+    _bundle = None
+    gc.collect()
+
+
 def _empty(model) -> bool:
     """Does the model hold parameters without data (on "meta")?"""
     try:

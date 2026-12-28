@@ -152,12 +152,16 @@ def set_login(sealed: str, shares: list) -> dict:
     from . import secret_box
 
     home = Path(os.environ.get("KT_HELPER_HOME") or ".")
-    try:
-        key = str(json.loads((home / "relay.json").read_text(
-            encoding="utf-8")).get("key") or "")
-    except (OSError, ValueError, AttributeError):
-        key = ""
-    text = secret_box.unseal(key, sealed) if key else None
+    if secret_box.is_for_pair(sealed):
+        # v1.0.296: sealed with the open half of this helper's own pair
+        text = secret_box.unseal_own(sealed)
+    else:
+        try:
+            key = str(json.loads((home / "relay.json").read_text(
+                encoding="utf-8")).get("key") or "")
+        except (OSError, ValueError, AttributeError):
+            key = ""
+        text = secret_box.unseal(key, sealed) if key else None
     if text is None:
         return {"ok": False, "why": "no key or not for this helper"}
     found = json.loads(text)
@@ -201,17 +205,25 @@ def send(context, user: str, password: str, cancelled=lambda: False,
                     if data.get("via") != "web" and data.get("host")})
     shares = shares_here(context.paths.config_dir)
     text = json.dumps({"user": user, "password": password})
+    from . import hf_login
+
+    states = hf_login.helper_states(queue.root)
     jobs, no_key = [], []
     for host in hosts:
         safe = work_queue._safe(host)
         if safe == own:
             continue
-        if safe not in keys:
+        # v1.0.296: the helper's own pair first, else its key of the site
+        pair = (states.get(host) or {}).get("seal_key")
+        sealed = secret_box.seal_for(pair, text) if pair else None
+        if sealed is None and safe in keys:
+            sealed = secret_box.seal(keys[safe], text)
+        if sealed is None:
             no_key.append(host)
             continue
         jobs.append(download_route._job(
-            TASK, {"sealed": secret_box.seal(keys[safe], text),
-                   "shares": shares}, host, f"login {host}", CODE))
+            TASK, {"sealed": sealed, "shares": shares}, host,
+            f"login {host}", CODE))
     counts = {"sent": len(jobs), "done": 0, "failed": [], "no_key": no_key}
 
     def on_answer(answer: dict) -> None:

@@ -207,8 +207,9 @@ def candidates(disc: dict, reference) -> list[dict]:
 
 
 def build_set(db, per_kind: dict | None = None, seed: int = SEED,
-              most_discs: int = 4000) -> list[dict]:
-    """The set: one word a disc per kind, discs in a fixed random order."""
+              most_discs: int = 4000, skip_discs=()) -> list[dict]:
+    """The set: one word a disc per kind, discs in a fixed random order.
+    v1.0.297: ``skip_discs`` - discs of another set left out (E.29)."""
     from . import cdg_truth, lyrics_fetch, song_store
 
     per_kind = dict(per_kind or PER_KIND)
@@ -220,9 +221,12 @@ def build_set(db, per_kind: dict | None = None, seed: int = SEED,
     # the same fault ("AII" for "All") at most twice a kind: a set of
     # many sorts of faults, not one sort many times
     pairs: Counter = Counter()
+    skip = {str(disc) for disc in skip_discs}
     for name, blob in rows[:most_discs]:
         if all(len(chosen[k]) >= n for k, n in per_kind.items()):
             break
+        if str(name) in skip:
+            continue
         disc = song_store.unpack(blob)
         if not isinstance(disc, dict):
             continue
@@ -333,13 +337,18 @@ def judge(items: list[dict], answers: dict) -> dict:
                     for way, kinds in per.items()}, "rows": rows}
 
 
-def run(context, report, cancelled) -> str:
+def run(context, report, cancelled, model: str = "", code: str = CODE,
+        result_file: str = RESULT_FILE, sheet: str = SHEET,
+        set_file: str = SET_FILE, make_set=None) -> str:
+    """E.23; v1.0.295: E.26 asks the same with another ``model``, its
+    answers in files of its own. v1.0.297: E.29 with a set of its own
+    (``set_file``, made by ``make_set(db)``)."""
     from . import download_route, library, llm_trial, song_db
 
     root = Path(context.paths.root)
     place = root / "nakijken" / "llm"
     place.mkdir(parents=True, exist_ok=True)
-    kept = place / SET_FILE
+    kept = place / set_file
     try:
         stored = json.loads(kept.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -350,7 +359,7 @@ def run(context, report, cancelled) -> str:
     if not items:
         db = library.connect(song_db.path_of(context.paths.config_dir))
         try:
-            items = build_set(db)
+            items = make_set(db) if make_set is not None else build_set(db)
         finally:
             db.close()
         if not items:
@@ -364,26 +373,28 @@ def run(context, report, cancelled) -> str:
     asked = [{key: item[key] for key in ("id", "read", "lyric",
                                          "line_marked")} for item in items]
     answer = llm_trial.send(
-        context, cancelled, CODE,
-        {"model": llm_trial.MODEL, "rules_trial": asked},
+        context, cancelled, code,
+        {"model": model or llm_trial.MODEL, "rules_trial": asked},
         t("e23_running").format(host=t("llm_a_card"), words=len(items)))
     if isinstance(answer, str):
-        return answer.replace("E.18", CODE)
+        return answer.replace("E.18", code)
     found = (download_route._result(answer) if answer else {}) or {}
     result = found.get("result") or {}
     if not answer:
         return t("e17_not_taken").format(host=llm_trial.chosen["host"])
     if result.get("error"):
         return t("e18_failed").format(why=result.get("error")).replace(
-            "E.18", CODE)
+            "E.18", code)
     judged = judge(items, result.get("rules_answers") or {})
-    (place / RESULT_FILE).write_text(json.dumps(
+    (place / result_file).write_text(json.dumps(
         {"host": llm_trial.chosen["host"], "model": result.get("model"),
          "set": dict(kinds), "per": judged["per"],
-         "s_neutral": result.get("rules_s_neutral")}, indent=1),
+         "s_neutral": result.get("rules_s_neutral"),
+         # v1.0.297: each word's answer, to put models together (E.29)
+         "answers": {row[0]: row[5] for row in judged["rows"]}}, indent=1),
         encoding="utf-8")
-    with open(place / SHEET, "w", encoding="utf-8-sig", newline="") as sheet:
-        writer = csv.writer(sheet, delimiter=";")
+    with open(place / sheet, "w", encoding="utf-8-sig", newline="") as out:
+        writer = csv.writer(out, delimiter=";")
         writer.writerow(["id", "kind", "read", "truth", "lyric", "neutral",
                          "neutral_right", "gate", "reader", "source",
                          "s_neutral"])
@@ -408,3 +419,74 @@ def summary(per: dict, asked: int) -> str:
         backed=more["neutral_reader"].get("taken", 0),
         backed_right=more["neutral_reader"].get("taken_right", 0),
         fair=more["reader_gate"].get("asked", 0))
+
+
+#: v1.0.269: the version E.23 last went in line for.
+AFTER_UPDATE = "e23_after_update.json"
+
+
+def question_stamp(root: Path) -> str:
+    """v1.0.274: what E.23 measures - the way the model is asked and the
+    set (``tools/llm_host.py``, this module); a build that changes neither
+    measures nothing new (14 December: five builds, each two hours of Pav
+    for the same 118 of 185). v1.0.321: of ``llm_host`` only what
+    :func:`rules_trial` there uses - C.16's and K.16's own code there
+    changes nothing for E.23."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    try:
+        digest.update(used_source((Path(root) / "tools" / "llm_host.py")
+                                  .read_text(encoding="utf-8"),
+                                  "rules_trial").encode("utf-8"))
+        digest.update(Path(__file__).read_text(encoding="utf-8")
+                      .encode("utf-8"))
+    except (OSError, SyntaxError):
+        pass
+    return digest.hexdigest()[:16]
+
+
+def used_source(source: str, name: str) -> str:
+    """The code of ``name`` in ``source`` and of everything at its top
+    level that it uses, directly or through another."""
+    import ast
+
+    places: dict = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            places[node.name] = node
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for target in getattr(node, "targets", None) or [node.target]:
+                if isinstance(target, ast.Name):
+                    places[target.id] = node
+    wanted, seen = [name], set()
+    while wanted:
+        found = wanted.pop()
+        if found in seen or found not in places:
+            continue
+        seen.add(found)
+        wanted += [node.id for node in ast.walk(places[found])
+                   if isinstance(node, ast.Name)]
+    return "\n".join(ast.get_source_segment(source, places[found]) or ""
+                     for found in sorted(seen))
+
+
+def due_after_update(config_dir: Path, version: str) -> bool:
+    """Is this (``version``: a :func:`question_stamp`) new for E.23? Then
+    it is marked (once)."""
+    from . import test_hold
+
+    if CODE in test_hold.held(Path(config_dir)):
+        return False
+    path = Path(config_dir) / AFTER_UPDATE
+    try:
+        if json.loads(path.read_text(encoding="utf-8")).get("version") == \
+                version:
+            return False
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        path.write_text(json.dumps({"version": version}), encoding="utf-8")
+    except OSError:
+        return False
+    return True

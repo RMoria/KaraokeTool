@@ -143,7 +143,9 @@ def test_download_now_resets_the_week(tmp_path) -> None:
     assert kd.wanted_now(tmp_path, now)                # also when off
     settings = kd.after_round(tmp_path, False, now + 60)
     assert "now" not in settings
-    assert settings["next"] == pytest.approx(now + 60 + kd.EVERY_S)
+    # v1.0.311: a week on, at 02:00
+    assert time.localtime(settings["next"]).tm_hour == 2
+    assert 6 * 86400 < settings["next"] - now < 8 * 86400
     assert not kd.wanted_now(tmp_path, now + 120)
     kd.save_settings(tmp_path, dict(settings, enabled=True))
     assert kd.wanted_now(tmp_path, settings["next"] + 1)

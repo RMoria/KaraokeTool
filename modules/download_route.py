@@ -111,6 +111,109 @@ def blocked(config_dir: Path, service: str,
             if float(until) > now}
 
 
+# ---------------------------------------------------------------------------
+# v1.0.309: the day's YouTube downloads per location
+# ---------------------------------------------------------------------------
+
+#: The owner, 22 December: "youtube maximum is in totaal 450 per dag, per
+#: locatie" - every download from YouTube counts, by the internet address
+#: it went out from (the helpers' too).
+YOUTUBE_A_DAY = 450
+DAY_FILE = "youtube_day.json"
+#: What each kind of download leaves for the ones before it (the owner's
+#: order: KaraFun, USDB (K.15), carnival (K.14), the rest).
+RESERVE = {"karafun": 0, "usdb": 100, "carnaval": 160, "other": 220}
+_OWN_IP = {"ip": "", "at": 0.0}
+OWN_IP_FRESH_S = 3600.0
+
+
+#: v1.0.311 (the owner, 22 December: "Laat de download taken om 2 uur
+#: snachts lopen. Externe helpers om 14 uur"): when downloads start.
+DOWNLOAD_HOUR = 2
+ELSEWHERE_HOUR = 14
+
+
+def next_at(hour: int, now: float | None = None,
+            after_s: float = 60.0) -> float:
+    """The first ``hour``:00 (local) at least ``after_s`` after ``now``."""
+    now = time.time() if now is None else now
+    moment = time.localtime(now + after_s)
+    candidate = time.mktime((moment.tm_year, moment.tm_mon, moment.tm_mday,
+                             hour, 0, 0, 0, 0, -1))
+    if candidate < now + after_s:
+        tomorrow = time.localtime(candidate + 26 * 3600)
+        candidate = time.mktime((tomorrow.tm_year, tomorrow.tm_mon,
+                                 tomorrow.tm_mday, hour, 0, 0, 0, 0, -1))
+    return candidate
+
+
+def elsewhere_time(now: float | None = None) -> bool:
+    """The helpers with another internet address download from
+    :data:`ELSEWHERE_HOUR` on (till the next night)."""
+    hour = time.localtime(time.time() if now is None else now).tm_hour
+    return hour >= ELSEWHERE_HOUR
+
+
+def own_ip(get=None, now: float | None = None) -> str:
+    """This computer's address, asked at most once an hour."""
+    now = time.time() if now is None else now
+    if not _OWN_IP["ip"] or now - _OWN_IP["at"] > OWN_IP_FRESH_S:
+        found = external_ip(get)
+        _OWN_IP.update(ip=found or _OWN_IP["ip"], at=now)
+    return _OWN_IP["ip"] or "here"
+
+
+def _day(config_dir: Path, now: float | None = None) -> dict:
+    today = time.strftime("%Y-%m-%d", time.localtime(
+        time.time() if now is None else now))
+    data = _load(Path(config_dir) / DAY_FILE)
+    if data.get("day") != today:
+        data = {"day": today, "used": {}}
+    data.setdefault("used", {})
+    return data
+
+
+def used_today(config_dir: Path, ip: str, now: float | None = None) -> int:
+    return int(_day(config_dir, now)["used"].get(ip) or 0)
+
+
+def youtube_room(config_dir: Path, ip: str, who: str = "other",
+                 now: float | None = None) -> int:
+    """How many YouTube downloads ``who`` may still do today from
+    ``ip`` (what the ones before it keep aside left out)."""
+    left = YOUTUBE_A_DAY - used_today(config_dir, ip, now)
+    return max(0, left - RESERVE.get(who, RESERVE["other"]))
+
+
+def youtube_used(config_dir: Path, ip: str, count: int = 1,
+                 now: float | None = None) -> int:
+    """``count`` downloads from ``ip`` noted; at the day's maximum the
+    address counts as refused (the helpers elsewhere go on)."""
+    data = _day(config_dir, now)
+    data["used"][ip] = int(data["used"].get(ip) or 0) + int(count)
+    _save(Path(config_dir) / DAY_FILE, data)
+    if data["used"][ip] >= YOUTUBE_A_DAY and ip != "here":
+        hit(config_dir, YOUTUBE, ip, now)
+    return data["used"][ip]
+
+
+def youtube_take(config_dir: Path, who: str, ip: str | None = None,
+                 now: float | None = None) -> bool:
+    """One YouTube download here for ``who``: noted and ``True``, or
+    ``False`` when today's room is used."""
+    ip = ip or own_ip(now=now)
+    if youtube_room(config_dir, ip, who, now) <= 0:
+        return False
+    youtube_used(config_dir, ip, 1, now)
+    return True
+
+
+def full_ips(config_dir: Path, now: float | None = None) -> set[str]:
+    """The addresses that used today's YouTube downloads."""
+    return {ip for ip, count in _day(config_dir, now)["used"].items()
+            if int(count or 0) >= YOUTUBE_A_DAY}
+
+
 def learn(config_dir: Path, host: str, ip: str,
           now: float | None = None) -> None:
     if not host or not ip:
@@ -213,8 +316,14 @@ def _run(context, jobs: list[dict], cancelled, on_answer,
                                      kinds={storage_host.JOB_KIND})
     began = now()
     left = {job["id"] for job in jobs}
+    asked = set(left)
 
     def got(answer: dict) -> None:
+        # v1.0.324 (24 December: the failure of a late listener of K.16 was
+        # taken for the language model's answer): only what was asked here
+        job = answer.get("job") or {}
+        if job.get("id") and job["id"] not in asked:
+            return
         left.discard((answer.get("job") or {}).get("id"))
         on_answer(answer)
 
@@ -286,7 +395,10 @@ def elsewhere(context, items: list[dict], format: str, cancelled,
     ips = ask_ips(context, hosts, cancelled)
     done = 0
     while todo and not cancelled():
-        free = choose(hosts, ips, blocked(config_dir, service))
+        # v1.0.309: an address that used today's YouTube downloads too
+        free = choose(hosts, ips, blocked(config_dir, service) |
+                      (full_ips(config_dir) if service == YOUTUBE
+                       else set()))
         if not free:
             break
         counts["helpers"] = max(counts["helpers"], len(free))
@@ -322,6 +434,8 @@ def elsewhere(context, items: list[dict], format: str, cancelled,
             learn(config_dir, host, ip)
             if ip:
                 ips[host] = ip
+                if service == YOUTUBE and not result.get("blocked"):
+                    youtube_used(config_dir, ip)
             if result.get("blocked") or result.get("refused"):
                 if not ip:
                     # refused, but its address is not known: that

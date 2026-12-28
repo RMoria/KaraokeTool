@@ -680,7 +680,8 @@ def test_the_trial_no_longer_leaves_folders_in_temp() -> None:
     from modules import test_panel
 
     source = inspect.getsource(test_panel.gain_trial)
-    assert "tempfile.TemporaryDirectory(prefix=" in source
+    # v1.0.304: through temp_tidy (a second try when a file was held)
+    assert 'temp_tidy.work_dir("karaoke_gain_")' in source
     assert "mkdtemp(" not in inspect.getsource(test_panel)
 
 

@@ -437,12 +437,12 @@ def test_the_planning_window_opens_and_gives_its_choice() -> None:
 
 def test_the_look_at_new_discs_is_split_in_folder_work_and_a_decision(
         monkeypatch) -> None:
-    from modules import cdg_watch, karafun_check
+    from modules import cdg_watch, video_check
 
     cdg_watch._TRIED.clear()
     wanted, count = cdg_watch.decide({"discs": ["a.cdg"],
                                       "videos": ["v.mp4", "w.mp4"]})
-    assert wanted == [cdg_watch.CODE, karafun_check.CODE] and count == 3
+    assert wanted == [cdg_watch.CODE, video_check.CODE] and count == 3
     # the same again: not asked again and again
     assert cdg_watch.decide({"discs": ["a.cdg"], "videos": ["v.mp4"]}) == (
         [], 0)

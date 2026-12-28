@@ -82,11 +82,17 @@ def test_k6_holds_both_readers_against_the_line() -> None:
 
 
 def test_k6_is_a_test_with_its_rounds() -> None:
+    import os as _os
+
+    import pytest as _pytest
+
+    if _os.environ.get("KT_NO_PRIVATE"):
+        _pytest.skip("v1.0.271: the KaraFun tests are private")
     from modules import experiments, queue_jobs
     from modules import video_parseq_check as k6
 
     codes = [a.code for a in experiments.actions()]
-    assert codes[codes.index("K.5") + 1] == "K.6"
+    assert codes[codes.index("C.10") + 1] == "K.6"     # v1.0.271: K.5 private
     assert queue_jobs.handlers()[k6.JOB_KIND] is k6.run_round
     assert '"needs": ["ffmpeg", "ocr", "ocr3", "parseq"]' in \
         inspect.getsource(k6.run)

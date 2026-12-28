@@ -11,7 +11,7 @@ the lyrics - K.1's, the colour reader's and the two together
 (:func:`modules.video_colour.combine`) - as the share of the lyrics'
 letters found in order. Nothing in K.1's result changes yet: the lines of
 the colour are kept (``kt_data/karafun/colour``) and
-``karafun_check/colour_k10.csv`` has a row per video.
+``video_check/colour_k10.csv`` has a row per video.
 """
 from __future__ import annotations
 
@@ -96,11 +96,11 @@ def videos_with_lyrics(queue, videos_folder: Path, cancelled=lambda: False,
     """``{key: {"video", "lyrics", "k1"}}``: the KaraFun videos K.1
     finished whose lyrics are known (K.1's lines with the start of their
     first word)."""
-    from . import karafun_check, lyrics_fetch, video_trial
+    from . import video_check, lyrics_fetch, video_trial
     from . import video_on_original as vo
 
     out = {}
-    videos = list(karafun_check.karafun_videos(videos_folder))
+    videos = list(video_check.karafun_videos(videos_folder))
     for number, video in enumerate(videos):
         if cancelled():
             break
@@ -113,7 +113,7 @@ def videos_with_lyrics(queue, videos_folder: Path, cancelled=lambda: False,
         if len(lyrics) < LEAST_LYRIC_LINES:
             continue
         key = video_trial.video_key(videos_folder, video)
-        kept = karafun_check.finish_of(queue, key)       # v1.0.219
+        kept = video_check.finish_of(queue, key)       # v1.0.219
         if kept is None:
             continue
         k1 = [{"start": (line.get("words") or [{}])[0].get("start"),
@@ -163,15 +163,15 @@ def measure(item: dict, lines: list) -> tuple[dict, list]:
 
 def keep_colour(queue, key: str, lines: list) -> None:
     """The lines by their colours for K.1, in the readers' file of the
-    video (:func:`modules.karafun_check.kept_readers`, key ``colour``)."""
-    from . import karafun_check
+    video (:func:`modules.video_check.kept_readers`, key ``colour``)."""
+    from . import video_check
 
-    seen = karafun_check.kept_readers(queue, key)
+    seen = video_check.kept_readers(queue, key)
     seen["colour"] = [{name: line.get(name) for name in
                        ("appear", "start", "end", "vanish", "box", "text")}
                       for line in lines if line.get("start") is not None]
     try:
-        karafun_check.keep_readers(queue, key, seen)     # v1.0.220
+        video_check.keep_readers(queue, key, seen)     # v1.0.220
     except OSError as exc:
         logger.warning(t("log_report_write_failed"), exc)
 
@@ -287,7 +287,7 @@ def _tidy_copies(queue) -> int:
 
 
 def run(context, report, cancelled) -> str:
-    from . import __version__, karafun_check, test_panel, video_trial
+    from . import __version__, video_check, test_panel, video_trial
     from . import song_store, work_queue
     from .media_mirror import Mirror
     from .separation_trial import local_capabilities
@@ -304,7 +304,7 @@ def run(context, report, cancelled) -> str:
                                      test_panel.REMEASURE)
     local = local_capabilities()
     mirror = Mirror.for_context(context)
-    keep = karafun_check.readers_dir(queue).parent / FOLDER
+    keep = video_check.readers_dir(queue).parent / FOLDER
     made: "queues.Queue" = queues.Queue(maxsize=AHEAD)
     rows: list[dict] = []
     # v1.0.174 (26 November: started anew, K.10 copied all 4012 videos
@@ -312,7 +312,7 @@ def run(context, report, cancelled) -> str:
     # counts at once from what was kept, without a copy or a round
     todo = dict(wanted) if test_panel.REMEASURE else {}
     if not test_panel.REMEASURE:
-        before = rows_before(karafun_check.check_folder(videos_folder))
+        before = rows_before(video_check.check_folder(videos_folder))
         for number, (key, item) in enumerate(sorted(wanted.items())):
             if cancelled():
                 break
@@ -417,7 +417,7 @@ def run(context, report, cancelled) -> str:
             copier.join(timeout=0.2)
     if not cancelled():
         _tidy_copies(queue)
-    place = karafun_check.check_folder(videos_folder)
+    place = video_check.check_folder(videos_folder)
     try:
         place.mkdir(parents=True, exist_ok=True)
         with (place / OVERVIEW).open("w", encoding="utf-8-sig",

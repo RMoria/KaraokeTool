@@ -27,11 +27,11 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-import tempfile
 import time
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -253,8 +253,7 @@ def run_round(job: dict, queue, stop) -> dict:
     out = queue.out_dir(job["id"])
     # v1.0.23 (B647): the song fetched once, not read over the network.
     with fetched(queue.root, job["id"], [payload["mix"]]) as (mix,), \
-            tempfile.TemporaryDirectory(prefix="kt_split_",
-                                        ignore_cleanup_errors=True) as folder:
+            temp_tidy.work_dir("kt_split_") as folder:
         stems = separation.separate_way(mix, Path(folder) / "work", way)
         out.mkdir(parents=True, exist_ok=True)
         names = {}
@@ -355,8 +354,7 @@ def _render_from(job: dict, queue, folder: Path) -> dict:
     # Rendered on this computer's own disk and put next to the queue
     # when done: ffmpeg does not write to the share for minutes, and a
     # twin of the round never writes into the same file.
-    with tempfile.TemporaryDirectory(prefix="kt_render_",
-                                     ignore_cleanup_errors=True) as here:
+    with temp_tidy.work_dir("kt_render_") as here:
         local = Path(here) / "video.mp4"
         video.render_video(
             lines, folder / names["audio"],

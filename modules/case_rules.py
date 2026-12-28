@@ -366,11 +366,11 @@ def restore(asides: list, folders: list) -> dict:
 
 
 def folders_of(context) -> list[Path]:
-    from . import cdg_done, cdg_truth, karafun_check, video_trial
+    from . import cdg_done, cdg_truth, video_check, video_trial
 
     videos = Path(video_trial.videos_folder(context))
     return [cdg_done.read_folder(videos / cdg_truth.CD_FOLDER),
-            karafun_check.read_folder(videos)]
+            video_check.read_folder(videos)]
 
 
 def write_list(place: Path, found: dict) -> Path:
@@ -387,7 +387,7 @@ def write_list(place: Path, found: dict) -> Path:
 def run(context, report, cancelled) -> str:
     """C.14: the list of the capitals inside a sentence; with the keep
     list there, every song at 100 % set right first."""
-    from . import storage_host, test_board, video_trial
+    from . import library, storage_host, test_board, video_trial
 
     config_dir = Path(context.paths.config_dir)
     keep = load_keep(config_dir)
@@ -416,8 +416,9 @@ def run(context, report, cancelled) -> str:
 
         done_with(back)
     if keep is not None:
-        aside = Path(video_trial.videos_folder(context)).parent / \
-            "_to_delete" / f"case_{time.strftime('%Y%m%d_%H%M')}"
+        aside = library.aside_of(
+            Path(video_trial.videos_folder(context)).parent) / \
+            f"case_{time.strftime('%Y%m%d_%H%M')}"
         args = {"folders": folders, "keep": keep, "aside": str(aside)}
         test_board.running(CODE, phase=t("c14_fix"))
         got = storage_host.ask(context, "c14_fix", args, cancelled, CODE)

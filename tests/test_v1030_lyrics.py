@@ -179,19 +179,19 @@ def test_the_reference_is_fetched_kept_and_not_fetched_twice(
     _private()
     pages = {
         "songteksten.net/search": "<a href='/lyric/1/2/band-one/"
-                                  "long-track.html'>Long Track</a>",
+                                  "long-track.html'>Long Track - Band One</a>",
         "songteksten.net/lyric": _plain_page(),
         "genius.com/api/search": json.dumps({"hits": [{
             "title": "Long Track", "url": "https://genius.com/g-long-track",
             "primary_artist": {"name": "Band One"}}]}),
         "genius.com/g-long-track": _genius_page(),
-        "songtexte.com": lf.FetchError("captcha"),
+        "lrclib.net": lf.FetchError("captcha"),
     }
     fetch = _fetcher(pages)
     said: list[str] = []
-    # v1.0.75: AZLyrics is gone; Songtexte.com stands in as the site that
+    # v1.0.75: AZLyrics is gone; LRCLIB stands in as the site that
     # refuses
-    sites = ("songteksten", "genius", "songtexte")
+    sites = ("songteksten", "genius", "lrclib")
     ref = lf.fetch_reference("Band One", "Long Track", fetch=fetch,
                              cache=tmp_path, pause=lambda s: None,
                              say=said.append, sources=sites)
@@ -200,7 +200,7 @@ def test_the_reference_is_fetched_kept_and_not_fetched_twice(
     folder = tmp_path / "band-one-long-track"
     assert (folder / "reference.json").exists()
     assert (folder / "genius.txt").exists()
-    assert any("songtexte" in line for line in said)
+    assert any("lrclib" in line for line in said)
     before = len(fetch.asked)
     again = lf.fetch_reference("Band One", "Long Track", fetch=fetch,
                                cache=tmp_path, pause=lambda s: None,
@@ -232,7 +232,7 @@ def test_the_pause_is_taken_between_requests(tmp_path: Path) -> None:
     _private()
     waits: list[float] = []
     fetch = _fetcher({"songteksten.net/search": "<a href='/lyric/1/2/band-"
-                      "one/long-track.html'>Long Track</a>",
+                      "one/long-track.html'>Long Track - Band One</a>",
                       "songteksten.net/lyric": _plain_page()})
     ref = lf.fetch_reference("Band One", "Long Track", fetch=fetch,
                              cache=tmp_path, pause=waits.append,

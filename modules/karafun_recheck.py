@@ -45,10 +45,10 @@ def judge(words: list[str], lyric_lines) -> dict:
 
 
 def run(context, report, cancelled) -> str:
-    from . import karafun_check, lyrics_fetch, video_trial
+    from . import video_check, lyrics_fetch, video_trial
     from . import video_on_original as vo
 
-    folder = karafun_check.read_folder(video_trial.videos_folder(context))
+    folder = video_check.read_folder(video_trial.videos_folder(context))
     files = sorted(folder.glob(f"*{TIMING}")) if folder.is_dir() else []
     if not files:
         return t("k5_none").format(folder=folder)

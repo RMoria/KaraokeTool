@@ -43,11 +43,11 @@ import json
 import os
 import platform
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 #: The kind of round a check is in the work queue.
 JOB_KIND = "check_round"
@@ -383,8 +383,7 @@ def card_profile(python, folder: Path, stop) -> list[str]:
     table = [t("check_profile_cols"),
              "| --- | --- | ---: | ---: | ---: | --- |"]
     details = []
-    with tempfile.TemporaryDirectory(prefix="kt_profile_",
-                                     ignore_cleanup_errors=True) as folder_:
+    with temp_tidy.work_dir("kt_profile_") as folder_:
         work = Path(folder_)
         sound = work / "load.wav"
         _test_sound(sound)
@@ -474,7 +473,7 @@ def run_round(job: dict, queue, stop) -> dict:
     if card_busy:
         lines.append(t("check_card_busy"))
     if not card_busy:
-        with tempfile.TemporaryDirectory(prefix="kt_check_") as folder:
+        with temp_tidy.work_dir("kt_check_") as folder:
             found = Path(folder) / "cuda.json"
             code, text, took = _run([sys.executable, "-m", "modules.cuda",
                                      "--write", str(found)],

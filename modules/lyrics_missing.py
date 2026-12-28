@@ -24,6 +24,8 @@ from .translations import t
 logger = logging.getLogger(__name__)
 
 CODE = "C.15"
+#: v1.0.329: the loose carnival songs are C.18's.
+OTHERS = "NOT (f.kind = 'mp3' AND f.place LIKE 'carnaval_%')"
 PORTION = 500
 A_ROUND = 20
 
@@ -34,11 +36,56 @@ def wanted(db) -> list[tuple[str, str]]:
     rows = db.execute(
         "SELECT s.key, MIN(f.name), MAX(EXISTS (SELECT 1 FROM reading r "
         "WHERE r.name = f.name COLLATE NOCASE)) FROM song s JOIN file f ON "
-        "f.song_key = s.key AND f.status = 'present' WHERE NOT EXISTS "
+        f"f.song_key = s.key AND f.status = 'present' AND {OTHERS} "
+        "WHERE NOT EXISTS "
         "(SELECT 1 FROM lyrics l WHERE l.song_key = s.key) GROUP BY s.key"
     ).fetchall()
     rows.sort(key=lambda row: (-int(row[2] or 0), row[0]))
     return [(str(row[0]), str(row[1])) for row in rows if row[1]]
+
+
+def due(failed: dict) -> bool:
+    """A site that could not be asked may be asked now, and answers."""
+    import time
+
+    from . import lyrics_fetch, site_pace
+
+    return any(time.time() - float(at) >= lyrics_fetch.NOTHING_DAYS * 86400
+               and site_pace.works(site) for site, at in failed.items())
+
+
+def single(db) -> list[tuple[str, str]]:
+    """v1.0.327 (the owner, 25 December: "Laat aanvullen voor meerdere
+    sites"): ``(song key, a file name of it)`` of the songs whose lyrics
+    came of one site before the hits were held against the name of the
+    song; those with a file not at 100 % first."""
+    import json
+
+    from . import song_store
+
+    keys = []
+    for key, data in db.execute("SELECT song_key, data FROM lyrics WHERE "
+                                "source='reference.json' AND song_key != ''"):
+        try:
+            found = json.loads(song_store._text(data))
+        except (TypeError, ValueError):
+            continue
+        if len(found.get("sources") or []) != 1:
+            continue
+        # v1.0.328: or a site that was at rest then answers now
+        if not found.get("checked") or due(found.get("failed") or {}):
+            keys.append(str(key))
+    out = []
+    for key in keys:
+        row = db.execute(
+            "SELECT MIN(f.name), MAX(f.kind = '100') FROM file f WHERE "
+            f"f.song_key = ? AND f.status = 'present' AND {OTHERS}",
+            (key,)).fetchone()
+        if row and row[0]:
+            # "Artist - Title.timing.json" of a song at 100 %
+            out.append((int(row[1] or 0), key, str(row[0]).replace(
+                ".timing.json", ".json")))
+    return [(key, name) for _done, key, name in sorted(out)]
 
 
 def run(context, report, cancelled) -> str:
@@ -49,6 +96,7 @@ def run(context, report, cancelled) -> str:
     db = library.connect(song_db.path_of(context.paths.config_dir))
     try:
         songs = wanted(db)
+        again = single(db)
     finally:
         db.close()
     asked = []
@@ -57,6 +105,13 @@ def run(context, report, cancelled) -> str:
         # v1.0.258: nor a song no site had lately
         if artist and title and not lyrics_fetch.is_cached(artist, title) \
                 and not lyrics_fetch.nothing_lately(artist, title):
+            asked.append([name, artist, title])
+    for _key, name in again:
+        artist, title = cdg_truth.search_names(Path(name))
+        found = lyrics_fetch.load_cached(artist, title) \
+            if artist and title else None
+        if found is not None and len(found.sources) == 1 and (
+                not found.checked or due(found.failed)):
             asked.append([name, artist, title])
     if not asked:
         return t("c15_none").format(songs=len(songs))

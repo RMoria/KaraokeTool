@@ -4,12 +4,12 @@ import inspect
 import json
 import time
 
-from modules import karafun_check, run_code, work_queue
+from modules import video_check, run_code, work_queue
 
 
 def test_k1_has_a_portion_out_at_most() -> None:
-    assert karafun_check.AHEAD == 200
-    source = inspect.getsource(karafun_check.run)
+    assert video_check.AHEAD == 200
+    source = inspect.getsource(video_check.run)
     assert "queue_module.Queue(maxsize=AHEAD)" in source
     assert 'fed["out"] + len(more) - fed["in"] < AHEAD' in source
 

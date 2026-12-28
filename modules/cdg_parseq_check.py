@@ -135,7 +135,7 @@ def report_text(rows: dict, twins: dict, failed: int) -> str:
 
 def run(context, report, cancelled) -> str:
     from . import (__version__, cdg_done, cdg_text, cdg_truth,
-                   counterpart_check, karafun_check, test_panel, video_trial,
+                   counterpart_check, video_check, test_panel, video_trial,
                    work_queue)
     from .separation_trial import local_capabilities
 
@@ -149,7 +149,7 @@ def run(context, report, cancelled) -> str:
     report(2, t("c10_step_twins"))
     index = counterpart_check.counterparts({
         counterpart_check.CD: read,
-        counterpart_check.VIDEO: karafun_check.read_folder(folder)})
+        counterpart_check.VIDEO: video_check.read_folder(folder)})
     twins = counterpart_check.twin_conflicts(counterpart_check.truth_words(
         folder.parent, discs_folder, cancelled), index)
     queue = work_queue.queue_for(context).ensure()

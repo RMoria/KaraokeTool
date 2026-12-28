@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from modules import karafun_check, video_lyrics, video_parseq_check as k6
+from modules import video_check, video_lyrics, video_parseq_check as k6
 from modules import work_queue
 
 
@@ -31,13 +31,13 @@ def test_the_readers_decide_a_word_other_than_the_lyrics() -> None:
         _line("far away from home", 30.0)])
     words = {"hold", "me", "now", "never", "let", "it", "go", "far", "away",
              "from", "home", "here"}
-    plain = karafun_check.check(read, _Ref(), words, vote=False)
+    plain = video_check.check(read, _Ref(), words, vote=False)
     assert plain["numbers"]["differs"] >= 1
-    seen = karafun_check.check(read, _Ref(), words, vote=False,
+    seen = video_check.check(read, _Ref(), words, vote=False,
                                readers={"30.0": ["home"]})
     assert seen["numbers"]["differs"] == plain["numbers"]["differs"] - 1
-    assert karafun_check.fingerprint({}, "a", "b") != \
-        karafun_check.fingerprint({}, "a", "b", {"30.0": ["there"]})
+    assert video_check.fingerprint({}, "a", "b") != \
+        video_check.fingerprint({}, "a", "b", {"30.0": ["there"]})
 
 
 def test_k6_keeps_what_the_readers_read(tmp_path) -> None:
@@ -46,7 +46,7 @@ def test_k6_keeps_what_the_readers_read(tmp_path) -> None:
                                         {"text": "there"}]}]
     k6.keep_readers(queue, "karafun/x.mp4", lines, {"0": {
         k6.FIRST: ["far away there"], k6.SECOND: ["far awey there"]}})
-    found = karafun_check.kept_readers(queue, "karafun/x.mp4")
+    found = video_check.kept_readers(queue, "karafun/x.mp4")
     assert found == {"30.0": ["away", "far", "there"]}
 
 
@@ -57,7 +57,7 @@ def test_k6_takes_only_lines_with_a_word_other_than_the_lyrics(tmp_path):
     (videos / "karafun" / "y.mp4").write_bytes(b"v")
     queue = work_queue.Queue(tmp_path / "kt_work").ensure()
     for name, complete, differs in (("x", "", True), ("y", "yes", True)):
-        path = karafun_check._kept_path(queue, f"karafun/{name}.mp4")
+        path = video_check._kept_path(queue, f"karafun/{name}.mp4")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"numbers": {"complete": complete},
                                     "lines": [

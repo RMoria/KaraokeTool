@@ -1406,11 +1406,9 @@ def _cascade_spans(text: str, pieces: list[str], original,
     """Determine syllable times following syllable -> word -> sentence."""
     original_syllables: list[tuple[float, float]] = []
     for word_text, word_start, word_end in original:
-        count = max(1, len(split_syllables(word_text)))
-        step = (word_end - word_start) / count
-        original_syllables.extend(
-            (word_start + i * step, word_start + (i + 1) * step)
-            for i in range(count))
+        marks = syllable_marks(max(1, len(split_syllables(word_text))),
+                               word_start, word_end)
+        original_syllables.extend(zip(marks, marks[1:]))
     if len(original_syllables) == len(pieces):
         return original_syllables, "syllable"
 
@@ -1418,11 +1416,10 @@ def _cascade_spans(text: str, pieces: list[str], original,
     if len(karaoke_words) == len(original):
         spans: list[tuple[float, float]] = []
         for word_index, (_, word_start, word_end) in enumerate(original):
-            count = max(1, len(split_syllables(karaoke_words[word_index])))
-            step = (word_end - word_start) / count
-            spans.extend((word_start + i * step,
-                          word_start + (i + 1) * step)
-                         for i in range(count))
+            marks = syllable_marks(
+                max(1, len(split_syllables(karaoke_words[word_index]))),
+                word_start, word_end)
+            spans.extend(zip(marks, marks[1:]))
         return spans, "word"
     return _even_spans(line_start, line_end, len(pieces)), "sentence"
 
@@ -1996,6 +1993,17 @@ def _syllable_spans(pieces: Sequence[str], start: float, end: float,
     return _even_spans(start, end, count)
 
 
+def syllable_marks(count: int, start: float, end: float) -> list[float]:
+    """Where the ``count`` syllables of a word begin, and its end
+    (:data:`modules.song_timing.SHARES`)."""
+    from .song_timing import SHARES, SHORT
+
+    length = end - start
+    inner = SHARES[count][sum(length >= x for x in SHORT)] \
+        if count in SHARES else [i / count for i in range(1, count)]
+    return [start, *(start + length * x for x in inner), end]
+
+
 def _karaoke_word_groups(pieces: Sequence[str]) -> list[list[int]]:
     """Group syllable indexes into karaoke words (B279).
 
@@ -2066,12 +2074,11 @@ def _spans_over_words(pieces: Sequence[str], start: float, end: float,
             else owords[hi_idx][1]
         if word_end <= word_start:
             word_end = word_start + 0.05
-        # Distribute the syllables within this karaoke word evenly over
-        # [word_start, word_end).
-        n_syl = len(syl_indices)
-        step = (word_end - word_start) / n_syl
+        # The syllables of this karaoke word over [word_start, word_end),
+        # v1.0.337: as they are sung in the songs of USDB (evenly before)
+        marks = syllable_marks(len(syl_indices), word_start, word_end)
         for k, idx in enumerate(syl_indices):
-            raw[idx] = (word_start + k * step, word_start + (k + 1) * step)
+            raw[idx] = (marks[k], marks[k + 1])
 
     if any(span is None for span in raw):
         return None

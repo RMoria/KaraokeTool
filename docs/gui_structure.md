@@ -69,3 +69,7 @@ MainWindow (central: QVBoxLayout "layout")
 * When: `_apply_project_layout()` at the start (QTimer 0) and on every
   project change (`_reset_project_view`); the lines every
   `HELPER_LOOK_MS` in `_show_helpers`.
+
+## Donkere modus (v1.0.269)
+
+Standaard aan (Fusion met een donker palet, `modules/dark_mode.py`); uit met `light_mode.flag` in de map met instellingen. Hoofdprogramma: vinkje bovenaan de tab Instellingen. Helper: vinkje naast "Wakker houden". De gekleurde blokjes (geel bezig, groen klaar, grijs wacht, soortkleuren in het helpervenster, #f6d58e exclusieve taak) houden hun lichte kleur met donkere tekst (#111111); de editors houden hun lichte tekenvlak.

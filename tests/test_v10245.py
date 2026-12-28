@@ -47,6 +47,7 @@ def test_pav_marks_the_lyrics_word(tmp_path, monkeypatch) -> None:
     out = script.open_words({"folder": str(base)})
     answers = json.loads((base / "answers_llm" / "cd_a.json").read_text(
         encoding="utf-8"))["answers"]
-    assert answers["1"] == {"choice": "love", "by": "llm", "kind": "neutral"}
+    assert answers["1"] == {"choice": "love", "by": "llm",
+                            "kind": "neutral", "v": "C.16.4"}
     assert answers["2"]["choice"] == "hello"
     assert out["open_neutral"] == 2

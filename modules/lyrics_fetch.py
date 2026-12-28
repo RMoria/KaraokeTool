@@ -34,6 +34,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable
 
+from . import site_pace
 from .translations import t
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ SITE_DEADLINE_S = 60.0
 SLOW_SKIP_S = 1800.0
 #: v1.0.267: every way of asking for one song together
 #: (:func:`fetch_reference`) at most this long.
-SONG_BUDGET_S = 300.0
+SONG_BUDGET_S = 120.0
 #: v1.0.267: per computer and site how it answers (asked, found, empty,
 #: failed, out of time, seconds), beside the cache.
 HEALTH_FILE = "_sites.json"
@@ -102,6 +103,13 @@ class Reference:
     scores: dict = field(default_factory=dict)
     #: The site the sites among themselves agreed on, before the evidence.
     sites_choice: str = ""
+    #: v1.0.327: every site's hit was held against the name of the song.
+    checked: bool = False
+    #: v1.0.327: sites that gave an error (when), asked again after
+    #: :data:`NOTHING_DAYS`.
+    failed: dict = field(default_factory=dict)
+    #: Fetched just now, not read from what was kept (never kept itself).
+    fresh: bool = False
 
     @property
     def text(self) -> str:
@@ -115,7 +123,8 @@ class Reference:
                 "sources": self.sources, "dropped": self.dropped,
                 "agreement": round(self.agreement, 1), "lines": self.lines,
                 "asked": self.asked, "chosen_by": self.chosen_by,
-                "scores": self.scores, "sites_choice": self.sites_choice}
+                "scores": self.scores, "sites_choice": self.sites_choice,
+                "checked": self.checked, "failed": self.failed}
 
 
 # ---------------------------------------------------------------------------
@@ -555,9 +564,66 @@ def parse_lyrics(source: str, html: str) -> list[str]:
 # Finding the page of a song
 # ---------------------------------------------------------------------------
 
+#: v1.0.327: how alike a hit's title and artist are to the song's, at
+#: least (0-100).
+NAME_ALIKE = 80.0
+
+
+def _bare_name(text: str) -> str:
+    return " ".join(normal_words(re.sub(r"[\(\[][^\)\]]*[\)\]]", " ",
+                                        str(text or ""))))
+
+
+def _alike(artist: str, title: str, hit_title: str,
+           hit_artists: list[str]) -> float:
+    from rapidfuzz import fuzz
+
+    wanted, asked = _bare_name(title), _bare_name(artist)
+    if not wanted:
+        return 0.0
+    # "Song - Remastered 2009" is "Song"
+    titles = {_bare_name(hit_title),
+              _bare_name(str(hit_title or "").split(" - ")[0])} - {""}
+    by_title = max((fuzz.ratio(wanted, name) for name in titles), default=0.0)
+    if not asked:
+        # asked without an artist: the title alone, or the artist's name
+        # stands in it ("give me a moment some singer")
+        return max([by_title] + [fuzz.token_sort_ratio(
+            wanted, f"{name} {_bare_name(who)}")
+            for name in titles for who in hit_artists])
+    by_artist = max(
+        (fuzz.token_set_ratio(asked, _bare_name(name))
+         for name in hit_artists if _bare_name(name)), default=0.0)
+    return min(by_title, by_artist)
+
+
+def same_song(artist: str, title: str, hit_title: str,
+              hit_artists: list[str]) -> float:
+    """v1.0.327: how well a site's hit bears the name of the song (0 when
+    it is another one). Measured on 157 carnival songs, 25 December: of the
+    lyrics under a hit whose title and artist both match 179 of 187 were
+    what was sung; of the other hits 48 of 176. YouTube Music and QQ Music
+    took their first hit whatever it was called. The names may stand the
+    other way round."""
+    found = max(_alike(artist, title, hit_title, hit_artists),
+                _alike(title, artist, hit_title, hit_artists)
+                if artist else 0.0)
+    return found if found >= NAME_ALIKE else 0.0
+
+
+def best_named(hits: list[tuple], artist: str, title: str):
+    """The first of each ``(what, title, artists)`` that bears the song's
+    name best, or None (the site's own order between equals)."""
+    scored = [(same_song(artist, title, name, people), -at, what)
+              for at, (what, name, people) in enumerate(hits)]
+    top = max(scored, key=lambda item: item[:2], default=None)
+    return top[2] if top is not None and top[0] else None
+
+
 def _match_score(url_or_text: str, artist: str, title: str) -> float:
     """How well a link or a hit belongs to the song: the share of the words
-    of the title (and of the artist, half as much) that it holds."""
+    of the title (and of the artist, half as much) that it holds; v1.0.327:
+    nothing without the whole title and half the artist's name."""
     words = set(normal_words(url_or_text.replace("-", " ").replace("/", " ")))
     wanted = _title_words(title)
     if not wanted:
@@ -565,7 +631,10 @@ def _match_score(url_or_text: str, artist: str, title: str) -> float:
     score = len(wanted & words) / len(wanted)
     people = _title_words(artist)
     if people:
-        score += 0.5 * len(people & words) / len(people)
+        held = len(people & words) / len(people)
+        if score < 1.0 or held < 0.5:
+            return 0.0
+        score += 0.5 * held
     return score
 
 
@@ -645,12 +714,12 @@ def _lrclib_choose(hits: list[dict], artist: str, title: str,
                    duration: float | None) -> str | None:
     def pairs(chosen):
         return [(f"https://lrclib.net/api/get/{hit['id']}",
-                 f"{hit.get('artistName', '')} {hit.get('trackName', '')}")
+                 hit.get("trackName", ""), [hit.get("artistName", "")])
                 for hit in chosen]
 
     if duration:
-        named = {url for url, _text in pairs(hits)
-                 if _best([(url, _text)], artist, title)}
+        named = {url for url, name, people in pairs(hits)
+                 if same_song(artist, title, name, people)}
         fitting = [hit for hit in hits if hit.get("syncedLyrics") and
                    f"https://lrclib.net/api/get/{hit['id']}" in named and
                    abs(float(hit.get("duration") or 0) - duration)
@@ -663,7 +732,8 @@ def _lrclib_choose(hits: list[dict], artist: str, title: str,
     # v1.0.47 (B738): a hit with times first (word times before line times)
     for wanted in (lambda h: h.get("hasWordSync"),
                    lambda h: h.get("syncedLyrics"), lambda h: True):
-        found = _best(pairs([h for h in hits if wanted(h)]), artist, title)
+        found = best_named(pairs([h for h in hits if wanted(h)]), artist,
+                           title)
         if found is not None:
             return found
     return None
@@ -829,13 +899,22 @@ def search_by_text(text: str, fetch: Fetch | None = None,
     a disc): ``[(artist, title), ...]``, best first. For a disc whose
     lyrics turned out to be another song's. Empty when the search does
     not answer."""
-    fetch = fetch or http_fetch
     query = " ".join(str(text).split())[:120]
     if not query:
         return []
+    paced = fetch is None
+    if paced:
+        # v1.0.328: Genius at the pace of this location
+        wait = site_pace.turn("genius")
+        if wait is None:
+            return []
+        time.sleep(wait)
     try:
-        data = json.loads(fetch(TEXT_SEARCH + urllib.parse.quote(query)))
-    except Exception:  # noqa: BLE001 - no answer is no candidates
+        data = json.loads((fetch or http_fetch)(
+            TEXT_SEARCH + urllib.parse.quote(query)))
+    except Exception as exc:  # noqa: BLE001 - no answer is no candidates
+        if paced and not isinstance(exc, ValueError):
+            site_pace.note("genius", False, *site_pace.refusal(exc))
         return []
     found: list[tuple[str, str]] = []
     sections = ((data or {}).get("response") or {}).get("sections") or []
@@ -968,6 +1047,47 @@ def box(artist: str, title: str, cache: Path | None = None) -> Box:
                cache == Path(CACHE_DIR) and song_store.here())
 
 
+#: v1.0.327: the sites whose hits were kept without a look at their name
+#: (or at the artist's).
+UNCHECKED = ("ytmusic", "qqmusic", "songteksten")
+
+
+def doubtful(reference: Reference | None) -> bool:
+    """v1.0.327: lyrics of one site alone, taken before its hits were held
+    against the name of the song: to be asked again."""
+    return reference is not None and not reference.checked and \
+        len(reference.sources) == 1 and reference.sources[0] in UNCHECKED
+
+
+def replace_doubtful(kept: Box, files: dict, drop: bool = False) -> bool:
+    """The doubtful lyrics of a song put away for what the sites say now
+    (``files`` of a lyrics round); ``drop``: also when that is nothing."""
+    try:
+        old = json.loads(kept.read("reference.json") or "")
+        before = Reference("", "", [], list(old.get("sources") or []),
+                           checked=bool(old.get("checked")))
+        news = json.loads(str(files.get("reference.json") or
+                              files.get("nothing.json") or ""))
+    except (OSError, ValueError, AttributeError):
+        return False
+    # v1.0.327: more sites now than the one it had
+    now = news.get("sources") or []
+    more = len(now) >= 2 > len(before.sources) or (
+        # v1.0.328: the same one, asked of more sites
+        before.checked and len(before.sources) == 1 and
+        set(before.sources) <= set(now))
+    # a site that gave an error took nothing back
+    gone = drop and set(before.sources) <= \
+        set(news.get("asked") or []) - set(news.get("failed") or [])
+    if not more and not (doubtful(before) and (now or gone)):
+        return False
+    for name in (["reference.json"] +
+                 [f"{site}.{kind}" for site in before.sources
+                  for kind in ("txt", "json")]):
+        kept.remove(name)
+    return True
+
+
 def forget_references() -> None:
     """Every song's combined text forgotten (fetched again when asked)."""
     from . import song_store
@@ -1030,6 +1150,8 @@ def load_cached(artist: str, title: str, cache: Path | None = None,
     except (OSError, ValueError, KeyError, TypeError):
         return None
     reference.asked = list(data.get("asked") or _ASKED_BEFORE)
+    reference.checked = bool(data.get("checked"))
+    reference.failed = dict(data.get("failed") or {})
     reference.versions = _site_texts(kept, reference.sources,
                                      reference.artist, reference.title)
     # B727: what was kept before the cleaning is cleaned when read
@@ -1209,7 +1331,7 @@ def fetch_reference(artist: str, title: str, **kwargs) -> Reference | None:
     began = time.monotonic()
     found = fetch_one(artist, title, **kwargs)
     if found is not None and getattr(found, "lines", None):
-        return found
+        return _more_sites(found, began, kwargs)
     for other_artist, other_title in search_variants(artist, title):
         # v1.0.267: 14 ways times every site took most of an hour for a
         # song no site has
@@ -1228,6 +1350,49 @@ def fetch_reference(artist: str, title: str, **kwargs) -> Reference | None:
                 pass
             return other
     return found
+
+
+#: v1.0.327: a song one site has is looked for on the others by this many
+#: other ways of writing its name.
+MORE_WAYS = 3
+
+
+def _more_sites(found: Reference, began: float, kwargs: dict) -> Reference:
+    """v1.0.327 (the owner, 25 December: "Laat aanvullen voor meerdere
+    sites"): a song just fetched that one site has, asked of the other
+    sites by the other ways to write its name; their texts kept beside it.
+    One read from what was kept stays as it is."""
+    if len(found.sources) != 1 or not found.fresh:
+        return found
+    asked = kwargs.get("sources") or tuple(found.asked)
+    left = tuple(name for name in asked if name not in found.sources and
+                 name not in found.dropped and name not in found.failed)
+    texts = dict(found.versions)
+    for artist, title in search_variants(found.artist,
+                                         found.title)[:MORE_WAYS]:
+        if not left or time.monotonic() - began > SONG_BUDGET_S:
+            break
+        other = fetch_one(artist, title, **{**kwargs, "sources": left})
+        for name, lines in (getattr(other, "versions", None) or {}).items():
+            texts.setdefault(name, lines)
+        left = tuple(name for name in left if name not in texts)
+    if len(texts) == len(found.versions):
+        return found
+    better = consensus(texts, found.artist, found.title)
+    if better is None:
+        return found
+    better.asked, better.failed = found.asked, found.failed
+    better.checked = True
+    better.versions = {name: texts[name] for name in better.sources}
+    try:
+        kept = box(found.artist, found.title, kwargs.get("cache"))
+        for name, lines in texts.items():
+            kept.write(f"{name}.txt", "\n".join(lines))
+        kept.write("reference.json", json.dumps(
+            better.as_dict(), ensure_ascii=False, indent=1))
+    except OSError:
+        pass
+    return better
 
 
 class SiteTimeout(OSError):
@@ -1278,6 +1443,64 @@ def slow_sites(cache: Path | None = None, now: float | None = None) -> set:
     mine = site_health(cache).get(_host()) or {}
     return {name for name, row in mine.items() if isinstance(row, dict)
             and now - float(row.get("last_timeout") or 0) < SLOW_SKIP_S}
+
+
+def health_place(cache: Path | None) -> Path:
+    """Where the health is kept: beside the cache, or - for the passing
+    folder of a lyrics round on a helper (``kt_lyrics_...``) - beside the
+    computer's own cache, so a site that hung is skipped in its next
+    rounds too."""
+    cache = Path(cache or CACHE_DIR)
+    return Path(CACHE_DIR) if cache.name.startswith("kt_lyrics_") else cache
+
+
+def merge_health(found: dict, cache: Path | None = None) -> None:
+    """The health a helper sent (``{computer: {site: row}}``) kept here
+    beside the own, per computer (the newest wins)."""
+    if not isinstance(found, dict) or not found:
+        return
+    place = Path(cache or CACHE_DIR)
+    data = site_health(place)
+    for host, rows in found.items():
+        if isinstance(rows, dict) and host != _host():
+            data[str(host)] = rows
+    try:
+        place.mkdir(parents=True, exist_ok=True)
+        spare = place / f"{HEALTH_FILE}.{os.getpid()}.tmp"
+        spare.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        spare.replace(place / HEALTH_FILE)
+    except OSError:
+        pass
+
+
+def health_sheet(target: Path, cache: Path | None = None) -> int:
+    """v1.0.271 (the owner: "of alle sites wel bereikbaar zijn"): per
+    computer and site how it answered, in ``target`` (csv); how many
+    rows."""
+    import csv
+
+    rows = []
+    for host, sites in sorted(site_health(cache).items()):
+        for name, row in sorted((sites or {}).items()):
+            if not isinstance(row, dict):
+                continue
+            asked = int(row.get("asked") or 0)
+            rows.append([host, name, asked, int(row.get("found") or 0),
+                         int(row.get("empty") or 0),
+                         int(row.get("failed") or 0),
+                         int(row.get("timeouts") or 0),
+                         round(float(row.get("seconds") or 0) / asked, 1)
+                         if asked else ""])
+    try:
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "w", encoding="utf-8-sig", newline="") as sheet:
+            writer = csv.writer(sheet, delimiter=";")
+            writer.writerow(["computer", "site", "asked", "found", "empty",
+                             "failed", "timeouts", "s_per_song"])
+            writer.writerows(rows)
+    except OSError:
+        return 0
+    return len(rows)
 
 
 def _note_health(cache: Path, seen: dict) -> None:
@@ -1337,24 +1560,33 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
         kept, artist, title = swapped, title, artist
     found: dict[str, list[str]] = {}
     asked: list[str] = []
+    failed: dict[str, float] = {}
     if not refresh:
         cached = load_cached(artist, title, cache)
         if cached is not None:
-            if set(sources) <= set(cached.asked):
+            waits = {name for name, at in cached.failed.items()
+                     if time.time() - float(at) < NOTHING_DAYS * 86400}
+            # v1.0.328: two sites that agree are enough
+            if set(sources) <= set(cached.asked) | waits or (
+                    len(cached.sources) >= 2 and set(sources) <=
+                    set(cached.asked) | set(cached.failed)):
                 return cached
             asked = list(cached.asked)
+            failed = {name: cached.failed[name] for name in waits}
             found = _site_texts(kept, cached.sources + cached.dropped,
                                 artist, title)
         else:
             lately = _nothing_asked(kept)
             if lately is not None and set(sources) <= set(lately):
                 return None
+    # v1.0.328: the real sites at the pace of this location
+    paced = fetch is None
     fetch = fetch or http_fetch
     extra: dict[str, str] = {}
-    slow = slow_sites(cache)
+    slow = slow_sites(health_place(cache))
     seen: dict[str, tuple[str, float]] = {}
     for name in sources:
-        if name in asked:
+        if name in asked or name in failed:
             continue
         finder = finder_for(name)
         if finder is None:
@@ -1365,6 +1597,16 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
             # v1.0.267: it hung here lately - not asked now, so later
             say(t("log_lyrics_site_slow").format(site=name))
             continue
+        if paced:
+            wait = site_pace.turn(name)
+            if wait is None:
+                # at rest: asked when it is open again
+                failed[name] = max(time.time(), site_pace.rest_until(
+                    name)) - NOTHING_DAYS * 86400
+                say(t("log_lyrics_site_rests").format(
+                    site=name, how=site_pace.said(name)))
+                continue
+            pause(wait)
         asked.append(name)
 
         def step(name=name, finder=finder):
@@ -1383,6 +1625,8 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
         try:
             page, raw = _in_time(step, SITE_DEADLINE_S)
             if page is None:
+                if paced:
+                    site_pace.note(name, True)
                 seen[name] = ("empty", time.monotonic() - began)
                 say(t("log_lyrics_no_page").format(site=name))
                 continue
@@ -1393,14 +1637,28 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
             asked.remove(name)
             slow.add(name)
             seen[name] = ("timeouts", time.monotonic() - began)
+            failed[name] = time.time()
+            if paced:
+                site_pace.note(name, False)
             say(t("log_lyrics_site_failed").format(site=name, error=exc))
             continue
         except (FetchError, OSError, ValueError) as exc:
             seen[name] = ("failed", time.monotonic() - began)
+            # v1.0.327 (the owner: more sites; 51,156 songs had one): an
+            # error is no answer - asked again later
+            asked.remove(name)
+            failed[name] = time.time()
+            if paced:
+                status, after = site_pace.refusal(exc)
+                if site_pace.note(name, False, status, after):
+                    logger.info(t("log_lyrics_site_rests").format(
+                        site=name, how=site_pace.said(name)))
             say(t("log_lyrics_site_failed").format(site=name, error=exc))
             continue
         seen[name] = ("found" if lines else "empty",
                       time.monotonic() - began)
+        if paced:
+            site_pace.note(name, True)
         pause(PAUSE_S)
         if lines:
             found[name] = lines
@@ -1410,14 +1668,17 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
                 site=name, lines=sum(1 for line in lines if line)))
         else:
             say(t("log_lyrics_empty").format(site=name))
-    _note_health(cache, seen)
+    _note_health(health_place(cache), seen)
     reference = consensus(found, artist, title)
     try:
         if reference is None:
             kept.write("nothing.json", json.dumps(
-                {"asked": asked, "at": time.time()}))
+                {"asked": asked + list(failed), "failed": list(failed),
+                 "at": time.time()}))
             return None
         reference.asked = asked
+        reference.failed = failed
+        reference.checked = True
         reference.versions = {name: found[name] for name in reference.sources}
         for name, lines in found.items():
             kept.write(f"{name}.txt", "\n".join(lines))
@@ -1429,6 +1690,7 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
         kept.remove("nothing.json")
     except OSError as exc:
         logger.warning(t("log_lyrics_cache_failed"), exc)
+    reference.fresh = True
     return reference
 
 
@@ -1460,6 +1722,49 @@ def evidence_score(version: list[str], evidence: list[str]) -> float:
         len(words)
 
 
+#: v1.0.327: two sites give the same text, but for a few words, from this
+#: likeness (0-100).
+AGREED = 80.0
+
+
+def leading(reference: Reference | None, evidence: list[str],
+            by: str = "") -> Reference | None:
+    """v1.0.327: the text two or more sites agree on, or None. Where their
+    texts differ, the site that has the words read or heard (``evidence``)
+    right most often leads the song; alike, the first."""
+    if reference is None:
+        return None
+    versions = {name: lines for name, lines in reference.versions.items()
+                if sum(1 for line in lines if line) >= MIN_LINES}
+    groups = [[name] + [other for other in versions if other != name and
+                        _similarity(versions[name], versions[other]) >=
+                        AGREED] for name in versions]
+    group = max(groups, key=len, default=[])
+    if len(group) < 2:
+        return None
+    evidence = [word for word in evidence if word]
+    scores = {name: round(evidence_score(versions[name], evidence), 4)
+              for name in versions if name in group}
+    best = max(scores, key=lambda name: scores[name])
+    from dataclasses import replace
+
+    return replace(reference, lines=versions[best],
+                   sources=[best] + [n for n in scores if n != best],
+                   chosen_by=by, scores=scores,
+                   sites_choice=(reference.sources or [""])[0])
+
+
+def alias_name(key: str) -> tuple[str, str] | None:
+    """The name the song of ``key`` was found by, if by another."""
+    return _alias_of(Box(Path(CACHE_DIR) / key, song_store_here()))
+
+
+def song_store_here() -> bool:
+    from . import song_store
+
+    return song_store.here()
+
+
 def choose_version(reference: Reference | None, evidence: list[str],
                    by: str) -> Reference | None:
     """The version of the text that fits what was seen or heard best,
@@ -1473,6 +1778,10 @@ def choose_version(reference: Reference | None, evidence: list[str],
     evidence = [w for w in evidence if w]
     if len(versions) < 2 or len(evidence) < 10:
         return reference
+    # v1.0.327: two sites that agree lead
+    agreed = leading(reference, evidence, by)
+    if agreed is not None:
+        return agreed
     scores = {name: round(evidence_score(lines, evidence), 4)
               for name, lines in versions.items()}
     first = (reference.sources or [""])[0]

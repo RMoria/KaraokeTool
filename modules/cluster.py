@@ -85,6 +85,16 @@ class Cluster:
     avg_pause_s: float
 
 
+def _learned() -> frozenset:
+    """v1.0.302: the hallucinations learned from C.19's songs."""
+    try:
+        from .heard_learning import learned_hallucinations
+
+        return learned_hallucinations()
+    except Exception:  # noqa: BLE001 - without them, as before
+        return frozenset()
+
+
 def normalize_for_filter(text: str) -> str:
     """Normalise a word for the hallucination filter."""
     return "".join(ch for ch in text.lower() if ch.isalnum())
@@ -308,7 +318,9 @@ def build_tokens(
                     break
                 if group[-1].end - group[0].start > settings.max_token_duration_s:
                     break
-                if any(normalize_for_filter(word.text) in HALLUCINATIONS
+                # v1.0.302: and those learned from what was heard
+                if any(normalize_for_filter(word.text) in HALLUCINATIONS or
+                       normalize_for_filter(word.text) in _learned()
                        for word in group):
                     continue
                 tokens.append(Occurrence(

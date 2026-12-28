@@ -17,6 +17,7 @@ report.
 """
 from __future__ import annotations
 
+import collections
 import json
 import logging
 import queue as queues
@@ -29,6 +30,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -623,18 +625,21 @@ def run(context, report, cancelled,
 def run_lyrics_round(job: dict, queue, stop) -> dict:
     """v1.0.185: on a helper - the lyrics of some songs fetched into a
     folder of its own; the files go back to the program's cache."""
-    import tempfile
 
-    from . import lyrics_fetch
+    from . import lyrics_fetch, site_pace
 
+    site_pace.use(getattr(queue, "root", None))
     payload = job["payload"]
     sources = tuple(payload.get("sources") or ()) or None
     names: dict[str, list] = {}
-    with tempfile.TemporaryDirectory(prefix="kt_lyrics_") as folder:
+    with temp_tidy.work_dir("kt_lyrics_") as folder:
         cache = Path(folder)
-        for name, artist, title in payload["songs"]:
+        for number, (name, artist, title) in enumerate(payload["songs"]):
             if stop():
                 break
+            # v1.0.329 (25 December: a round that waited for the sites was
+            # taken for one that hangs): a sign of life per song
+            print(f"song {number + 1}/{len(payload['songs'])}", flush=True)
             try:
                 found = lyrics_fetch.fetch_reference(
                     artist, title, cache=cache, sources=sources)
@@ -656,15 +661,25 @@ def run_lyrics_round(job: dict, queue, stop) -> dict:
                             encoding="utf-8")
                     except (OSError, UnicodeDecodeError):
                         continue
-    return {"folders": found, "names": names}
+    # v1.0.268: how the sites answered on this computer
+    mine = lyrics_fetch.site_health().get(lyrics_fetch._host()) or {}
+    return {"folders": found, "names": names, "pace": site_pace.report(),
+            "sites": {lyrics_fetch._host(): mine} if mine else {}}
 
 
-def keep_lyrics(result: dict, cache: Path | None = None) -> int:
+def keep_lyrics(result: dict, cache: Path | None = None,
+                drop: bool = False) -> int:
     """What a lyrics round fetched, in the program's cache (a song kept
-    already is left as it is). Returns how many songs."""
+    already is left as it is; v1.0.327: but for what is surer now,
+    ``drop``: and doubtful lyrics no site stands for any more go). Returns
+    how many songs."""
     from . import lyrics_fetch, song_store
 
     cache = Path(cache or lyrics_fetch.CACHE_DIR)
+    lyrics_fetch.merge_health(result.get("sites") or {}, cache)
+    from . import site_pace
+
+    site_pace.merge(result.get("pace") or {})
     kept = 0
     for name, files in (result.get("folders") or {}).items():
         if not isinstance(files, dict) or "/" in name or "\\" in name or \
@@ -673,7 +688,8 @@ def keep_lyrics(result: dict, cache: Path | None = None) -> int:
         # v1.0.219: in the register on the program's computer
         box = lyrics_fetch.Box(cache / name, cache == Path(
             lyrics_fetch.CACHE_DIR) and song_store.here())
-        if box.exists("reference.json"):
+        if box.exists("reference.json") and \
+                not lyrics_fetch.replace_doubtful(box, files, drop):
             continue
         try:
             for file_name, text in files.items():
@@ -1046,7 +1062,7 @@ def learn_apart(table, discs_folder: Path, items, report, cancelled,
     import sys
 
     from . import cdg_glyphs, cdg_text, proc, test_board
-    from .karafun_check import reference_data
+    from .video_check import reference_data
 
     folder = cdg_text.folder_of(discs_folder)
     table_file = cdg_glyphs.table_path(folder)
@@ -1134,9 +1150,10 @@ def learn(table, disc: Path, song: dict, reference) -> int:
 
         words = [w for line in reference.lines for w in str(line).split()]
         language = song.get("language") or ""
+        from . import dialect
+
         voted += table.learn_near(
-            disc.name, song, words,
-            language_packs.words(language) if language else frozenset(),
+            disc.name, song, words, dialect.lexicon(language, " ".join(words)),
             stamp=str(song.get("reader", "")))
     return voted
 
@@ -1394,9 +1411,20 @@ def lyrics_for(artist: str, title: str, song: dict, search: bool):
             if found is not None and float(cdg_text.compare(
                     copy.deepcopy(song), list(found.lines)).get(
                     "match_share", 0)) >= SEARCH_FITS:
+                # v1.0.293: they count where they fit; the language
+                # model hears they are another artist's performance
+                if other_name(artist, other_artist):
+                    song["lyrics_other"] = f"{other_artist} - {other_title}"
                 break
             found = None
     return found
+
+
+def other_name(artist: str, other: str) -> bool:
+    """v1.0.293: lyrics of another artist than the song's own."""
+    from . import library
+
+    return bool(other) and library.norm(artist) != library.norm(other)
 
 
 def exact_text(song: dict, lines: int = 2) -> str:
@@ -1458,7 +1486,14 @@ def finish_song(name: str, song: dict, table, reference, reader: str,
     language = language_packs.detect(language_packs.song_text(song) + " " +
                                      " ".join(vocabulary))
     song["language"] = language
-    lexicon = language_packs.words(language) if language else frozenset()
+    # v1.0.290 (the owner: dialect makes the word list a poor judge): a
+    # dialect song confirms its dialect words too, and teaches them
+    from . import dialect
+
+    text_now = language_packs.song_text(song) + " " + " ".join(vocabulary)
+    lexicon = dialect.lexicon(language, text_now)
+    if vocabulary:
+        dialect.learn(" ".join(vocabulary), str(name))
     glyph_numbers = table.apply(song, vocabulary, lexicon)
     lines, site = best_lyrics(song, reference, search)
     clean = cdg_truth.is_clean(disc)
@@ -1593,8 +1628,12 @@ def with_task(discs_folder: Path, disc: Path, song: dict, numbers: dict,
     tools = Path(discs_folder).parent.parent
     name = Path(disc).stem
     found = open_words.answers(tools, open_words.CD, name)
-    settled = open_words.cd_settle(song, found,
-                                   open_words.learned(tools))
+    # v1.0.327: the text two sites agree on first
+    from . import leading_lyrics
+
+    settled = leading_lyrics.settle_disc(song, numbers, Path(disc))
+    settled += open_words.cd_settle(song, found,
+                                    open_words.learned(tools))
     # v1.0.164: and what PARSeq and rapid read as the disc has it
     settled += readers_confirm(discs_folder, Path(disc).name, song)
     numbers["readers_done"] = True
@@ -1614,8 +1653,15 @@ def with_task(discs_folder: Path, disc: Path, song: dict, numbers: dict,
             complete="yes" if total and done == total and sure else "")
         for key in ("checked_words", "task_words", "done_share", "complete"):
             row[key] = numbers[key]
+    words = open_words.cd_open(song, lyrics)
+    # v1.0.316: a disc whose open words are no text goes to no reviewer
+    gone = open_words.unreadable(words)
+    open_words.keep_unreadable(tools, name, words if gone else [])
+    if gone:
+        row["unreadable"] = "yes"
     open_words.write_open(tools, open_words.CD, name,
-                          open_words.cd_open(song, lyrics))
+                          [] if gone else words,
+                          str(song.get("lyrics_other") or ""))
     return settled
 
 
@@ -1628,8 +1674,83 @@ def _readers_done(kept: dict | None) -> bool:
         return True
 
 
+#: v1.0.316: what was taken is written down after this many discs.
+SETTLE_KEEP_EVERY = 100
+#: v1.0.317: how far it is, in the log, after this many discs.
+SETTLE_SAY_EVERY = 1000
+
+
+def disc_of(discs_folder: Path, file_name: str,
+            elsewhere: Sequence[Path] = ()) -> Path | None:
+    """v1.0.317 (24 December: the answers to 90,050 discs of the CD
+    collection were never taken - the disc was looked for beside the
+    karaoke discs only): the disc itself, beside the discs, in the other
+    folders given (the collection), else where the library has it."""
+    for folder in (discs_folder, *elsewhere):
+        if folder is None:
+            continue
+        path = Path(folder) / file_name
+        try:
+            if path.is_file():
+                return path
+        except OSError:
+            continue
+    try:
+        from . import song_store
+
+        db = song_store.connect()
+        row = db.execute(
+            "SELECT path FROM file WHERE name=? AND kind='cdg' AND "
+            "status='present' LIMIT 1", (file_name,)).fetchone() \
+            if db is not None else None
+    except Exception:  # noqa: BLE001 - the library is a help
+        row = None
+    if row and row[0]:
+        path = Path(str(row[0]))
+        try:
+            if path.is_file():
+                return path
+        except OSError:
+            return None
+    return None
+
+
+def places_there(folders: Sequence[Path]) -> list[Path]:
+    out = []
+    for folder in folders:
+        try:
+            if folder is not None and Path(folder).is_dir():
+                out.append(Path(folder))
+        except OSError:
+            pass
+    return out
+
+
+#: v1.0.321 (the owner, 24 December: the server started again for its
+#: updates - five minutes later once more, four times, as elsewhere).
+STORAGE_AGAIN_S = 300.0
+STORAGE_TRIES = 4
+
+
+def storage_back(places: Sequence[Path], cancelled=lambda: False,
+                 sleep=time.sleep) -> bool:
+    """Waits for the storage: every :data:`STORAGE_AGAIN_S` a look,
+    :data:`STORAGE_TRIES` times."""
+    for number in range(STORAGE_TRIES):
+        logger.info(t("log_storage_waits"), number + 1, STORAGE_TRIES)
+        until = time.monotonic() + STORAGE_AGAIN_S
+        while time.monotonic() < until:
+            if cancelled():
+                return False
+            sleep(5.0)
+        if len(places_there(places)) == len(places):
+            return True
+    return False
+
+
 def settle_answers(discs_folder: Path, cancelled=lambda: False,
-                   skip=frozenset()) -> dict:
+                   skip=frozenset(), elsewhere: Sequence[Path] = (),
+                   say=None, waiting: list | None = None) -> dict:
     """v1.0.149 (the owner, 17 November: "Zorg dat het opschiet"): the
     answers that came after a disc's last pass taken at once, from its
     kept reading - nothing read again. What is complete now goes to
@@ -1638,40 +1759,103 @@ def settle_answers(discs_folder: Path, cancelled=lambda: False,
     from . import cdg_done, cdg_text, open_words
 
     tools = Path(discs_folder).parent.parent
-    out = {"discs": 0, "words": 0, "complete": 0, "moved": 0}
+    out = {"discs": 0, "words": 0, "complete": 0, "moved": 0,
+           "unreadable": 0, "no_disc": 0, "no_reading": 0}
+    seen = 0
     complete = []
-    waiting = open_words.waiting_answers(tools, open_words.CD)
+    # v1.0.319: as the computer of the storage found them, when it did
+    scanned = waiting is not None
+    if waiting is None:
+        waiting = open_words.waiting_answers(tools, open_words.CD)
+    # v1.0.316: what was taken is written down as it goes - a stop
+    # (C.9) no longer means all of it again
+    ledger = open_words.settled_ledger(tools)
+    taken: list = []
     # v1.0.164: the discs C.10 read again whose reading did not take what
     # the readers saw yet
     names, _doubts = readers_seen(discs_folder)
+    # v1.0.321 (24 December: the storage was out of reach for five minutes
+    # and some 6000 discs were passed as not found): gone meanwhile - what
+    # is left waits for the next look
+    places = places_there((discs_folder, *elsewhere))
+
+    def storage_gone() -> bool:
+        return len(places_there(places)) < len(places)
     if names:
+        had = set(waiting)
         waiting = list(waiting) + [
             Path(name).stem for name in sorted(names)
             if (Path(discs_folder) / name).is_file()
-            and Path(name).stem not in set(waiting)
+            and Path(name).stem not in had
             and not _readers_done(cdg_text.raw(
                 discs_folder, Path(discs_folder) / name))]
-    for name in waiting:
+    # v1.0.327: and discs whose lyrics two sites agree on, a part each time
+    from . import leading_lyrics
+
+    by_sites = leading_lyrics.waiting_discs(discs_folder, waiting)
+    out["by_sites"] = out["complete_collection"] = 0
+    waiting, by_sites = list(waiting) + by_sites, set(by_sites)
+    todo = collections.deque(waiting)
+    while todo:
+        name = todo.popleft()
         if cancelled():
             break
+        if len(taken) >= SETTLE_KEEP_EVERY:
+            ledger = open_words.mark_settled(tools, open_words.CD, taken,
+                                             ledger)
+            taken = []
         # v1.0.260: a disc a round holds now is left for its pass
         lower = str(name).lower()
         if skip and any(lower.startswith(held) for held in skip):
             continue
+        if say is not None and seen and seen % SETTLE_SAY_EVERY == 0:
+            say(seen, len(waiting), out)
+        seen += 1
         # v1.0.219: the reading from the register
         data = cdg_text.raw(discs_folder, Path(discs_folder) /
                             (name + ".cdg"))
-        try:
-            disc = Path(discs_folder) / str(data.get("file") or "")
-            if not data.get("file") or not disc.is_file():
-                continue
-        except (OSError, AttributeError):
+        if not isinstance(data, dict) or not data.get("file"):
+            if storage_gone():
+                if storage_back(places, cancelled):
+                    todo.appendleft(name)
+                    seen -= 1
+                    continue
+                out["storage_gone"] = len(waiting) - seen + 1
+                break
+            out["no_reading"] += 1
+            taken.append(name)
             continue
+        # v1.0.317: the disc where it is (the collection too); one not
+        # found is not written down as taken - it is tried again
+        disc = disc_of(discs_folder, str(data["file"]), elsewhere)
+        if disc is None:
+            if storage_gone():
+                if storage_back(places, cancelled):
+                    todo.appendleft(name)
+                    seen -= 1
+                    continue
+                out["storage_gone"] = len(waiting) - seen + 1
+                break
+            out["no_disc"] += 1
+            continue
+        taken.append(name)
         song, numbers = data.get("song"), data.get("compare")
         if not isinstance(song, dict) or not isinstance(numbers, dict):
             continue
         marked = bool(numbers.get("readers_done"))
-        settled = with_task(discs_folder, disc, song, numbers, {})
+        was = numbers.get("complete") == "yes" and \
+            disc.parent != Path(discs_folder)
+        row: dict = {}
+        settled = with_task(discs_folder, disc, song, numbers, row)
+        out["unreadable"] += row.get("unreadable") == "yes"
+        if not settled and storage_gone():
+            taken.pop()
+            if storage_back(places, cancelled):
+                todo.appendleft(name)
+                seen -= 1
+                continue
+            out["storage_gone"] = len(waiting) - seen + 1
+            break
         if not settled and marked:
             continue
         try:
@@ -1684,12 +1868,22 @@ def settle_answers(discs_folder: Path, cancelled=lambda: False,
             continue
         out["discs"] += 1
         out["words"] += settled
-        if numbers.get("complete") == "yes":
-            complete.append({"file": disc.name, "complete": "yes"})
+        out["by_sites"] += int(numbers.get("sites_words") or 0) \
+            if name in by_sites else 0
+        if numbers.get("complete") == "yes" and not was:
+            if disc.parent == Path(discs_folder):
+                complete.append({"file": disc.name, "complete": "yes"})
+            else:
+                # v1.0.329: those of the collection stay where they are
+                out["complete_collection"] += 1
+    if taken:
+        open_words.mark_settled(tools, open_words.CD, taken, ledger)
     out["complete"] = len(complete)
+    if complete and storage_gone():
+        storage_back(places, cancelled)
     if complete:
         out["moved"] = len(cdg_done.move_complete(discs_folder, complete))
-    if waiting:
+    if waiting and not scanned:
         # what the second reviewers take next, without what was settled
         # (v1.0.194: beside the work, at most once an hour)
         open_words.second_order_later(tools)
@@ -1744,8 +1938,9 @@ def run_finish_round(job: dict, queue, stop) -> dict:
     program to keep."""
     import time
 
-    from . import cdg_glyphs, cdg_truth
+    from . import cdg_glyphs, cdg_truth, site_pace
 
+    site_pace.use(getattr(queue, "root", None))
     began = time.monotonic()
     payload = job["payload"]
     table = cdg_glyphs.Table.load(queue.root / payload["table"])
@@ -1771,6 +1966,13 @@ def run_finish_round(job: dict, queue, stop) -> dict:
                 encoding="utf-8")
             done.append(f"{number}.json")
         except Exception as exc:  # noqa: BLE001 - one disc, not the round
+            # v1.0.290: the round's files gone (its pass was withdrawn):
+            # once said, the rest is not tried (20 messages on Pav)
+            if not out.is_dir() or not (queue.root / item["file"]).parent \
+                    .is_dir():
+                logger.warning(t("log_cdg_finish_gone"), job["id"])
+                return {"failed": t("log_cdg_finish_gone") % job["id"],
+                        "seconds": round(time.monotonic() - began, 1)}
             logger.warning(t("log_cdg_finish_failed"), item.get("name"),
                            str(exc)[:200])
     if payload["discs"] and not done:
@@ -1812,6 +2014,11 @@ def withdraw_finish_rounds(queue, base: Path, keep=frozenset()) -> int:
     for path in list(queue.claimed.glob("*.json")) + \
             [queue.jobs / f"{jid}.json" for jid in keep]:
         job = work_queue._read_json(path)
+        # v1.0.290 (15 December: Pav's round of the pass of 14:24 lost its
+        # files while it worked on it): a claim keeps its round under
+        # "job"
+        if isinstance(job, dict) and isinstance(job.get("job"), dict):
+            job = job["job"]
         if isinstance(job, dict) and job.get("kind") == FINISH_KIND:
             folder = str((job.get("payload") or {}).get("folder") or "")
             table = str((job.get("payload") or {}).get("table") or "")

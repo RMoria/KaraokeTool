@@ -168,10 +168,12 @@ def probe(path: Path) -> AudioProperties:
     return properties
 
 
-def convert_to_wav(source: Path, target: Path) -> Path:
+def convert_to_wav(source: Path, target: Path, sample_rate: int = 0,
+                   channels: int = 0) -> Path:
     """Convert an audio file to 16-bit PCM wav.
 
-    Sample rate and channels stay the same as the source.
+    Sample rate and channels stay the same as the source, unless given
+    (v1.0.295: the listeners of E.25 hear 16 kHz mono).
 
     Args:
         source: Source file (e.g. mp3).
@@ -184,8 +186,10 @@ def convert_to_wav(source: Path, target: Path) -> Path:
         FfmpegError: If ffmpeg is missing or the conversion fails.
     """
     target.parent.mkdir(parents=True, exist_ok=True)
+    more = (["-ar", str(sample_rate)] if sample_rate else []) + \
+        (["-ac", str(channels)] if channels else [])
     _run([_tool("ffmpeg"), "-y", "-v", "error", "-i", str(source),
-          "-acodec", "pcm_s16le", str(target)])
+          "-acodec", "pcm_s16le"] + more + [str(target)])
     logger.info(t("log_converted_wav"), source.name, target.name)
     return target
 

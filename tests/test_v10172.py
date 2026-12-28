@@ -84,6 +84,12 @@ def test_the_window_knows_a_test_only_the_new_code_has(monkeypatch) -> None:
 
 
 def test_a_child_lists_the_tests_of_its_code() -> None:
+    import os as _os
+
+    import pytest as _pytest
+
+    if _os.environ.get("KT_NO_PRIVATE"):
+        _pytest.skip("v1.0.271: the KaraFun tests are private")
     from modules import test_child
 
     codes = {item["code"] for item in test_child.list_actions()}

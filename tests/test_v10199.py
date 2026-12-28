@@ -6,7 +6,7 @@ import csv
 import json
 import types
 
-from modules import karafun_check, video_lyrics
+from modules import video_check, video_lyrics
 
 
 def _line(text, at):
@@ -15,19 +15,19 @@ def _line(text, at):
 
 def test_two_readers_that_agree_confirm_a_word() -> None:
     read = video_lyrics.VideoLyrics("v", 60, [_line("zwartepiet danst", 10)])
-    alone = karafun_check.check(read, None, frozenset(), vote=False)
+    alone = video_check.check(read, None, frozenset(), vote=False)
     words = alone["lines"][0]["words"]
     assert not any(word.get("confirmed") for word in words)
-    both = karafun_check.check(read, None, frozenset(), vote=False,
+    both = video_check.check(read, None, frozenset(), vote=False,
                                readers={"10.0": ["zwartepiet", "danst"]})
     sources = [word.get("confirmed") for word in both["lines"][0]["words"]]
     assert sources == ["readers", "readers"]
     # a word of two letters is not enough
     short = video_lyrics.VideoLyrics("v", 60, [_line("ab cd", 10)])
-    found = karafun_check.check(short, None, frozenset(), vote=False,
+    found = video_check.check(short, None, frozenset(), vote=False,
                                 readers={"10.0": ["ab", "cd"]})
     assert not any(w.get("confirmed") for w in found["lines"][0]["words"])
-    assert karafun_check.FINISH_VERSION == "9"
+    assert video_check.FINISH_VERSION == "9"
 
 
 def test_only_the_cds_of_the_songs_asked_for(tmp_path) -> None:
@@ -41,9 +41,9 @@ def test_only_the_cds_of_the_songs_asked_for(tmp_path) -> None:
         (kept / f"{stem}.json").write_text(json.dumps({"song": {"lines": [
             {"words": [{"text": "x", "exact": True}]}]}}))
     wanted = {counterpart_check._names("Abba - Sos")[0]}
-    found = karafun_check.cd_index(videos, wanted)
+    found = video_check.cd_index(videos, wanted)
     assert list(found) == list(wanted)
-    got = karafun_check.cd_lines(str(videos), ["Abba - Sos"])
+    got = video_check.cd_lines(str(videos), ["Abba - Sos"])
     assert list(got["cds"]) == list(wanted)
     from modules import storage_host
 
@@ -61,7 +61,7 @@ def test_what_holds_a_video_is_in_the_register(tmp_path) -> None:
             {"video": "c.mp4", "reference_lines": 9, "coverage": 100}]
     review = [["c.mp4", 1, "1.0", "x", "y", "differs"],
               ["c.mp4", 2, "2.0", "x", "x", "unconfirmed"]]
-    assert karafun_check.register(context, rows, review) == 3
+    assert video_check.register(context, rows, review) == 3
     db = song_db.connect(song_db.path_of(context.paths.config_dir))
     assert song_db.reasons(db, song_db.KARAFUN) == {
         "": 1, "no_lyrics": 1, "differs": 1}
@@ -105,7 +105,7 @@ def test_k13_chooses_once_and_measures(monkeypatch, tmp_path) -> None:
     from modules import video_trial, work_queue
 
     videos = tmp_path / "v"
-    place = karafun_check.check_folder(videos)
+    place = video_check.check_folder(videos)
     place.mkdir(parents=True)
     with (place / "overzicht.csv").open("w", encoding="utf-8-sig",
                                         newline="") as handle:
@@ -119,7 +119,7 @@ def test_k13_chooses_once_and_measures(monkeypatch, tmp_path) -> None:
     for key, found in (("a.mp4", _finish()), ("b.mp4", _finish()),
                        ("c.mp4", _finish(estimated=True)),
                        ("d.mp4", _finish(lines=3))):
-        karafun_check.keep_finish(queue, key, found)       # v1.0.219
+        video_check.keep_finish(queue, key, found)       # v1.0.219
     config = tmp_path / "config"
     config.mkdir()
     context = types.SimpleNamespace(paths=types.SimpleNamespace(
@@ -130,7 +130,7 @@ def test_k13_chooses_once_and_measures(monkeypatch, tmp_path) -> None:
     # K.1 now reads one word otherwise: the measure says it
     worse = _finish()
     worse["lines"][0]["words"][0]["text"] = "other"
-    karafun_check.keep_finish(queue, "a.mp4", worse)
+    video_check.keep_finish(queue, "a.mp4", worse)
     ky.run(context, lambda *a: None, lambda: False)
     with (place / ky.HISTORY).open(encoding="utf-8-sig") as handle:
         history = list(csv.DictReader(handle, delimiter=";"))
@@ -139,6 +139,12 @@ def test_k13_chooses_once_and_measures(monkeypatch, tmp_path) -> None:
 
 
 def test_k13_is_a_test_in_its_own_process() -> None:
+    import os as _os
+
+    import pytest as _pytest
+
+    if _os.environ.get("KT_NO_PRIVATE"):
+        _pytest.skip("v1.0.271: the KaraFun tests are private")
     from modules import experiments, test_child
 
     assert "K.13" in [action.code for action in experiments.actions()]

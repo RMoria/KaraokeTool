@@ -37,6 +37,9 @@ JOB_KIND = "storage_task"
 #: The host has this long to take the round; then the program does it.
 #: v1.0.204 (the owner, 3 December: "maak de time-out ook langer"):
 #: 30 minutes (was 10) ...
+#: v1.0.279: tasks that only read (asked again after a restart).
+NO_HOLD = frozenset({"lib_listing", "k_listing", "k1_cd_lines",
+                     "set_hf_token", "parts_check", "settle_scan"})
 WAIT_TAKEN_S = 1800.0
 #: v1.0.198: ... and while it is there (busy with a round), this long
 #: (v1.0.204: 3 hours, was 1).
@@ -94,19 +97,19 @@ def _paths(value, change):
 
 
 def _tasks() -> dict:
-    from . import (case_rules, cd_collection, db_import,
+    from . import (aside_home, case_rules, cd_collection, db_import,
                    download_route, helper_cards, helper_script,
-                   storage_login,
-                   karafun_check, library)
+                   helper_parts, hf_login, open_words, storage_login,
+                   video_check, library, stems_done)
 
     # v1.0.198: the listing of the collection, and what is new in it
     # looked at (the register, modules.song_db)
     return {"c11_listing": cd_collection.listing,
             "c11_check": cd_collection.check,
             # v1.0.199: the CD lines of the KaraFun songs (K.1)
-            "k1_cd_lines": karafun_check.cd_lines,
+            "k1_cd_lines": video_check.cd_lines,
             # v1.0.201: the listing of the videos (K.1 and the other K)
-            "k_listing": karafun_check.listing,
+            "k_listing": video_check.listing,
             # v1.0.206: the capitals of the songs at 100 % (C.14)
             "c14_scan": case_rules.scan, "c14_fix": case_rules.fix,
             "c14_restore": case_rules.restore,
@@ -121,6 +124,16 @@ def _tasks() -> dict:
             "set_aside": db_import.set_aside,
             # v1.0.224: the login of the shares, sealed (M.7)
             "set_login": storage_login.set_login,
+            # v1.0.281: the Hugging Face token for murmel, sealed (M.16)
+            "set_hf_token": hf_login.set_hf_token,
+            # v1.0.317: the parts of the helper, tried a little (M.17)
+            "parts_check": helper_parts.check,
+            # v1.0.319: the answers waiting, looked up where they lie
+            "settle_scan": open_words.scan,
+            # v1.0.321: the stems of the songs at 100 % (M.19)
+            "stems_done": stems_done.clear,
+            # v1.0.335: what was put aside, to the root of the storage (M.20)
+            "aside_home": aside_home.gather,
             # v1.0.209: downloads past a day limit (M.4), on any helper
             "net_ip": download_route.net_ip,
             "dl_youtube": download_route.dl_youtube}
@@ -129,7 +142,9 @@ def _tasks() -> dict:
 TASKS = ("c11_listing", "c11_check", "k1_cd_lines",
          "k_listing", "c14_scan", "c14_fix", "net_ip", "dl_youtube",
          "c14_restore", "script", "card_facts",
-         "lib_listing", "pack_readings", "set_aside", "set_login")
+         "lib_listing", "pack_readings", "set_aside", "set_login",
+         "set_hf_token", "parts_check", "settle_scan", "stems_done",
+         "aside_home")
 #: v1.0.209: tasks that leave files in the round's folder (``out``).
 OUT_TASKS = ("dl_youtube",)
 
@@ -247,7 +262,8 @@ def release(queue, host: str) -> None:
 
 
 def ask(context, task: str, args: dict, cancelled, code: str,
-        wait_taken_s: float = WAIT_TAKEN_S, now=time.monotonic):
+        wait_taken_s: float = WAIT_TAKEN_S, now=time.monotonic,
+        busy_wait_s: float = BUSY_WAIT_S, keep_free: bool = True):
     """The task done by the host; ``None`` when there is none or it did
     not take it in time (the program then does it itself)."""
     from . import __version__, test_board, work_queue
@@ -265,6 +281,11 @@ def ask(context, task: str, args: dict, cancelled, code: str,
            # Pav takes only its own tasks, as the storage's): taken also
            # while Pav is kept for one test
            "exclusive": True,
+           # v1.0.340: it brings its own code, so the helper of before does
+           # it too (27 December: Pav had two hours of the language model
+           # left before it could renew itself, and all the work on the
+           # storage waited for that)
+           "helper": work_queue.FIRST_OWN_HELPER,
            "payload": {"task": task, "args": args, "share": found["share"],
                        "local": found["local"]}}
     answer: dict = {}
@@ -285,7 +306,9 @@ def ask(context, task: str, args: dict, cancelled, code: str,
         if cancelled():
             return True
         # v1.0.204: the host keeps free for the task until it took it
-        if not taken() and now() - reserved[0] >= RESERVE_S:
+        # (v1.0.320: ``keep_free`` False - a small look holds nothing up)
+        if keep_free and not taken() and \
+                now() - reserved[0] >= RESERVE_S:
             reserved[0] = now()
             try:
                 reserve(queue, found["host"], job["id"])
@@ -308,7 +331,7 @@ def ask(context, task: str, args: dict, cancelled, code: str,
         # pass, 15 minutes, and the laptop listed the collection itself
         # for hours): a host that is there and busy is waited for, up to
         # BUSY_WAIT_S; only one that is away is done without
-        return not host_alive() or now() - began > BUSY_WAIT_S
+        return not host_alive() or now() - began > busy_wait_s
 
     alive_at = [-1e9, False]
 
@@ -327,10 +350,17 @@ def ask(context, task: str, args: dict, cancelled, code: str,
         return alive_at[1]
 
     # v1.0.198: an update waits for such a task (modules.update_hold)
+    import contextlib
+
     from . import update_hold
 
-    with update_hold.hold(queue.root / "commands", code,
-                          t("storage_task_hold").format(task=task)):
+    # v1.0.279 (14 December: updates waited hours for M.5's listing and
+    # V.1's lists while Pav did the language model): a task that only
+    # reads and is asked again after a restart holds no update
+    holding = contextlib.nullcontext() if task in NO_HOLD else \
+        update_hold.hold(queue.root / "commands", code,
+                         t("storage_task_hold").format(task=task))
+    with holding:
         try:
             work_queue.run_jobs(queue, [job], version,
                                 {JOB_KIND: run_round},

@@ -21,10 +21,3 @@ def test_a_c16_round_stays_under_the_scripts_limit() -> None:
 
     # 1.1 s a word and the model fetched: well under the limit
     assert llm_rounds.OPEN_MOST * 1.1 + 1800 < helper_script.TIMEOUT_S
-
-
-def test_a_kept_computer_takes_its_own_tasks_in_one_lane() -> None:
-    source = (Path(__file__).resolve().parents[1] / "tools" /
-              "helper.py").read_text(encoding="utf-8")
-    assert "_own_task_waiting(queue)" in source
-    assert 'job.get("class") != "storage:script"' in source

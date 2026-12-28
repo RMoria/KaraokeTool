@@ -19,7 +19,8 @@ window is busy and with what, so it can be read from afar.
 
 v1.0.57 (B775): ``restart.json`` (any content) restarts the program, so
 that an update takes effect from afar too. Only when the window runs
-nothing (else the file waits): it starts the program anew the way
+nothing (else the file waits; v1.0.294: ``{"now": true}`` restarts at
+once, the tests pause and go on in the new window): it starts the program anew the way
 ``KaraokeToolGUI.bat`` does - that file itself, so a changed setup is
 installed first - writes ``restart.done.json`` and closes. The new
 window writes its status (with its version) at once. A ``start.json``
@@ -227,6 +228,11 @@ def write_status(logs_dir: Path, folder: Path, busy: bool) -> None:
         board = [{key: entry.get(key) for key in (
             "code", "state", "phase", "done", "total", "left_s", "run")}
             for entry in test_board.snapshot()]
+        # v1.0.321: the time the board shows, also of a test that says none
+        for row, entry in zip(board, test_board.snapshot()):
+            if row["state"] == test_board.RUNNING and \
+                    row["left_s"] is None and row["code"] == entry["code"]:
+                row["left_s"] = round(test_board.estimate(entry)[0])
         holds = update_hold.holding(folder)
         install = bool(work_queue.INSTALL_WAITING)
     except Exception:  # noqa: BLE001 - only a look
@@ -237,7 +243,9 @@ def write_status(logs_dir: Path, folder: Path, busy: bool) -> None:
             "version": __version__,
             "tests": (running or {}).get("codes") if busy else [],
             "board": board, "update_waits_for": holds,
-            "update_waiting": install})
+            "update_waiting": install,
+            # v1.0.299: everything pauses until this moment (0: no pause)
+            "paused_until": _pause_end(folder)})
     except OSError:
         # v1.0.110 (3 November, 11 times "Opdrachtbestand niet gelezen"):
         # the status is held a moment (the web site sends it on); it is
@@ -270,9 +278,13 @@ def look(window, folder: Path) -> None:
         close_when_done(window, folder, busy)
         return                       # a start waits for the next start
     if (folder / RESTART).exists():
-        if not busy:
+        # v1.0.294 (the owner, 17 December: restart while tests run): with
+        # "now" it restarts at once - the tests pause and go on in the new
+        # window, as at an update
+        if not busy or _wants_now(folder / RESTART):
             restart(window, folder)
         return                       # a start waits for the new window
+    pause_command(window, folder)
     path = folder / COMMAND
     take_next(folder)
     if not version_reached(path):
@@ -295,6 +307,7 @@ def look(window, folder: Path) -> None:
             return                               # waits, as before
         first = bool(_raw_first(path))
         added = add(command["tests"], first=first)
+        remember(window, added, first)
         _write(folder / ANSWER, {
             "at": time.strftime("%Y-%m-%d %H:%M:%S"), "added": added,
             "first": first, "unknown": [code for code in command["tests"]
@@ -306,6 +319,13 @@ def look(window, folder: Path) -> None:
     window._remote_local = command["local"]
     started = window.start_tests_by_code(command["tests"], command["scope"],
                                          command["remeasure"])
+    busy_now = getattr(window, "tests_busy", None)
+    if not started and busy_now is not None and busy_now():
+        # v1.0.296: the last test was still ending - put in line instead
+        # of thrown away
+        add = getattr(window, "add_tests_by_code", None)
+        if add is not None:
+            started = add(command["tests"], first=False)
     unknown = [code for code in command["tests"] if code not in started]
     _write(folder / ANSWER, {
         "at": time.strftime("%Y-%m-%d %H:%M:%S"), "started": started,
@@ -313,6 +333,68 @@ def look(window, folder: Path) -> None:
         "remeasure": command["remeasure"], "local": command["local"]})
     done_with(path)
     logger.info(t("log_remote_started"), ", ".join(started) or "-")
+
+
+def remember(window, codes, first: bool = False) -> None:
+    """v1.0.320 (24 December: C.16 put in line at 10:25 was gone after the
+    update of 10:54 - it waited in memory only): on record at once, so a
+    restart begins it too."""
+    from modules import test_panel
+
+    try:
+        logs_dir = window._context.paths.logs_dir
+        for code in codes:
+            test_panel.add_running(logs_dir, code, first=first)
+    except Exception:  # noqa: BLE001 - a help, never the start file
+        logger.debug("remember", exc_info=True)
+
+
+#: v1.0.299: a pause of everything from afar (``{"minutes": 60}``), and
+#: its end.
+PAUSE = "pause.json"
+RESUME = "resume.json"
+
+
+def _pause_end(folder: Path) -> str:
+    from modules import work_queue
+
+    try:
+        until = work_queue.Queue(Path(folder).parent).paused_until()
+    except Exception:  # noqa: BLE001 - only a look
+        return ""
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(until)) \
+        if until else ""
+
+
+def pause_command(window, folder: Path) -> str:
+    """``pause.json`` / ``resume.json`` in the command folder: everything
+    pauses for the minutes asked (default 60), or goes on now. What was
+    done (``"pause"``, ``"resume"`` or ``""``)."""
+    from modules import work_queue
+
+    if not (folder / RESUME).exists() and not (folder / PAUSE).exists():
+        return ""
+    queue = work_queue.queue_for(window._context).ensure()
+    done = ""
+    if (folder / RESUME).exists():
+        queue.resume_all()
+        done_with(folder / RESUME)
+        (folder / PAUSE).unlink(missing_ok=True)
+        logger.info(t("log_pause_over"))
+        return "resume"
+    if (folder / PAUSE).exists():
+        try:
+            minutes = float(json.loads((folder / PAUSE).read_text(
+                encoding="utf-8")).get("minutes") or
+                work_queue.PAUSE_DEFAULT_MIN)
+        except (OSError, ValueError, AttributeError, TypeError):
+            minutes = float(work_queue.PAUSE_DEFAULT_MIN)
+        until = queue.pause_all(minutes)
+        done_with(folder / PAUSE)
+        logger.info(t("log_pause_all"), round(minutes),
+                    time.strftime("%H:%M", time.localtime(until)))
+        done = "pause"
+    return done
 
 
 def app_folder() -> Path:
@@ -332,6 +414,14 @@ def launch_command(folder: Path | None = None) -> list[str]:
     if proc.is_windows():
         return ["cmd.exe", "/c", str(folder / "KaraokeToolGUI.bat")]
     return [sys.executable, str(folder / "KaraokeTool.py")]
+
+
+def _wants_now(path: Path) -> bool:
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(found, dict) and bool(found.get("now"))
 
 
 def restart(window, folder: Path) -> bool:

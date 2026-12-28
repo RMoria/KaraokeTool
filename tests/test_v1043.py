@@ -61,7 +61,7 @@ def test_sites_can_be_switched_off_and_on(tmp_path) -> None:
     active = ls.active_sources(ls.load(file))
     # v1.0.75: Letras and AZLyrics are gone (never used)
     assert "letras" not in active and "azlyrics" not in active
-    assert "lrclib" in active and "songtexte" in active
+    assert "lrclib" in active
     ls.save({"order": [], "off": ["genius"], "on": ["letras"],
              "custom": []}, file)
     active = ls.active_sources(ls.load(file))

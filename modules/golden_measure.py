@@ -104,18 +104,18 @@ def _disc_lines(videos_folder: Path, name: str) -> list[tuple[float, str]]:
 
 def _video_lines(context, videos_folder: Path, name: str
                  ) -> list[tuple[float, str]]:
-    from . import karafun_check, video_trial, work_queue
+    from . import video_check, video_trial, work_queue
 
     lines = None
     queue = work_queue.queue_for(context)
-    for video in karafun_check.karafun_videos(videos_folder):
+    for video in video_check.karafun_videos(videos_folder):
         if video.stem == name:
             key = video_trial.video_key(videos_folder, video)
-            lines = (karafun_check.finish_of(queue, key) or {}).get("lines")
+            lines = (video_check.finish_of(queue, key) or {}).get("lines")
             break
     if lines is None:
         try:
-            lines = json.loads((karafun_check.read_folder(videos_folder) /
+            lines = json.loads((video_check.read_folder(videos_folder) /
                                 (name + ".timing.json")).read_text(
                 encoding="utf-8")).get("lines") or []
         except (OSError, ValueError):

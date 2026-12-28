@@ -38,6 +38,7 @@ import numpy as np
 
 from . import cdg, proc
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -460,11 +461,10 @@ def _render_smooth(executable, data, parts, backdrop, intro, intro_end,
 def _render_xbr(executable, data, parts, backdrop, intro, intro_end, look,
                 audio_path, scratch, duration, progress, stop,
                 shift: int = 0):
-    import tempfile
 
     x0, y0, x1, y1 = SAFE
     lh = look.height - 2 * MARGIN * look.height // 720
-    with tempfile.TemporaryDirectory(prefix="kt_cdg_") as folder:
+    with temp_tidy.work_dir("kt_cdg_") as folder:
         back_path = Path(folder) / "back.png"
         intro_path = Path(folder) / "intro.png"
         backdrop.save(back_path)

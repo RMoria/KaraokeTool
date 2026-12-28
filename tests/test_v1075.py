@@ -989,6 +989,7 @@ def test_keeping_does_not_wait_for_the_index(tmp_path, monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(rs, "write_index", lambda base=None: calls.append(1))
     monkeypatch.setattr(rs, "tidy", lambda *a, **k: 0)
+    monkeypatch.setattr(rs, "_alone", rs.tidy_and_index)
     monkeypatch.setattr(rs, "say_if_low", lambda *a, **k: None)
     monkeypatch.setattr(rs, "_INDEX", {"dirty": False, "at": 0.0,
                                        "busy": False})

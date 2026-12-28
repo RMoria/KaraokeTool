@@ -437,32 +437,68 @@ def system_cpu_times() -> tuple[float, float] | None:
         return None
 
 
+def _memory_status():
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+    status = Status()
+    status.dwLength = ctypes.sizeof(Status)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(  # type: ignore[attr-defined]
+            ctypes.byref(status)):
+        return None
+    return status
+
+
 def total_ram_gb() -> float | None:
     """v1.0.59 (B781): the computer's physical memory in GB, ``None``
     when unknown."""
     try:
         if is_windows():
-            import ctypes
-
-            class Status(ctypes.Structure):
-                _fields_ = [("dwLength", ctypes.c_ulong),
-                            ("dwMemoryLoad", ctypes.c_ulong),
-                            ("ullTotalPhys", ctypes.c_ulonglong),
-                            ("ullAvailPhys", ctypes.c_ulonglong),
-                            ("ullTotalPageFile", ctypes.c_ulonglong),
-                            ("ullAvailPageFile", ctypes.c_ulonglong),
-                            ("ullTotalVirtual", ctypes.c_ulonglong),
-                            ("ullAvailVirtual", ctypes.c_ulonglong),
-                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-
-            status = Status()
-            status.dwLength = ctypes.sizeof(Status)
-            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(  # type: ignore[attr-defined]
-                    ctypes.byref(status)):
-                return None
-            return status.ullTotalPhys / 1024 ** 3
+            status = _memory_status()
+            return None if status is None else \
+                status.ullTotalPhys / 1024 ** 3
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") \
             / 1024 ** 3
+    except Exception:  # noqa: BLE001 - a measure, never a failure
+        return None
+
+
+def free_ram_mb() -> float | None:
+    """v1.0.332: the physical memory free now (MB), ``None`` when
+    unknown."""
+    try:
+        if is_windows():
+            status = _memory_status()
+            return None if status is None else \
+                status.ullAvailPhys / 1024 ** 2
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return float(line.split()[1]) / 1024
+    except Exception:  # noqa: BLE001 - a measure, never a failure
+        pass
+    return None
+
+
+def asked_ram() -> float | None:
+    """v1.0.336: how many times the physical memory all programs together
+    asked for (1.0: all of it; what is over stands on the disk), ``None``
+    when unknown."""
+    try:
+        status = _memory_status() if is_windows() else None
+        if status is None or not status.ullTotalPhys:
+            return None
+        return (status.ullTotalPageFile - status.ullAvailPageFile) / \
+            status.ullTotalPhys
     except Exception:  # noqa: BLE001 - a measure, never a failure
         return None
 
@@ -593,6 +629,21 @@ def ram_capabilities(total_gb: float | None = None) -> set[str]:
     if total is None:
         return {f"ram{n}" for n in RAM_STEPS}
     return {f"ram{n}" for n in RAM_STEPS if n <= total + 0.5}
+
+
+#: v1.0.301 (the owner, 19 December: on MiniPC3 many C.19 rounds failed
+#: - Demucs on a whole song does not fit 8 GB beside the system): a round
+#: that separates a whole song asks this much at least.
+SEPARATION_LEAST_GB = 10
+
+
+def at_least(need: str, gb: int = SEPARATION_LEAST_GB) -> str:
+    """``need`` (``ram<n>``) raised to ``ram<gb>`` when it is less."""
+    try:
+        have = int(str(need)[3:])
+    except ValueError:
+        return f"ram{gb}"
+    return need if have >= gb else f"ram{gb}"
 
 
 def ram_need(peak_mb: float | None) -> str:

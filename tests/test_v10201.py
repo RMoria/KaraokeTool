@@ -121,7 +121,7 @@ def test_commands_are_taken_away_not_kept() -> None:
 
 
 def test_k6_takes_its_videos_from_the_register(tmp_path, monkeypatch):
-    from modules import karafun_check, song_db
+    from modules import video_check, song_db
     from modules import video_parseq_check as k6
 
     config = tmp_path / "config"
@@ -135,10 +135,10 @@ def test_k6_takes_its_videos_from_the_register(tmp_path, monkeypatch):
     def no_listing(*args, **kwargs):
         raise AssertionError("listed the storage")
 
-    monkeypatch.setattr(karafun_check, "karafun_videos", no_listing)
+    monkeypatch.setattr(video_check, "karafun_videos", no_listing)
     queue = SimpleNamespace(root=tmp_path / "q")
     seen = []
-    monkeypatch.setattr(karafun_check, "_kept_path",
+    monkeypatch.setattr(video_check, "_kept_path",
                         lambda queue, key: seen.append(key) or
                         tmp_path / "none.json")
     assert k6.rest_videos(queue, tmp_path / "videos", context=context) == {}
@@ -146,22 +146,22 @@ def test_k6_takes_its_videos_from_the_register(tmp_path, monkeypatch):
 
 
 def test_the_listing_is_a_task_of_the_storage(tmp_path, monkeypatch):
-    from modules import karafun_check, storage_host
+    from modules import video_check, storage_host
 
     assert "k_listing" in storage_host.TASKS
     (tmp_path / "karafun" / "x").mkdir(parents=True)
     (tmp_path / "karafun" / "x" / "a.mp4").write_bytes(b"0")
     (tmp_path / "other.mp4").write_bytes(b"0")
-    assert sorted(karafun_check.listing(str(tmp_path))["keys"]) == [
+    assert sorted(video_check.listing(str(tmp_path))["keys"]) == [
         "karafun/x/a.mp4", "other.mp4"]
     asked = []
     monkeypatch.setattr(storage_host, "ask", lambda context, task, args,
                         cancelled, code: asked.append(task) or
                         {"keys": ["karafun/x/a.mp4", "other.mp4"]})
-    found = karafun_check.karafun_videos(tmp_path, context=object())
+    found = video_check.karafun_videos(tmp_path, context=object())
     assert asked == ["k_listing"]
     assert found == [tmp_path / "karafun" / "x" / "a.mp4"]
     # no computer of the storage: the program lists itself
     monkeypatch.setattr(storage_host, "ask", lambda *a, **k: None)
-    assert karafun_check.karafun_videos(tmp_path, context=object()) == [
+    assert video_check.karafun_videos(tmp_path, context=object()) == [
         tmp_path / "karafun" / "x" / "a.mp4"]

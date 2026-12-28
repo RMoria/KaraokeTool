@@ -45,19 +45,23 @@ from pathlib import Path
 from typing import Sequence
 
 from .translations import t
+from . import temp_tidy
 
 CODE = "E.10"
 JOB_KIND = "murmel_round"
-#: The computers that take its rounds (as E.9).
-#: v1.0.113: EDE too (it has a Hugging Face token now).
-HOSTS = "MainPC,Pav,EDE-JS6X0J4"
 #: v1.0.113 (the owner: it is for Dutch, so surely try it with a Dutch
 #: song too): own songs with a Dutch original, measured
 #: by their lyrics (no word times), at most this many (a small sample).
 DUTCH_SONGS = 10
 RESULTS_FILE = "e10.json"
-PACKAGE = "murmel-flash"
+#: v1.0.320 (24 December: the package chose its newest model itself, v7,
+#: with an access of its own): from 7.0.0 on, beside the package of
+#: before, and the model always by name.
+PACKAGE = "murmel-flash>=7.0.0"
+PACKAGE_FOLDER = "pkg7"
 MODEL = "theaifactorybv/murmel-flash-m-v5"
+#: The newer model, measured against it in E.25.
+MODEL_7 = "theaifactorybv/murmel-flash-m-v7"
 SYSTEMS = ("murmel", "whisper")
 WITHIN_S = 0.3
 ROUND_TIMEOUT_S = 2 * 3600
@@ -140,8 +144,11 @@ def measure(truth: Sequence[dict], heard: Sequence[dict]) -> dict:
 # ------------------------------------------------------------ installation
 
 def install_root() -> Path:
-    base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "KaraokeToolMurmel"
+    """v1.0.317: on a helper inside its own folder
+    (:func:`modules.side_install.root_of`)."""
+    from . import side_install
+
+    return side_install.root_of("KaraokeToolMurmel")
 
 
 def requirements_of(deps: Path) -> list[str]:
@@ -183,29 +190,12 @@ def missing(specs: Sequence[str]) -> list[str]:
 def ensure_installed(root: Path | None = None) -> dict:
     """murmel-flash beside the program: ``{"deps", "size_mb",
     "seconds"}``; once, a marker says it is complete."""
-    from . import proc
-    from .aligners import folder_size_mb
+    from . import side_install
 
-    root = Path(root or install_root())
-    deps, marker = root / "deps", root / "installed.json"
-    if marker.exists():
-        try:
-            return json.loads(marker.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pass
-    began = time.monotonic()
-    shutil.rmtree(deps, ignore_errors=True)
-    deps.mkdir(parents=True, exist_ok=True)
-    pip = [sys.executable, "-m", "pip", "install", "--quiet",
-           "--disable-pip-version-check", "--target", str(deps), "--no-deps"]
-    proc.run(pip + [PACKAGE], timeout=1800)
-    extra = missing(requirements_of(deps))
-    if extra:
-        proc.run(pip + extra, timeout=1800)
-    found = {"deps": str(deps), "size_mb": folder_size_mb(root),
-             "seconds": round(time.monotonic() - began, 1)}
-    marker.write_text(json.dumps(found), encoding="utf-8")
-    return found
+    root = Path(root or install_root()) / PACKAGE_FOLDER
+    root.mkdir(parents=True, exist_ok=True)
+    with side_install._alone(root / "installing.lock"):
+        return side_install._ensure(root, [PACKAGE], KEEP, "", ())
 
 
 RUNNER = r'''
@@ -239,19 +229,25 @@ def peak_mb():
         return None
 
 def main():
-    deps, audio, out, device = sys.argv[1:5]
+    deps, audio, out, device, model_id, known = sys.argv[1:7]
     sys.path.append(deps)
     began = time.monotonic()
     try:
         from murmel_flash import Transcriber, load_audio
         kwargs = {} if device == "-" else {"device": device}
-        model = Transcriber.from_pretrained(**kwargs)
-        found = model.transcribe(load_audio(audio))
+        model = Transcriber.from_pretrained(model_id, **kwargs)
+        known = json.loads(known)
+        found = model.transcribe(load_audio(audio),
+                                 **({"hotwords": known} if known else {}))
     except Exception as exc:
+        import re
         text = f"{type(exc).__name__}: {exc}"
+        # v1.0.317: the real reason in one line, never a token
+        text = re.sub(r"hf_[A-Za-z0-9]{8,}", "hf_***",
+                      " ".join(text.split()))
         if any(code in text for code in ("401", "403", "gated",
                                          "GatedRepo")):
-            text = "no_access"
+            text = "no_access: " + text[-260:]
         print(text[-300:], file=sys.stderr)
         return 2
     words = [{"word": str(w.get("word", "")), "start": float(w["start"]),
@@ -277,8 +273,10 @@ def write_runner(root: Path | None = None) -> Path:
     return path
 
 
-def run_murmel(audio: Path, work: Path) -> dict:
-    """murmel-flash on one voice, in a process of its own."""
+def run_murmel(audio: Path, work: Path, model: str = MODEL,
+               words: Sequence[str] = ()) -> dict:
+    """murmel-flash on one voice, in a process of its own (v1.0.320:
+    ``model`` by name; v1.0.321: ``words`` known to be sung)."""
     from . import proc
 
     installed = ensure_installed()
@@ -295,16 +293,84 @@ def run_murmel(audio: Path, work: Path) -> dict:
     if os.environ.get("CUDA_VISIBLE_DEVICES") == "-1":
         device = "cpu"
     result = proc.run([sys.executable, str(write_runner()),
-                       installed["deps"], str(audio), str(out), device],
+                       installed["deps"], str(audio), str(out), device,
+                       model, json.dumps(list(words))],
                       timeout=ROUND_TIMEOUT_S, check=False)
     if result.returncode != 0 or not out.exists():
         tail = (result.stderr or result.stdout or "").strip().splitlines()
         why = tail[-1] if tail else f"exit {result.returncode}"
-        return {"failed": t("e10_no_access") if why == NO_ACCESS
-                else why[:200], "size_mb": installed.get("size_mb")}
+        if why.startswith(NO_ACCESS):
+            # v1.0.317 (24 December: helpers that once got the key went
+            # on taking murmel's rounds, 3500 times in vain): no access
+            # here - the computer no longer says it has murmel; the
+            # reason itself is kept
+            if model == MODEL:      # (another model has its own access)
+                lose_access()
+            detail = why[len(NO_ACCESS):].lstrip(": ")
+            return {"failed": t("e10_no_access") + (f" ({detail[:200]})"
+                                                    if detail else ""),
+                    "no_access": True, "size_mb": installed.get("size_mb")}
+        return {"failed": why[:200], "size_mb": installed.get("size_mb")}
     found = json.loads(out.read_text(encoding="utf-8"))
     found["size_mb"] = installed.get("size_mb")
+    # v1.0.280: this computer has access - the helper says "murmel"
+    try:
+        (install_root() / ACCESS_FLAG).write_text("1", encoding="utf-8")
+    except OSError:
+        pass
     return found
+
+
+#: v1.0.280: written once murmel ran here (its model is gated).
+ACCESS_FLAG = "access_ok.txt"
+
+
+#: v1.0.317: when murmel last said "no access" here.
+#: (v1.0.320: a name of its own - the refusals of before were v7's)
+REFUSED_FLAG = "no_access_v5_at.txt"
+#: v1.0.317: a computer without access tries murmel again after this long
+#: (or at once when a new key comes).
+TRY_AGAIN_S = 6 * 3600.0
+
+
+def lose_access() -> None:
+    """v1.0.317: the mark that murmel ran here, gone (it no longer may);
+    when it said so, kept."""
+    try:
+        (install_root() / ACCESS_FLAG).unlink(missing_ok=True)
+        install_root().mkdir(parents=True, exist_ok=True)
+        (install_root() / REFUSED_FLAG).write_text(str(time.time()),
+                                                   encoding="utf-8")
+    except OSError:
+        pass
+
+
+def fresh_key() -> None:
+    """v1.0.317: a new key came - murmel is tried again at once."""
+    try:
+        (install_root() / REFUSED_FLAG).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def may_try(now: float | None = None) -> bool:
+    """v1.0.317 (24 December: 8289 of 10,620 rounds of C.19 tried murmel
+    where it had no access): murmel in a round only where it ran, or
+    where it was not refused in the last :data:`TRY_AGAIN_S`."""
+    if has_access():
+        return True
+    try:
+        since = (install_root() / REFUSED_FLAG).stat().st_mtime
+    except OSError:
+        return True
+    return (time.time() if now is None else now) - since >= TRY_AGAIN_S
+
+
+def has_access() -> bool:
+    try:
+        return (install_root() / ACCESS_FLAG).exists()
+    except OSError:
+        return False
 
 
 def run_whisper(audio: Path, work: Path, language: str) -> dict:
@@ -317,48 +383,56 @@ def run_whisper(audio: Path, work: Path, language: str) -> dict:
                                language=language or "auto")
     segments = whisper.transcribe(Path(audio), settings,
                                   Path(work) / "whisper")
-    words = [{"word": w.text, "start": w.start, "end": w.end}
+    # v1.0.335: how sure Whisper was of each word goes along
+    words = [{"word": w.text, "start": w.start, "end": w.end,
+              "sure": round(float(w.confidence), 3)}
              for segment in segments for w in segment.words]
     return {"words": words, "seconds": round(time.monotonic() - began, 1)}
 
 
 # ------------------------------------------------------------------ rounds
 
+def truth_of(folder: Path, payload: dict) -> list[dict]:
+    """The words sung in a song's folder: the hand timing, else the lines
+    with their starts, else (``payload["truth"] == "lyrics"``) the lyrics
+    without times. v1.0.295: E.25 holds its listeners against the same."""
+    from .aligners import TRUTH_FILE, truth_words
+
+    folder = Path(folder)
+    hand = None
+    for name in (TRUTH_FILE, "hand_original.json"):
+        if (folder / name).exists():
+            hand = json.loads((folder / name).read_text(encoding="utf-8"))
+            break
+    truth = truth_words(hand or [])
+    lyrics = folder / "lyrics.txt"
+    timed_lines = folder / LINE_TRUTH
+    if not truth and timed_lines.exists():
+        # v1.0.124: the lines with their starts (own Dutch songs)
+        truth = truth_of_lines(json.loads(timed_lines.read_text(
+            encoding="utf-8")))
+    if not truth and payload.get("truth") == "lyrics" and lyrics.exists():
+        # v1.0.113: a Dutch song by its lyrics, without word times
+        truth = [{"word": word, "start": None}
+                 for word in lyric_words(lyrics.read_text(encoding="utf-8"))]
+    return truth
+
+
 def run_round(job: dict, queue, stop) -> dict:
     """One song with one recogniser, held against its sung words."""
-    import tempfile
 
     from . import ffmpeg, separation
-    from .aligners import TRUTH_FILE, truth_words
     from .local_copy import fetched
 
     payload = job["payload"]
     system = payload["system"]
     with fetched(queue.root, job["id"], [payload["folder"]]) as (folder,), \
-            tempfile.TemporaryDirectory(prefix="kt_e10_",
-                                        ignore_cleanup_errors=True) as work:
+            temp_tidy.work_dir("kt_e10_") as work:
         folder, work = Path(folder), Path(work)
         original = next(iter(sorted(folder.glob("original.*"))), None)
         if original is None:
             return {"failed": t("e9_no_original")}
-        hand = None
-        for name in (TRUTH_FILE, "hand_original.json"):
-            if (folder / name).exists():
-                hand = json.loads((folder / name).read_text(
-                    encoding="utf-8"))
-                break
-        truth = truth_words(hand or [])
-        lyrics = folder / "lyrics.txt"
-        timed_lines = folder / LINE_TRUTH
-        if not truth and timed_lines.exists():
-            # v1.0.124: the lines with their starts (own Dutch songs)
-            truth = truth_of_lines(json.loads(timed_lines.read_text(
-                encoding="utf-8")))
-        if not truth and payload.get("truth") == "lyrics" and lyrics.exists():
-            # v1.0.113: a Dutch song by its lyrics, without word times
-            truth = [{"word": word, "start": None}
-                     for word in lyric_words(lyrics.read_text(
-                         encoding="utf-8"))]
+        truth = truth_of(folder, payload)
         if not truth:
             return {"failed": t("e9_no_words")}
         try:
@@ -438,7 +512,8 @@ def dutch(lines: Sequence[str]) -> bool:
         found[0][1] >= pipeline.LANGUAGE_MIN_PROB
 
 
-def top2000_folders(context, queue, fetch=None) -> list[tuple[str, Path]]:
+def top2000_folders(context, queue, fetch=None, part: str = "murmel"
+                    ) -> list[tuple[str, Path]]:
     """The originals of E.7 (``karaokevideo\\originelen``) whose lyrics,
     found online, are Dutch: a folder each with ``original.<ext>`` and
     ``lyrics.txt``."""
@@ -458,7 +533,7 @@ def top2000_folders(context, queue, fetch=None) -> list[tuple[str, Path]]:
             else []
         if not lines or not dutch(lines):
             continue
-        place = queue.files / "murmel" / work_queue.job_id(
+        place = queue.files / part / work_queue.job_id(
             "top2000|" + original.name)
         place.mkdir(parents=True, exist_ok=True)
         shutil.copy2(original, place / f"original{original.suffix.lower()}")
@@ -468,21 +543,15 @@ def top2000_folders(context, queue, fetch=None) -> list[tuple[str, Path]]:
     return out
 
 
-def run(context, report, cancelled) -> str:
-    from . import __version__, pipeline, test_panel, work_queue
+def own_places(context, queue, part: str = "murmel"
+               ) -> list[tuple[str, Path, str]]:
+    """The songs E.10 measures, each ``(name, folder, language)``: the own
+    Dutch songs and the Dutch originals of E.7. v1.0.295: E.25 too
+    (``part``: its folder in the queue's files)."""
+    from . import pipeline, work_queue
     from .front_to_back import songs_with_hand_timing
     from .jamendo_trial import lyrics_language, own_folder
-    from .separation_trial import _clear_files, local_capabilities
 
-    queue = work_queue.queue_for(context).ensure()
-    version = work_queue.run_version(queue, CODE, __version__,
-                                     test_panel.REMEASURE)
-    store = work_queue.data_root(queue) / "murmel"
-    try:
-        results = json.loads((store / RESULTS_FILE).read_text(
-            encoding="utf-8"))
-    except (OSError, ValueError):
-        results = {}
     # v1.0.122 (the owner: improve E.10, only on Dutch songs): murmel is
     # a Dutch model - only Dutch songs are measured
     # (the English karaoke CDs and the own songs in another language went)
@@ -502,7 +571,7 @@ def run(context, report, cancelled) -> str:
         source = own_folder(context, queue, song)
         if source is None:
             continue
-        folder = queue.files / "murmel" / work_queue.job_id(song)
+        folder = queue.files / part / work_queue.job_id(song)
         folder.mkdir(parents=True, exist_ok=True)
         for path in source.iterdir():
             if path.is_file() and path.name != "hand_original.json":
@@ -520,8 +589,25 @@ def run(context, report, cancelled) -> str:
         dutch += 1
     # v1.0.114 (the owner): the Dutch songs of the originals of E.7 (the
     # top 2000 mp3s), by the lyrics found online
-    for name, folder in top2000_folders(context, queue):
+    for name, folder in top2000_folders(context, queue, part=part):
         places.append((name, folder, "nl"))
+    return places
+
+
+def run(context, report, cancelled) -> str:
+    from . import __version__, test_panel, work_queue
+    from .separation_trial import _clear_files, local_capabilities
+
+    queue = work_queue.queue_for(context).ensure()
+    version = work_queue.run_version(queue, CODE, __version__,
+                                     test_panel.REMEASURE)
+    store = work_queue.data_root(queue) / "murmel"
+    try:
+        results = json.loads((store / RESULTS_FILE).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        results = {}
+    places = own_places(context, queue)
     jobs, listed = [], []
     for name, folder, language in places:
         for system in SYSTEMS:
@@ -541,10 +627,10 @@ def run(context, report, cancelled) -> str:
                                "folder": folder.relative_to(
                                    queue.root).as_posix()}}
             # v1.0.122 (the owner: make sure they are taken, it stopped
-            # after a while): only murmel needs the computers that
-            # have access to its model; Whisper runs on every helper
+            # after a while): only murmel needs a computer that has
+            # access to its model (v1.0.320: any that says so)
             if system == "murmel":
-                job["for"] = HOSTS
+                job["needs"].append("murmel")
             jobs.append(job)
     if not listed:
         return t("front_to_back_nothing")

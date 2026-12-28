@@ -5242,6 +5242,266 @@ What of the list is NOT in it, and why:
   pause lasts about two. Changing either without measuring is guessing;
   the yardstick (1.5.5/1.5.10) can say what it does.
 
+Included in v1.0.311 (22 December; the owner: "Laat de download taken om 2 uur snachts lopen. Externe helpers om 14 uur", "Update check is 1 maal per maand. Voor modellen, hulp programma's en onderdelen", "Yt-dlp bij iedere programma/helper opstarten en als er foutmeldingen van het downloaden komen", "De maandelijkse update check is een taak voor jou, niet het programma", "Neem de tools map door voor overbodige en of vergeten bestanden en ruim op", "Gogo"):
+
+- `modules/download_route.py`: `DOWNLOAD_HOUR` 2, `ELSEWHERE_HOUR` 14, `next_at`, `elsewhere_time`; the KaraFun round (`after_round`, `elsewhere_waits`), K.14/K.15 (`next_day`) and K.11 at 02:00, the helpers elsewhere from 14:00.
+- `modules/tool_updates.py`: yt-dlp only, at every start (`log_versions`), `after_error` and `worth_updating` (a failed download tried once more in the KaraFun round, K.12, K.14, K.15); gone: ffmpeg through winget, `publish`, `behind`, `restart_due`, `restarted_for_tools`, `due` (a helper no longer starts anew for older tools).
+- Gone: `modules/model_updates.py`, the pip check (`tools/check_updates.py`, its start in `KaraokeToolGUI.bat`, the update half of `modules/versions.py`), `tools/migrate_b299.py`, `migrate_texts.py`, `rename_module.py`, `rename_identifiers.py`, `media_to_storage.py`, and their tests.
+- Helper 1.0.311. `tests/test_v10311.py`.
+
+Included in v1.0.310 (22 December; the owner: "Welke versie qwen gebruiken we? Volgens mij was er een nieuwere", "Gogo. Neem de modellen ook in de update check"):
+
+- `tools/llm_host.py`: `q36-35b` (unsloth/bartowski Qwen3.6-35B-A3B, Q4_K_M), `q4-35b` (unsloth Qwen4-35B-A3B UD-Q3_K_XL, two parts); `resolve_all`/`pick_files` (a quantisation after `#`, models in parts), `cached_models`; `LLAMA_AFTER` (llama.cpp renewed for Qwen4); `THINKING`.
+- `modules/llm_qwen_new.py`, E.31 (after E.29): both on E.29's set with the card's computer alone, the report beside E.29's three.
+- `modules/model_updates.py`: `qwen_in_use`, `newer_qwen` (Hugging Face, author Qwen) in the daily look; `log_qwen_newer`.
+- `tests/test_v10310.py`.
+
+Included in v1.0.309 (22 December; the owner: "youtube maximum is in totaal 450 per dag, per locatie", "gogo"):
+
+- `modules/download_route.py`: `YOUTUBE_A_DAY` 450, `config/youtube_day.json` per address (`youtube_used`, `youtube_room`, `youtube_take`, `full_ips`, `own_ip` once an hour); `RESERVE` (KaraFun 0, USDB 100, carnival 160, the rest 220); a full address counts as refused; `elsewhere` leaves full addresses out and counts the helpers' downloads.
+- `private/karafun_download`: the KaraFun round, K.7, K.9, K.12, K.14 and K.15 take a turn before every YouTube download.
+- `tests/test_v10309.py`.
+
+Included in v1.0.308 (22 December; the owner, with a screenshot of Pav's window "#356 C.16 LLM - open woorden 371/1000000": the real number and what is left, and the model, for C.16C too; "Bij aantal woorden ~ niet gebruiken. Gewoon de inschatting maken voor 2 uur"; "De 2 uur is ook niet heel hard, dat is het doel"; "gogo"):
+
+- `modules/llm_rounds.py`: `run_words` (the pace of the model's last runs x `RUN_S`, `DEFAULT_WORDS` first), `left_of`, `run_label`, `SAFETY_S` 3 h; `keep_speed` keeps model, groups and words; a 9B run is short by its words (`after_run(..., most)`).
+- `tools/llm_host.py`: `open_phase` (`llm_phase_run`, `llm_phase_left`).
+- `modules/llm_cpu.py`: the label in the batch.
+- `tests/test_v10308.py`.
+
+Included in v1.0.307 (22 December; the owner: "Voor mp3 en liedjes die we nog niet hebben is het zeker een oplossing. Kijk of er bij de Nederlandse liedjes dingen zitten die we nog niet of nog niet op 100% hebben. Zorg dat het via de youtube link van USDB wordt gedownload voor de juiste versie", "gogo"):
+
+- `private/karafun_download/usdb_download.py`, K.15: the Dutch songs of USDB not ours at 100 % (the register, carnaval_mp3, usdb), the YouTube video of their .txt (`a=` first, then `v=`) or page, yt-dlp to mp3 as K.14, at most 60 a day (`config/usdb_download.json`, the rest the next day through `watch`/`due`); `kt_media/usdb`: mp3, .txt, .usdb.json (id, video, lines in seconds).
+- `private/synced_sources/usdb.py`: `header_ids` (USDB's `#VIDEO:a=..,v=..`); links kept empty by E.30 read again from the kept .txt.
+- `modules/carnaval_listen.py`: C.19 takes `kt_media/usdb` too; `usdb_lyric` when there are no lyrics.
+- `tests/test_v10307.py`.
+
+Included in v1.0.306 (22 December; the owner: "ja, meer 35b werk als 9b niet zoveel te doen heeft, laat die eerst verzamelen", "gogo"):
+
+- `modules/llm_rounds.py`: `SHORT_SHARE`, `COLLECT_S`; `after_run(..., seconds)` notes a 9B run that ended early under `collect`; `next_run` runs 35B in a 9B turn while its group collects.
+- `tests/test_v10306.py`.
+
+Included in v1.0.305 (22 December; 38 batches of C.16C on Probook since 21 December all came back with 0 words - each loaded the model and gave way at once to C.19; the owner: "Gogo", "Webhelpers met c.16c moeten eerder resultaten sturen aangezien ik niet altijd in de hand heb wanneer ze uit gaan"):
+
+- `modules/llm_cpu.py`: `waiting_needs`, `takeable_for` - a free computer gets no batch while a waiting round is one it can take itself; `GIVE_WAY_AFTER_S` (15 min) in the batch; `over_web` (the status says `via_relay`): `WEB_TARGET_S` 30 min, `WEB_BATCH_S` 45 min, `index_every` 1.
+- `tools/llm_host.py`: `give_way_after_s`, `index_every` in `open_words`.
+- `tests/test_v10305.py`.
+
+Included in v1.0.304 (21 December; the owner: "Ik zie in de temp folder veel oude lege mappen van de helper (kt_...). Zorg dat die netjes worden opgeruimd bij helper start/update", with a screenshot of kt_alone_, kt_best_, kt_c19_, kt_jamendo_ and kt_lyrics_ folders; "gogo"):
+
+- `modules/temp_tidy.py`: `work_dir(prefix)` in place of `tempfile.TemporaryDirectory(prefix="kt_...")` in every round (a second try after 5 s in the background when a held file kept it); `tidy()` at every start of the helper (`tools/helper.py` `tidy_temp`, all three ways it starts) and of the program: kt_ folders empty for 10 minutes or unchanged for 24 hours, and old `kt_helper_remove_*.bat`; the numba caches keep their own rule; `log_temp_tidied`.
+- Helper 1.0.304 (temp_tidy is one of the helper's files). `tests/test_v10304.py`.
+
+Included in v1.0.303 (21 December; the owner: "Ik heb een account aangemaakt", "Naast de txt staan er ook vaak youtube links bij. Gogo"):
+
+- `private/synced_sources/usdb.py`, test E.30: the owner's USDB login in the settings (DPAPI, `config/usdb_login.json`, the cookie in memory only); USDB's list kept in `kt_data/usdb/list.json` (weekly the newest on top); overlap with the CD collection, KaraFun and the carnival mp3s by artist and title; only the .txt and the YouTube links (`#VIDEO`, else the song's page), at most 500 a run, the fixed sets first; UltraStar parsed to words in seconds (BPM, GAP, RELATIVE, duets left out); laid on the references of C.13 and K.13 with a shift and a tempo (`line_repair.fit_to_original`), word starts compared (`cdg_yardstick.compare`).
+- `tests/test_v10303.py`.
+
+Included in v1.0.302 (Monday build of 21 December; the owner on 18 December: "ja qwen combinatie, maar zorg wel dat het geheugen niet vol loopt ... in batches", "35B mag op Pav, maar dan echt niets ernaast", "Bestanden met nog weinig open woorden door de 35B halen in 2 uur runs op pav. 9b ook ... Verhouding 9b/35b 4/1", "kan 9b ook op cpu (met 12GB+ geheugen), dan 9b/7b 2/1 in C.16C"):
+- **Groups of open words** (`tools/llm_host.py`: `GROUPS`, `group_of`; E.29): `none` (no lyrics), `same` (read = lyrics), `differ`. `open_words(task)` with `groups` asks only those words; the answer file keeps every word asked so far and `partial`; a file is marked done (the index of all) only when all its words were asked; a run of some groups keeps an index of its own (`_answered_<host>~<groups>.idx`). An ungrouped run no longer passes a partial file.
+- **The card's turn** (`llm_rounds.PLAN`: 9B `same` four times, 35B `none` once; `RUN_S` 2 hours; `next_run`/`after_run`, `config\c16_cycle.json`): a group with nothing left is tried again after 6 hours (`FALLBACK`: 9B -> 7B `differ`, 35B -> 9B `none`); 35B keeps Pav alone (`queue.alone`, 2.5 hours) and starts only with 8 GB free (`llm_host.NEEDS_FREE_GB`, `free_gb`), else the next turn takes another model. C.16 goes on while any group has words (`all_empty`).
+- **C.16C** (`llm_cpu.host_model`, `TURN_BIG`/`TURN_SMALL`, `config\c16c_turn.json`): computers with 12 GB or more 9B (`same`, `none`) twice, then 7B (`differ`); smaller ones 7B (`differ`); the pace is kept per computer and model, so the first batches measure 9B on a processor.
+- **Giving way** (`llm_cpu.waiting_jobs(queue, cans)`): only rounds a C.16C computer could take count.
+- **Learning from what was heard** (the owner: "houdt ook hallucinatie woorden per taal en alle andere dingen bij en vul ze aan"): `modules/heard_learning.py` - after every C.19 run, from every song heard well (lyrics on what was heard >= 60 %): hallucinations (heard, not in the lyrics, in >= 20 songs, in the lyrics of at most 5 % and on the place of a lyrics word in at most 20 % of them) join `cluster.HALLUCINATIONS` where it filters; misheard pairs (one for one in order, >= 3 songs) are kept; the lyrics go to the dialect list. On the 59 songs that qualify now: no hallucination yet (safe), 11 pairs (mijn|m'n 17, het|'t 15, zijn|z'n 7...).
+- **K.14, not Dutch by artist** (the owner, 18 December): `carnaval_youtube.not_dutch` - songs YouTube gives another language than Dutch go to `nakijken` when an artist has two or more of them (and none in Dutch); one alone only when the artist is not in the owner's carnival folders and MusicBrainz gives a country other than NL/BE (`artist_country`); in doubt it stays.
+
+Included in v1.0.301 (the Monday build of 21 December; the owner's comments of 18-20 December):
+- **A stop is a hold in the middle** (the owner: "Bij een stop, stop na huidige of pauze signaal moet er op een centraal punt iets staan dat nieuw aangezette helpers als eerste bekijken" - a web helper started during the reboots got work): `Queue.tell_helpers("stop"/"finish")` also writes the pause file with `why` and an end a month out (`HOLD_MIN`); a lane started later waits, the publisher withholds rounds from the web site; taken back (`""`), with Go on, or at the program's start (`_take_back_old_command` -> `resume_all`) it goes. `Queue.hold_why`.
+- **Whole-song separations ask 10 GB at least** (`proc.at_least`, `SEPARATION_LEAST_GB`; MiniPC3 with 8 GB failed many C.19 rounds): C.19, C.20, E.25, E.27, E.28.
+- **No crash windows on the helpers** (`helper.quiet_crashes`: SetErrorMode, inherited by the processes they start; Pav's Demucs crash waited for an OK on 18 December).
+- **murmel said without a restart** (`work_queue._with_murmel`, looked at before every claim).
+- **The pause minutes** count down while paused and can be changed; a new number goes out after 30 s without change (`PAUSE_TYPED_QUIET_S`); after the pause the field is 60 again.
+- **C.16 waits in a pause** (`llm_trial.send`) instead of ending.
+- **C.16C to every computer without a lane at work** (`llm_cpu.feed`), whatever waits that it cannot take; it gives way as before.
+- Helper 1.0.301.
+
+Included in v1.0.300 (the owner, 18 December: Pav waited for work for hours and took nothing; C.16 stood at done - "Los dat nu op (gogo als je ervoor moet bouwen)"):
+- **Pav kept for nothing**: `llm_rounds.keep_card_host` renewed the reservation of the card's computer for C.16 every five minutes while C.16 had open words - also when C.16 did not run. C.16's run ended at 12:48, so Pav took only C.16's rounds, of which there were none, from then on. Now it is kept only while C.16 runs (`test_board.is_running`), and a reservation of C.16 that runs no more is let go (`log_c16_card_free`).
+- **C.16 asked again at 12:48:09, seven seconds after its run ended, never began**: the request reached the run loop while the run's thread was still ending; `test_panel.ask_again` wrote it down, but the box of the run had already taken its "again" (False). Now the loop marks the run's own box too, and `go` keeps a True it finds there.
+- **What became of every test asked** is in the log (`log_test_asked_where`: unknown / waiting / running / in line) - the start of C.16 at 15:28 left no trace.
+
+Included in v1.0.299 (the owner, 18 December, the storage full: "Ik heb geen pauze knop" - "Bij stop en 'stop na huidige' mag de helper sluiten. Bij pauze niet" - "Bouw bij pauze een optie voor pauze voor x-minuten, standaard 60 minuten. Dit ook om tegen te gaan dat een verzonden 'ga verder' commando misschien niet aankomt" - "zorg dat pauze geld voor alles, alle banen en banen maken/sluiten" - "bouw de pauze optie nu, gogo"):
+- **The pause** (`kt_work\pause.json`, `{"until", "at", "minutes"}`; `Queue.pause_all` / `resume_all` / `paused_until`, `work_queue.all_paused` read at most every 10 s): a lane (`_work`) takes no round while it holds, says "paused until HH:MM" once, writes the state `paused` and stays open; it goes on by itself at `until` - a lost "go on" cannot leave it paused. The program's own rounds wait too (`_run_jobs`).
+- **Results wait for the end of the pause** (the owner: "Resultaten niet versturen, dat pas als pauze over is"): a round that ends during the pause keeps its answer in the helper's own `parked` folder (`held_in_pause`, never dropped for its age) and delivers it when the pause is over; the store keeps nothing meanwhile (`result_store._keep`, `work_queue.paused_here` through `KT_QUEUE_ROOT`).
+- **No lane comes or goes** while paused (`grow` in `tools/helper.py` returns 0; an idle extra lane does not end, it never reaches the idle check).
+- **Web helpers**: the publisher takes its unclaimed rounds off the web site and sends none (`Publisher.once`); `pause.json` goes along with the small files and a web lane fetches it every minute while it waits (`RelayQueue.paused_until`).
+- **The window**: Pause with minutes (60) beside "stop" in the row of program + helpers; while paused the button says "Go on (paused until HH:MM)"; a helper chip says "(paused)".
+- **From afar**: `commands\pause.json` (`{"minutes": 60}`) and `commands\resume.json`; `status.json` has `paused_until`.
+- Helper 1.0.299.
+
+Included in v1.0.298 (17 December, within the same "Alles bouwen. Gogo" - the first answers of the new trials):
+- **E.27's Mini-BS-RoFormer failed on the newest Transformers** ("no attribute all_tied_weights_keys"): the side folder holds `transformers==4.55.4`, the version its maker used (E.25's fine-tunes run on it as well).
+- **A comparison is not a trial**: `run_jobs(..., try_first=False)` for E.25, E.27 and E.28 - E.27 stopped after two songs because one of its three ways failed.
+- **pip's own words** (`side_install._pip`): E.28 said only "CalledProcessError"; now the last lines of pip.
+- **The murmel key again where it failed**: `hf_login.send` marks a failed helper as not sent, so `keep_up` tries it at its next look (EDE-1 and the Ninkears were marked for a day after the failure of 22:35).
+
+Included in v1.0.297 (the owner, 17 December: "Alles bouwen. Gogo" - after the murmel key failed again for EDE-1 and the Ninkears):
+- **A task for a computer with a dash in its name** (EDE-1PY1TM4, EDE-JS6X0J4, Ninkear-Freek, Ninkear-Nel): `Queue.fail_orphaned_pinned` took "EDE-1PY1TM4" for a lane, found no `workers/EDE-1PY1TM4.json` and failed the task at once ("did not report for 24 hours") - so EDE-1 never got the murmel key (15 and 17 December). Now only a name ending like a lane (`is_lane_name`: -cpu, -extraN, -mixed, -program, -gpu, -card) or with a status file of its own counts as a lane.
+- **No trial for tasks**: `run_jobs` no longer tries two "songs" first when every round is meant for one computer (Ninkear-Nel was skipped after two failures).
+- **E.29, the Qwen models together** (`modules/llm_combo.py`): a new set (`e29_set.json`: E.23's discs left out, twice the words per kind, seed 297; E.23's set stays) asked of Qwen2.5 7B, Qwen3.5 9B and 35B-A3B; report per group known before asking (no lyrics / read = lyrics / differ): each alone, the route (35B / 9B / 7B), the vote and the best possible. `llm_rules_trial.run` takes a set file and a maker; `build_set` skips discs; the result keeps each word's answer. Helper 1.0.297.
+
+Included in v1.0.296 (the owner, 17 December: "bouw alles, gogo" - after EDE-1 stood still for eight hours and the murmel key did not reach every helper):
+- **A helper rides out a share that is away** (EDE-1, 12:58: `extra_lanes.busy_with` raised WinError 1231, the supervision ended and the window stayed open): the supervision's look is one step (`step()` in `tools/helper.py::_supervise`); a network fault (`_network_fault`: Windows' network numbers, or a `\\` path) is said once a minute (`helper_share_blip`) and the next look tries again; `session()` does the same around `serve_`; `busy_with` counts a failed look as busy.
+- **The installer looks for the share first** (BarWin10, 13:03): up to three minutes before it stops the running helper; still away at an update, `:skip_update` - the helper goes on with what it has.
+- **Sealed for each helper by its own key pair** (`secret_box.own_public`/`seal_for`/`unseal_own`: Diffie-Hellman in RFC 3526 group 14, the private half kept by DPAPI in the helper's folder; `seal_key` in every lane status). EDE-1 was installed from the web site, so its key differed from the one the program made for it; the Ninkears had none. `hf_login.send` and `storage_login.send` use the pair first, the site key second; every answer is logged per helper (`log_hf_helper_ok`/`_failed`). `hf_login.keep_up` (a thread of the window): every half hour the token to helpers whose lanes say no murmel, at most once a day each (`config\hf_sent.json`).
+- **Lanes the web site lost stop here** (`Publisher.forget_gone`: Ninkear-Nel's extra lanes stood at "working" for ten hours).
+- **A test asked while the run ends still begins** (K.14 17 December, C.16 16 December): the run goes on while `cdg_watch.has_asked()`; what is left at its end starts after it (`on_done`); `remote_start.look` puts the codes in line when the window turned busy between its looks.
+- **Sleep written down** (`_noticed_sleep`: a gap of 2 minutes or more in the supervision, with keep awake on or not) - to see when EDE-1 sleeps.
+- Helper 1.0.296.
+
+Included in v1.0.295 (the owner, 17 December, after the update check of all models and programs: "Maak tests voor alle nieuwe dingen. gogo"):
+- **E.25, new Dutch listeners** (`modules/dutch_listeners.py`): Whisper large-v3, murmel, BuzzASR/dutch and yuriyvnv/whisper-large-v3-high-mixed-nl (Transformers), NVIDIA Parakeet TDT 0.6B v3 and Canary 1B v2 (onnx-asr) on the same Demucs voices; E.10's songs plus 15 carnival songs C.19 heard well (lyrics fit >= 60 %). Measured as E.10.
+- **E.26, Qwen3.5** (`modules/llm_new_models.py`): E.23's set asked of Qwen3.5 9B and 35B-A3B (`tools/llm_host.py`: `q35-9b`, `q35-35b`, the 4-bit file looked up on Hugging Face, asked without thinking), beside E.23's last answers. `llm_rules_trial.run` takes the model and its files.
+- **E.27, voice out on the processor** (`modules/separation_new.py`): the program's Demucs, htdemucs_ft vocals as ONNX (onnxruntime, pieces of 7.8 s laid over each other) and Mini-BS-RoFormer-V2 (Transformers, own code); seconds, words Whisper small hears in the music, lyrics heard in the voice; C.19K's Roformer beside it.
+- **E.28, PyTorch 2.13** (`modules/torch_new.py`): Demucs with the program's PyTorch and with 2.13 in a folder beside it; seconds, memory, how alike the voices are, and torchaudio's resample, forced_align and MMS_FA.
+- **E.3 measures rapid3_medium** (PP-OCRv6 medium); PP-OCRv5 (rapid3_latin) and PP-OCRv6 small (rapid3) were already in.
+- `modules/side_install.py`: packages for a trial in a folder of their own (`%LOCALAPPDATA%`), `pip --target`, a runner in its own process with that folder first on the path. `ffmpeg.convert_to_wav` takes a rate and channels. `murmel_trial`: `truth_of` and `own_places` shared with E.25.
+
+Included in v1.0.294 (the owner, 17 December: after the web server's reboot its helpers got no work - "bouw en installeer"):
+- **The publisher to the web site starts anew** (from 13:22 nothing was passed on and nothing said): every round is timed; one still busy after `STUCK_S` (10 min) is left and a new publisher begins (`log_relay_stuck`); every `ALIVE_S` (30 min) the log says it still works.
+- **A restart from afar while tests run**: `restart.json` with `{"now": true}` restarts at once - the tests pause and go on in the new window, as at an update; without it, it still waits until nothing runs. Helper 1.0.294.
+
+Included in v1.0.293 (the owner, 17 December: "Alles bouwen"):
+- **C.16 goes on** (it stopped at 02:08 on 17 December: "Pav nam het script niet aan" - Pav's card did C.19's rounds - and stood still for nine hours): a C.16 not taken or not free goes in line again; while C.16 has open words its card's computer is kept for it every five minutes (`llm_rounds.keep_card_host`, not over another test's reservation such as E.23's).
+- **K.12 gives up after two tries** (`nl_karaoke_pogingen.json`, `TRIES` 2): a video YouTube will not give (asks to sign in, ...) goes on the refused list; one that is gone or private at once, as before.
+- **The better karaoke version has no time limit** (the owner: Roformer on a processor works for hours) but is watched: it stops only when its computer's processor stayed under 10 % for half an hour (`karaoke_better.Progress`).
+- **An update sets aside what is no longer in the version** (16 December: 15 old files were still there): `tools/self_update.prune` - in `modules`, `tools`, `tests`, `languages`, and per part in `private`/`parts` - to the update's backup (`removed`).
+- **Lyrics of another performance** (the owner: they count where they fit; the language model hears they may differ): a disc's lyrics found by its text under another artist are marked (`lyrics_other`), as a video's; the open words' file carries it and the language model is told.
+- **C.21: the carnival songs' lyrics by what was heard** (after C.19): for the songs whose lyrics were another song's or had none, stretches of what Whisper heard (where murmel heard it too) searched as text; lyrics that fit are kept (`nakijken\\carnaval\\lyrics_heard.json`), also of another artist, and C.19 lays the song again with them.
+- Extra lanes silent for a day leave the list of computers (`STALE_EXTRA_S`). Helper 1.0.293.
+
+Included in v1.0.292 (the owner, 16 December: "alles bouwen wat open staat"):
+- **K.12 no longer falls** on a video that can never be fetched: `made, _refused, said = fetch_one(...)` hid the function `_refused` (since v1.0.177).
+- **The window stands still less**: the storage's reading tasks (`lib_listing`, `k_listing`, `k1_cd_lines`, `c11_listing`) are light for extra lanes - Pav's main lane kept for C.16 left the listing to the program, which then listed the storage itself; the answers in `done` are read once while their file is the same (eight loops read 218 answers, 31 MB, at every look); an answer nobody took for three days goes to `kt_work\\_to_delete\\answers_<date>` (200 of C.11's run of 6 December).
+- **Listening with Demucs** (the owner: Roformer only when asked for in a project, "voor het beluisteren van de mp3's gewoon demucs"): C.19 and C.20 separate the standard way, also on a card.
+- **The karaoke version kept**: the music without the voice goes back with the answer (`karaoke.mp3`, 320 kbit/s) and lies beside the song in `karaoke\\<name>.mp3`; it goes along when the song moves (`carnaval_read`, aside).
+- **A better karaoke version when nothing else waits** (`modules/karaoke_better.py`, `C.19K`): no round for everyone waits, a computer that separates with Roformer has no lane at work, and C.16 on the processor does not want it while C.16 has open words (the owner: "C.16 gaat voor") - it gets one heard carnival song: Roformer's clean music and Demucs, Whisper (small) on both, fewer words heard in the music is cleaner; the cleaner is the karaoke version, a replaced one goes to `_to_delete`. `nakijken\\carnaval\\karaoke_better.json`. Helper 1.0.292.
+
+Included in v1.0.291 (the owner, 16 December: "De werkverdeling gaat slecht. Er zijn meerdere helpers die niets doen. De laatste update deed beide ede laptops in slaap vallen" - "Als er geen taken over zijn, moeten de helpers die het kunnen ook C.16-CPU starten"):
+- **C.19 hands out its rounds at once**: at every start it laid all heard songs on their lyrics again (`rescore`, v1.0.280) in Python - in the program itself - for over an hour; no round went out and the window stood still 13 times. A song is laid again only when its lyrics, what was heard or the rules changed (`scored`: `SCORE_RULES` and a digest, kept in its timing).
+- **C.18, C.19, C.20, V.1, K.14 and E.24 in their own process** (`test_child.CODES`).
+- **C.20 finds the discs without picture**: M.15 puts them in `_to_delete` beside the videos folder, not beside the media (`listen_rest.places_of`).
+- **C.16 on the processors gives way**: while rounds for everyone wait, `_give_way.json` lies in the open words' folder and a batch stops after its file (its answers are kept); no new batch then. A round for one computer (E.17, a storage task) is no work for the others.
+- **The helper's update tries a failed copy twice more** (30 s apart; EDE-1PY1TM4's failed on one file briefly away), and with "keep awake" ticked keeps the computer awake while it waits to try again. Helper 1.0.291.
+
+Included in v1.0.290 (the owner, 16 December: "Bouw alles van de todo lijst"):
+- **C.16 goes on** (it stopped by itself at 21:49 on 15 December: "0 asked in 0 files, 0 open", and before that "23,363 open" after 49,023 - the storage's USB drives drop out now and then): `llm_host.open_words` looks at an empty folder again twice, half a minute apart, and says `open_error`; `llm_rounds.still_open` - when a round says nothing is left, the program counts itself the open files without an answer of the model, and C.16 goes in line again while there are any (or the folder cannot be read).
+- **The final pass of C.3 keeps the files of a round being worked on** (Pav, 15 December: 20x "CD niet afgemaakt ... No such file" after a new run withdrew the pass of 14:24): `withdraw_finish_rounds` read the claims without their `{"job": ...}`; a round whose files are gone stops at its first disc with one message (`log_cdg_finish_gone`).
+- **E.17 alone on a computer** (the owner: Roformer on the processor "zonder andere banen"): `"alone": true` in `config\\script_task.json` - that computer takes nothing but the script's round, on none of its lanes (`work_queue.ALONE`, `Queue.alone`); `"data"` goes with the script (`KT_TRIAL`).
+- **K.14 in the settings**: weekly on or off, when last and next (new, to nakijken), "Nu ophalen", and the search terms, one or more (`config\\carnaval_zoektermen.txt`).
+- **Dialect** (the owner: "Bij de carnaval liedjes zal veel dialect zitten ... Twee pinten - Zo Zedde Ge Da"): `modules/dialect.py` - a Dutch text with many words of Flemish, Brabant or Limburg speech (ge, gij, da, zedde, nie, ich, vastelaovend ...) is dialect; its word list then has the dialect words too, so they are confirmed instead of left open (C.3 and V.1); a standard Dutch text keeps the plain list. Words of dialect lyrics no word list knows are counted per song (`models\\dictionaries\\nl_dialect.json`); back in two songs, they are dialect words. Helper 1.0.290.
+
+Included in v1.0.289 (the owner, 15 December: no Spanish, Portuguese, Rio and the like for "carnaval 2027", only carnival of the Netherlands; what is there already to a folder to look at, written down; in doubt it stays; Flemish stays):
+- K.14: a video is carnival elsewhere when its title, channel or playlist plainly says so (`FOREIGN`: samba, enredo, clipe oficial, axé, Rio Carnaval, Carnaval SP, soca, Aruba, Haiti, Barranquilla, Peru, ã/õ/ñ ...) or YouTube gives its audio language as Spanish, Portuguese, Haitian, Quechua, Aymara or Guarani (`videos` API, 1 unit per 50). Such a video is not fetched; a playlist that says so is not opened. Of the first run (37 fetched) about 17 were carnival elsewhere.
+- What was fetched and is carnival elsewhere goes to `kt_media\\carnaval_<year>\\nakijken`, written down in `logs\\carnaval_youtube_nakijken.csv` (with why); `config\\carnaval_yt_bestanden.csv` keeps which file each video is.
+
+Included in v1.0.288 (the owner, 15 December: K.14 waited behind M.5, V.1, C.16 and C.3):
+- K.12 and K.14 (downloads from YouTube on this computer, nothing for the helpers) begin at once beside the other tests (`gui.ASIDE_HERE`) and do not count among the three tests at once.
+
+Included in v1.0.287 (the owner, 15 December: YouTube searched for songs and playlists with "carnaval 2027", the best mp3, a folder of its own in kt_media, not for karaoke listening yet, private, once a week):
+- K.14 (`private/karafun_download/carnaval_youtube.py`): the terms of `config\\carnaval_zoektermen.txt` (`{year}` the coming season) searched for videos and playlists (every song of a playlist found); the sound as mp3 of the highest quality (yt-dlp `-x --audio-format mp3 --audio-quality 0`), one to ten minutes, no aftermovies, mixes and the like, named `Artist - Title`, never twice (archive `carnaval_yt_gedownload.txt` and the names in the folder), into `kt_media\\carnaval_<year>`. C.18/C.19 only read `carnaval_mp3`. Once a week by itself (`config\\carnaval_youtube.json`), (v1.0.288: 250 a day); `logs\\carnaval_youtube_k14.csv`.
+
+Included in v1.0.286 (the owner, 15 December):
+- Messages and Activity in the program and the helpers' messages go back to their newest lines after five minutes without scrolling (`modules/scroll_home.py`: the last wheel, click, key or scroll-bar action; a look every 15 s). Other parts (the settings) stay as they are.
+- A new helper installation by hand clears what the window of an old one asked (`remove.flag`, the stop flags, "stop before") before the running helper is stopped; with no working helper here, the old program, its count of what it installed and its version go too. On Ninkear-Nel an old "remove after stopping" took the new helper off again, with the Python just installed by hand. The web page's "only the new key" way clears the same flags (after the server files are set up again).
+- Python 3.13 is installed without asking, also by hand; what winget says goes to the installation's log; when winget brings no Python, the newest 3.13 installer of python.org (`tools/get_python.ps1`, for this user, silent).
+- A helper without a note of what it installed (an installation that failed early) takes nothing off the computer when it is removed; "unknown" still counts as both.
+- A helper through the web site sends its logs at every start (after every update, with the installation's log) and then once a day (`SEND_LOGS_EVERY_S`); a web installation sends its log also when it failed (`helper/send_log.ps1`). The program fetches them into `logs\\helpers\\<computer>`; helpers on the share put them there every 5 minutes as before. Helper 1.0.286.
+
+Included in v1.0.285 (the owner, 15 December: Pav's helper window stood at "open woorden 0/4000" for a quarter of an hour):
+- C.16 (`tools/llm_host.py` `open_words`): the smallest open files go first and those were answered before; each one was looked at again (two file dates, its answer read) before the first question, longer with every round. Now a list per computer in `answers_llm\\_answered_<computer>.idx` (name: date of the open file, `MARKED`) passes them without reading; a file written anew is looked at again. The helper's window also counts while passing them ("x van y bestanden nagelopen").
+
+Included in v1.0.284 (the owner, 15 December: a video without text on the screen but with singing can still become a karaoke song):
+- C.20 (`modules/listen_rest.py`): the videos V.1 read no line from (`overzicht_V.1.csv`) and the music of the discs "(No Graphics)" M.15 put aside are listened to as C.19 does (voice apart, Whisper and murmel, laid on the lyrics where there are some). Fewer than `INSTRUMENTAL_WORDS` heard: no karaoke, it stays where it is; a sung disc comes back out of `_to_delete` into `kt_media\\luisteren`. Per song in `nakijken\\luisteren\\c20.csv`. Takes turns with C.18, C.19 and V.1.
+
+Included in v1.0.283 (the owner, 15 December: "Ik zie veel meldingen langskomen" - the window "not answering" 352 times that day, 6-21 s):
+
+- M.15 finds the discs without picture in the register (`no_graphics.register_names`) and looks beside them only; it walked the whole collection on the storage at every start.
+- The order of the waiting rounds is written when the line changed, else every `REFRESH_S` (120 s); every waiting round was read every 15 s.
+- A task for the card (`work_queue.card_task`: a script with `card`) is never an extra lane's: Pav's extra lane took C.16's task at 09:05 (since v1.0.268 the extra lanes of a computer kept for one task take other rounds). Helper 1.0.283.
+- The word list stays in reading discs from their letters: E.24 showed it changes no word (0 of 40451), but it confirms words (`text_check.confirmed` "lexicon"), which E.24 did not count.
+
+Included in v1.0.282 (the owner, 15 December: "Gogo voor ocr proef"):
+
+- E.24 (`modules/ocr_proof.py`): 150 discs at 100 % read again from their letters (`cdg_glyphs.Table.apply`), each way with one part left out - `full`, `no_split` (touching letters not split), `no_lyrics`, `no_wordlist`, `letters_only` - counting the words right and the problem words right (where the text reader was wrong). `nakijken\\ocr\\e24.json`. The truth was made partly by this reading, so `full` is an upper bound; what counts is what each part adds. (d), the video read before it is coloured with frames voting, is measured by V.1/K.13.
+
+Included in v1.0.281 (the owner, 14 December: "Ik had gezegd alles bouwen. Ook een optie om in instellingen de murmel naam en ww te zetten"):
+
+- murmel's login in the settings (`modules/hf_login.py`, group "murmel (Hugging Face)"): a name and an access token (Hugging Face takes no password from a program); kept protected by Windows, put in Hugging Face's own place here, and sent sealed with each helper's key of the web site to every helper (task `set_hf_token`), which puts it in its own place and takes murmel's rounds from then on (`work_queue.accept_for`). No computer has to be visited. Helper 1.0.281.
+- `karafun_check` is `video_check` now (it reads any karaoke video; the KaraFun tests are in the private part since v1.0.271). The folder on the storage keeps its name.
+
+Included in v1.0.280 (the owner, 14 December evening: "Bekijk wat er ondertussen binnen is. Analyseer ... Bouw die en alles van de lijst"):
+
+- C.19, 87 songs heard by 1.0.278: murmel worked on EDE-JS6X0J4 and Pav only (36 of 87; elsewhere "no access" to its gated model), so no word was sure where it failed. A helper where murmel ran says `murmel` (`murmel_trial.ACCESS_FLAG`); a song without murmel's words gets a round for murmel alone (`murmel_round`, class `carn:murmel`, needs `murmel`), and its words are laid beside Whisper's kept ones. The songs of before without murmel get it too.
+- 56 of 87 songs had lyrics of another song (`lyrics_wrong`). Without (fitting) lyrics, Whisper's words are the text, each sure where murmel heard it too (`from_both`); before, only the words both heard made a text - "100 %" of half a text.
+- Every song heard before is laid again by the rules of now at the start of C.19 (`rescore`).
+- V.1 takes turns with C.18 and C.19 (37 of 1330 for hours, behind C.19's 2200 songs).
+- M.5 stopped on an artist without a name (`library.typo_of`: "string index out of range", 19:22) - so the register and the songs at 90 % were not brought in.
+- Probook's processor did the model at 581 words in 106 min (with fetching the model), then 887 in 84 and 1116 in 88 min: about 12.7 words a minute, a third of Pav's card; the batches grow towards two hours. Helper 1.0.280.
+
+Included in v1.0.279 (the owner, 14 December: the site's overview stood at 04:48):
+
+- The numbers to the site first at the start (`site_stats.keep_publishing` before the listing in `library.keep_in_step`): it came after M.5's listing, which waited hours for Pav.
+- Tasks of the storage's computer that only read (`storage_host.NO_HOLD`: lib_listing, k_listing, k1_cd_lines) hold no update: updates waited hours for them today.
+
+Included in v1.0.278 (14 December, 16:10, the first 27 songs of C.19 and the board):
+
+- C.19 lays the heard words on the lyrics by their letters (`lyric_align.align`, a word within `WORD_CLOSE` 0.34), not only the same word: Whisper heard 150-400 words in most songs, yet 0-65 % of the lyric words matched exactly. Lyrics of which Whisper heard less than 30 % while it heard 50 words or more are another song's (`lyrics_wrong`): the song counts as one without lyrics. What was heard is kept with the song (`whisper`, `murmel_words`); the 27 songs of before are heard again.
+- C.16 waited for Pav while its card lane was free: `llm_trial._pav_busy` counted Pav's extra lanes (fetching lyrics) too. Now only the lanes that are no extra lanes.
+- One lyrics round a computer, by the claims too (`extra_lanes.claimed_by`): Pav did two at once - both extra lanes claimed before either said so. Helper 1.0.278.
+
+Included in v1.0.277 (the owner, 14 December: the model on a computer without a card, measured now: "Test in blokken van ongeveer 500 woorden. Gemiddelde tijd moet ongeveer 2 uur zijn, zoals nu bij pav"):
+
+- `config\\llm_cpu.json` `{"host": "Probook"}`: that computer gets a batch now, beside the other tests (one at a time). A batch is a number of words: 500 the first time, then what the computer did in two hours over its last batches (`llm_cpu.batch_words`, kept in `config\\llm_cpu_speed.json`), with a stop at three hours. Every batch back says its words and minutes in the log.
+
+Included in v1.0.276 (14 December, 13:00, "Kijk of alles goed gaat"):
+
+- C.16 finds its task of before by the label with its run in front ("#356 C.16 LLM"; `llm_trial.open_job`): C.16 waited two hours for Pav while Pav did its own task, and ended "Pav not free".
+- No singing, no karaoke (the owner, a harpsichord march in C.19): C.18 puts names of music without singing aside ("instrumental", "harpsichord", "march", "karaoke version", "backing track" ...); C.19 puts a song in which Whisper and murmel each heard fewer than 12 words aside (`_to_delete\carnaval_<date>\instrumental`).
+- C.19: Roformer only where the card may be used (`cuda.torch_on_card`), else the standard separation - a round on a processor took over two hours and was passed on after "45 minutes not at turn".
+
+Included in v1.0.275:
+
+- The program's own rounds only of a kind its run has a handler for (`work_queue._run_jobs`): since C.18 and C.19 share a place in the line, C.19's run took C.18's lyrics rounds and answered "unknown kind lyrics_fetch" 27 times; C.18 stopped (10:40).
+
+Included in v1.0.274:
+- E.23 after an update only when what it measures changed (`llm_rules_trial.question_stamp`: `tools/llm_host.py` and the trial itself): on 14 December five builds would each have kept Pav two hours for the same 118 of 185.
+
+Included in v1.0.273 (14 December, 10:20: C.19 at 0 of 1642 - every main lane took C.18's lyrics rounds, its run began first):
+
+- C.18 and C.19 share one place in the line (`round_order.TOGETHER`) and take turns: the main lanes listen to the songs, the extra lanes fetch the lyrics.
+
+Included in v1.0.272 (the owner, 14 December: "Start de transcriptie voor de mp3 bestanden waar al een songtekst voor is ... kan paralel lopen met het ophalen van nieuwe teksten"):
+
+- Mp3s in the overviews only at 90 % or more (the owner, 14 December): a carnival song with lyrics whose words C.19 heard sure for 90 % (`SURE_SHARE`) goes with `<name>.timing.json` to `kt_media\carnaval_read`; only there the register counts it (`library.READ_MP3`, kind "mp3"), so the site's numbers and every overview take it from then on. `c19.csv` gets `in_overview`.
+- C.19 beside C.18: a song whose lyrics were not looked for yet waits (no `nothing.json`, no lyrics); a song done without lyrics that has them now is done again; C.18 puts C.19 in line once more when it ends.
+
+Included in v1.0.271 (the owner's open items, continued):
+
+- KaraFun tests private: K.1, K.5, K.10 and K.13 are registered by the private part `karafun_download` (`build_k_tests`); the reading of karaoke videos stays open (`modules.karafun_check`, which V.1 uses for the other videos). A part's test builder may return several tests.
+- C.16's task of before is found in its claim (`llm_trial.open_job` reads `{"job": ...}`): C.16 waited for Pav beside its own task of before the restart (14 December, 05:00-06:00), and an update waited behind it.
+- How the lyrics sites answered, per computer and site: `nakijken\songteksten\sites.csv` after C.17 and C.18 (asked, found, empty, failed, out of time, seconds a song).
+
+Included in v1.0.270 (the owner's carnival songs, step 3):
+
+- C.19 (`modules/carnaval_listen.py`): a round per song of `carnaval_mp3` (with lyrics first): the voice apart with Roformer (`ROFORMER_MODELS["vocals"]`, the standard separation where Roformer is not installed), heard by Whisper large-v3 and murmel-flash without the lyrics as a hint. Every lyric word laid on both in order (`confirm`): heard by both = sure, with Whisper's start; a song whose words are all sure is at 100 %. Without lyrics: what both heard alike. `nakijken\carnaval\c19.csv` and the timing per song in `nakijken\carnaval\timing`. The helpers take the round with the code it brings (helper 1.0.269).
+
+Included in v1.0.269 (the owner's open items, "Blijf doorbouwen totdat alles is gedaan"):
+
+- Dark mode (`modules/dark_mode.py`), on by default: Fusion with a dark palette; off with `light_mode.flag` in the settings folder. Program: a tick at the top of the Settings tab; helper: a tick beside "keep awake". The coloured blocks keep their light colour with dark text.
+- C.16's subversion: `llm_host.SUBVERSION` "C.16.<MARKED>" on every answer (`"v"`), and in C.16's phase on the board. A better way raises MARKED: every answer of before that is not settled is asked again (settled words are no open words any more).
+- E.23 first after every update, once per version (`llm_rules_trial.due_after_update`; not while held).
+- V.1 (`karafun_check.run(pick="other")`): the karaoke videos that are not KaraFun's, read as K.1 does; nothing moved yet; `makers_V.1.csv` per maker (videos, read, complete, words, sure, share) to find what goes wrong where.
+
+Included in v1.0.268 (the owner, 11 December, and the Monday build of 14 December):
+
+- C.16 asks only the words not asked yet: a file of open words written anew keeps its earlier answers (11-13 December: 1500-1900 files answered a round, the open ones went down by 300 only); the same open words are not written again (`open_words.write_open`). The answer file keeps `asked`.
+- The model on the processor (`modules/llm_cpu.py`): a helper with 10 GB or more and no card for the model says `llm_cpu`; while open words are left, C.16 is not held and no round waits, every free such computer gets a batch of about an hour (`BATCH_S`), the files from the other end than the card's task; llama.cpp's build for the processor, `-ngl 0`, all threads but one.
+- Pav and other computers with a card: an extra lane comes while processor and card together stay under 133 % (`extra_lanes.CARD_SUM`), the newest goes above it; the rule of v1.0.216 (HOT_CPU) went. A computer kept for one task (C.16) lets its extra lanes take other rounds; the card's task is never stopped.
+- Artist names (M.10 rules 5, `library.best_names`): every artist under the name most of its files give it, "Mc" with a capital after ("Tim Mcgraw" -> "Tim McGraw").
+- M.15 (`modules/no_graphics.py`): discs "(No Graphics)" in karaokecd, karaokecd_read and the collection go to `_to_delete\no_graphics_<date>`, once a day.
+- C.18 (`modules/carnaval_mp3.py`): the owner's carnival songs in `kt_media\carnaval_mp3` (4343 mp3s): names cleaned; small things, doubles, songs without artist (not in the tags, not one artist in the register) and songs the register has already aside to `_to_delete\carnaval_<date>\<why>`; the rest renamed "Artist - Title.mp3"; their lyrics asked on the helpers; `nakijken\carnaval\c18.csv`.
+
 Included in v1.0.267 (the owner, 10 December, after a look at the log: "doe 1 tm 3"):
 
 - Lyrics sites in time: every site gets `SITE_DEADLINE_S` (60 s) for a song, search and page together, in a thread of its own; a site that ran out of time is skipped on that computer for `SLOW_SKIP_S` (30 min) and asked again afterwards. Every way of asking for one song together at most `SONG_BUDGET_S` (300 s; 14 ways times every site took most of an hour for a song no site has). Per computer and site `_sites.json` beside the lyrics cache counts asked, found, empty, failed, out of time and seconds. Cause: rounds of C.15/C.17 hung 15 minutes in QQ Music and YouTube Music (3 times in 50 minutes).
@@ -14735,3 +14995,249 @@ Still open:
   off state of its own; that was deliberately not built because it
   would cost a whole step with its own dependency for a case that no
   longer occurs on the reference collection.
+
+Included in v1.0.312 (23 December; the owner: "Alle modellen bij pav zorgen wel dat de C schijf vol loopt. Kijk of het naar G kan", "de backup op pav naar F-schijf is klaar. Laat het programma het nu zelf bijhouden. iedere dag om 4 uur", "computer stond stil (sliep?) ... sliep de computer nooit", "als er een songtekst is en er kan geen duidelijke keuze worden gemaakt, wint de songtekst" / "Geen duidelijke keuze na de haiku taak", "Gogo"):
+
+- `modules/storage_disk.py` (new): `fixed`, `storage_here`, `models_home` (G:\kt_models on the computer whose own fixed G: holds kt_media), `move_into`; the backup: `backup_here`, `command` (robocopy, never /MIR), `backup_once` (state in F:\kt_backup\backup_state.json), `keep_backup` (every day at 04:00, started with the helper's `tidy_temp`).
+- `tools/llm_host.py`: `models_on_storage` before the model is fetched - the cache moved to G: once.
+- `tools/helper.py`: `_awake_s` (QueryUnbiasedInterruptTime), `_noticed_sleep` counts only the time asleep.
+- `modules/open_words.py`: `REVIEWED`, `answers(...)["reviewed"]`, `lyrics_wins`; `cd_settle` / `video_settle` take the lyrics' word for what is still open after the Haiku review (confirmed `lyrics_after_review`).
+- Helper 1.0.312. `tests/test_v10312.py`.
+
+Included in v1.0.313 (23 December; the owner: "Daar wil ik zo snel mogelijk een notepad txt van de songtekst. Eventueel downloaden, transcriptie met beste combinatie luisteraars en daarna door llm ... Dit heeft voorrang op alles", "Prioriteit liedjes zoals dit kunnen vaker voorkomen, maak er dus iets vasts voor", "Kijk even waarom die niet in de carnaval 2027 lijst nog staat", "haal alle liedjes eruit die we al hebben ergens anders ... Laat download taken checken tegen de database", "Gogo"):
+
+- `private/karafun_download/priority_song.py` (new, K.16): `config\voorrang.txt` (`wishes`, `done_with` -> `voorrang_gedaan.txt`), `fetch` (yt-dlp, a link or `ytsearch1:`, name from the music data), `heard` (C.19's round, `urgent`), `lines_of`, `corrected` (`llm_trial.send` with `songs`, the 35B model, the card alone), `write_text` (UTF-8 with BOM, CRLF); `watch` every minute.
+- `modules/work_queue.py`: `weight_order` - an `urgent` round before every run.
+- `tools/llm_host.py`: `song_text`, `song_texts` (`songs` in the task).
+- `modules/llm_rounds.py`: `priority_waits` - C.16 waits (at most 3 h) while K.16 has a song.
+- `private/karafun_download/carnaval_youtube.py`: `owned`, `ours`, `aside_owned` (`_to_delete\carnaval_<date>\al_aanwezig`), `choose(..., elsewhere)`; `artists_in_turn`, `season_start`, `_search(after=)` - the season's songs of known artists (the Topic upload of Sjonnie Slijptol had no "carnaval" in its title).
+- Helper 1.0.313. `tests/test_v10313.py`.
+
+Included in v1.0.314 (23 December; the first song of K.16 stayed as heard: the 35B model needs more memory free than Pav had beside C.19):
+
+- `private/karafun_download/priority_song.py`: `MODELS` (35B, then 9B), `corrected` -> `(lines, model)`, `_ask_model`, `known_mp3`, `heard_before`.
+- `tests/test_v10314.py`.
+
+Included in v1.0.315 (23 December; the owner: "Ik wil graag het resultaat van alle luisteraars zien van de tekst want er zitten veel fouten in. Zet het per luisteraar naast het liedje"):
+
+- `modules/dutch_listeners.py`: `run_round` with `truth` "none" hears a song without its words (`heard`), `heard_as_said`.
+- `private/karafun_download/priority_song.py`: `listen_all` (every system of E.25, urgent), `combined`, `write_listeners`, `listened_before`; C.19's single round is no longer used.
+- `tests/test_v10315.py`.
+
+Included in v1.0.316 (23 December; the owner: "zorgen dat al het werk van de agents door het programma wordt verwerkt en zoek uit waarom er praktisch onleesbare bestanden zijn"):
+
+- Found: the answers were last taken on 22 December 20:23. Each pass looked up every open file in six answer folders over the network, began again after each stop for C.9, and took the same discs again whose open words did not change.
+- `modules/open_words.py`: `waiting_files` (one listing per folder), the ledger `_verwerkt.json` (`settled_ledger`, `mark_settled`), `unreadable`, `rubbish`, `keep_unreadable` (`_onleesbaar.json`).
+- `modules/cdg_survey.py`: `settle_answers` writes down what it took every 100 discs; `with_task` keeps unreadable discs from the reviewers.
+- `modules/video_check.py`: `settle_answers` - the answers to videos into the kept finish, KaraFun videos complete now moved; `modules/cdg_watch.py` runs it after the discs.
+- Unreadable: of 38,109 open discs, 747 had half or more of their open words in unknown glyphs (78,301 words); THM Karaoke 71 of its 94 heavy files. The font was never learned, mostly where no lyrics fitted.
+- `tests/test_v10316.py`.
+
+Included in v1.0.317 (24 December; the owner: "Na de murmel check, gogo. bouw dan alles wat open staat" and "check of andere lopende dingen wel goed gaan en neem oplossingen ... mee"):
+
+- Found: the answers of 90,050 discs of `cd_collectie` were never taken (the disc looked for in `karaokevideo\karaokecd` only); a sample of three files would have settled 23 of 27 words. `cdg_survey.disc_of`, `settle_answers` counts `no_disc`/`no_reading`, says its progress, writes down only what it took; the ledger `_verwerkt_v2.json`.
+- Priority: `Queue.priority`/`priority_on` (`voorrang.json`); a lane takes only urgent rounds while it is on or one waits; K.16 sets it for its run and reports each listener's text.
+- `tools/llm_host.room_for`: the 35B model waits up to 15 minutes for memory on Pav (kept alone by the program).
+- murmel: the runner says the real reason (`no_access: ...`, tokens hidden); `lose_access`, `may_try`, `fresh_key`; `accept_for`/`_with_murmel` follow the access both ways; the key no longer marks access; a murmel round counted per song (`murmel_tries`, at most 2).
+- `work_queue._holder_moved_on`: never for the relay's own claims (152 of 177 rounds put back were the Ninkears').
+- C.19's feed leaves out a song gone (one missing mp3 stopped every later portion).
+- E.25: Transformers without torchcodec in the runner.
+- `modules/helper_parts.py` (M.17), task `parts_check`, report `beheer\helper_onderdelen.md`.
+- `side_install.root_of`: on a helper inside `KaraokeToolHelper\parts` (murmel, aligners and the side installations moved in once).
+- K.14's searches per artist removed again (the owner, 23 December); E.30 on the board while it runs; the 9B model's failure said in K.16's log.
+- The helper's window (the owner: "wat er wordt gebruikt bij een test in de knop ... Ook de tijd"): `work_queue.uses_of` in the status, `helper_window.began_at`, every message with its time. Helper 1.0.317.
+- `tests/test_v10317.py`.
+
+Included in v1.0.318 (24 December, the check after 1.0.317):
+
+- Found: after the move into `KaraokeToolHelper\parts` murmel's marker named the old place - 136 rounds of C.19 "No module named 'murmel_flash'"; M.17's task refused its keyword (`check() got an unexpected keyword argument 'shares'`).
+- `murmel_trial.ensure_installed`, `side_install._ensure`, `aligners`: the marker's places are where the part is now. `helper_parts.check(shares=...)`.
+- Seen, not built: murmel's newer package loads `theaifactorybv/murmel-flash-m-v7`, gated apart from v5 - access is to be asked on its page.
+- `tests/test_v10318.py`.
+
+Included in v1.0.319 (24 December; the owner: "Als het mogelijk is, maken dat het gebeurd op pav. Dan is er geen netwerkverkeer. Gogo"):
+
+- Found: after every start 45 minutes passed before the answers were taken - each of 38,000 open files read over the network for its name.
+- `open_words.waiting_answers`: the name from the file's name (read only with a `_`); `open_words.scan`, the storage's task `settle_scan`; `cdg_watch.scan_on_storage` (code M.18), its names handed to `cdg_survey.settle_answers` and `video_check.settle_answers` (`waiting`).
+- The taking itself stays here: it needs the register of this computer.
+- `tests/test_v10319.py`.
+
+Included in v1.0.320 (24 December; the owner: "gogo" on the list of what the builds of that day got wrong):
+
+- Priority: K.16's own task for the language model was not `urgent`, so no lane took it (reproduced). `llm_trial.send(urgent=)`, `work_queue.own_task`; only `voorrang.json` pauses the rest (an urgent round alone goes first); said again every 3 minutes for 20 minutes; no twins meanwhile; `listen_all` leaves out a listener nobody can run (`NOBODY_S`).
+- `open_words.count_answers`: one listing per folder, nothing read whose open file is gone; counted by `scan` on the storage's computer, with the list of the second reviewers.
+- `storage_host.ask(busy_wait_s=, keep_free=)`: the look for answers waits ten minutes at most and keeps nothing free.
+- `remote_start.remember`: a test put in line is on record at once (C.16 of 10:25 was lost at the update of 10:54).
+- `secret_box.helper_home`, `one_key_place`: one key pair on a helper; the lasting setting `KT_HELPER_HOME` a script made that day is taken away.
+- murmel: package 7 beside the old one (`pkg7`), the model by name (`MODEL` v5, `MODEL_7`), a refusal of v7 leaves v5; `murmel` as a need instead of three computers by name; E.25 and K.16 with `murmel7`; M.17 asks after both.
+- `tests/test_v10320.py`.
+
+Included in v1.0.321 (24 December; the owner: "Bouw en installeer na de einduitslag. Ik zal de txt uit de voorrang ronde dan nakijken en eventueel verbeteren. Hint: titel komt ook in de lyrics voor"):
+
+- `llm_rounds.priority_mark` (`_voorrang.json` beside the open words), `llm_host.priority_asks`: C.16's run on the card ends for a song, its turn and counts as they were; no new batch of C.16C meanwhile.
+- K.16: `rest_paused` only around `listen_all`; `heard_texts` and the title to the model (`song_text`, 16384 tokens of room), `fits` refuses a text half or twice as long; murmel gets the title's words (never in a measurement); `write_own` keeps the owner's mended text; heard again while a listener is missing.
+- `test_board.pace_left` (the owner: "C.19 geeft in het hoofdprogramma geen realistische tijd weer"): the measured pace per test and phase, `config/board_pace.json`; `taken_over` for answers of before a restart; the time in `status.json` too.
+- C.19: `voice.mp3` kept for the round of murmel alone; K.14: `looked_up` / `no_song` (length, live) and yt-dlp's own error; E.30: the number of different USDB songs (the 26,856 matches are right: 7,548 songs, many makers); E.23: `used_source`; K.16: `measure_mended`.
+- Answers of the reviewers: with the storage out of reach the look stops (`places_there`) instead of passing every disc as not found (24 December 16:51-16:56: some 6000).
+- The storage away (its server started again): a look every five minutes, four times (`storage_back`), then the next pass.
+- M.19 `modules/stems_done.py` (the owner, 24 December: "Die flac kan weg voor 100% liedjes. Indien nodig kan het opnieuw"): once a day the storage's computer removes the kept separations of the songs of `carnaval_read` at exactly 100 % with mp3, karaoke version and timing, found by the checksum of the sound.
+- A runner that dies without a word of its own says its exit code (mixed-nl on the Probook: only a warning was seen).
+- `tests/test_v10321.py`.
+
+Included in v1.0.322 (24 December, seen right after installing 1.0.321):
+
+- `gui.ASIDE_HERE`: K.16 (it stood in line behind three tests, `MAX_TESTS_AT_ONCE`).
+- `test_board`: marks of the first minute are one (`PACE_BEGIN_S`), no pace under a minute.
+- `tests/test_v10322.py`.
+
+Included in v1.0.323 (24 December): `test_board.taken_over` takes only its own answer out of the pace (C.19 takes some over with every portion); a known duration below a second a round is no estimate (C.19's only kept run took 1.2 s: "1 min"). K.16: `SLOW_S` (two big listeners on a slow computer held the text up), and only the missing listeners hear a song again (`had`). `tests/test_v10323.py`.
+
+Included in v1.0.324 (24 December): `download_route._run` passes on only the answers of the rounds it asked (a late Canary round of K.16's run failed and was taken for the language model's answer, twice); K.16 `late_listeners`: the rounds not waited for bring their text after the corrected one, not urgent, a new wish first; with four texts there already nothing is waited for. `tests/test_v10324.py`.
+
+Included in v1.0.325 (24 December): `llm_trial.open_job` takes only `<code> LLM` (K.16 found its listeners' rounds, "K.16 <song> (mixednl)", waited for one of them and took its answer for the model's). `tests/test_v10325.py`.
+
+Included in v1.0.326 (24 December; the owner: "Analyseer de log bestanden of er nog vreemde dingen gebeuren. Verzamel alles en doe nog 1 build om alles op te lossen", and "Kunnen de oplossingen van de haiku agents ook in de software worden verwerkt"):
+
+- `llm_host.wait_up` (five starts given up at exactly 300 s), the server's last lines in the error, `SILENT`/`model_gone`.
+- `cdg_watch._tried` kept in `config/cdg_watch_tried.json`; `SCAN_WAIT_S` 1800; `gui_watchdog.stop` before the register's copy; `test_board.hold`.
+- `open_words`: `LEARN_LEAST` 10, `Rules` with hints and letters (second vote only), the model counted apart (`learned_llm.json`), `rule_names` (500 a day), `clear_spares`.
+- `tests/test_v10326.py`.
+
+
+Included in v1.0.327 (25 December; the owner on C.19: "het gaat nog steeds niet goed", and "Zoek eerst de lyric sites uit. Daar heb ik meer vertrouwen in dan de luisteraars"):
+
+- Measured: C.19 8105 rounds for 1927 songs; 1238 of 1929 with another song's lyrics. By sole site right/wrong: YouTube Music 72/751, QQ Music 16/190, songteksten.net 72/230, LRCLIB 95/21; two sites or more 357/30. A sample of 157 songs asked anew: a hit with title and artist right 179 of 187, other hits 48 of 176.
+- `lyrics_fetch.same_song`, `best_named` (all sites, `NAME_ALIKE` 80); `_match_score` needs the whole title and half the artist; `Reference.checked`, `doubtful`, `replace_doubtful` (C.18 asks those again).
+- `carnaval_listen.run`: what was heard is never heard again; `trust` orders the songs. `_had_lyrics` gone.
+- `carnaval_lyrics_heard.covers`: the same title by any artist, held against what was heard (the text search: 0 of 740).
+- `listener_mix` and E.25: `heard`, `on`, `on_other` per round; carnival songs by two agreeing sites instead of by C.19's own listeners; Canary's words without times.
+- `leading_lyrics` (the owner: "Als 2 of meer sites het eens zijn over de tekst is die leading"): `lyrics_fetch.leading` (`AGREED` 80, the site by what was read or heard), used by `choose_version`, `with_task` of discs and videos, C.19; `waiting` walks the readings of before. Measured before: 2759 videos at 100 % with two sites, 0.86 % of the words differ, 60 % of the videos have one or more; 1564 discs, 1.8 %, 79 %. Those at 100 % are left until the owner decides.
+- `Reference.failed` (an error is no answer), `_more_sites`, C.15 `single`: 51,156 songs had one site.
+- Songtexte.com out (AWS WAF asks whether a person is there; not worked around).
+- `tests/test_v10327.py`.
+
+Included in v1.0.328 (25 December; the owner: "zorg ook dat de download timing voor de sites duidelijk wordt, zodat het programma, met iets ruimte, na de juiste tijd (per locatie) kan downloaden", and of the music files: "Dat hoort in de database te staan"):
+
+- `site_pace`: a file per site in the queue's folder of the location; `turn`, `note`, `rest_until`; `lyrics_fetch.fetch_one` and `search_by_text` go by it; `SONG_BUDGET_S` 120. A lyrics round of 20 songs had taken 20 to 41 minutes: QQ Music's search address answered 157 of 157 times with 500 while its lyrics address worked; `_qqmusic` uses the site's search box now.
+- `leading_lyrics.settle_read` and discs at 100 % (the owner's gogo); C.15 `due`.
+- `library.kind_of`: loose mp3s (`MP3_FOLDERS`), `KARAOKE` for what counts as ours already (C.18, K.14); `heard_store`: C.19's songs in `reading`.
+- E.25's songs fixed in `config/e25_songs.json`, `other.txt` written once: C.18's new lyrics would have changed the choice at a restart.
+- `tests/test_v10328.py`.
+
+Included in v1.0.329 (25 December; the owner: "Gogo. Neem ook alle andere openstaande punten mee"):
+
+- `loop_watch` around the loop in `gui` (25 December 06:16: no test asked for was taken any more).
+- `lyrics_missing.OTHERS`; `test_board.PACE_ANSWERS`; a line per song in `run_lyrics_round` (a round of C.18 stopped after 15 silent minutes).
+- `llm_rounds.after_run`: 35B without a word is too slow, a group with words left is not empty. `storage_disk.to_fast`, `llm_host.FAST_FROM_GB`. `llm_host.song_text` in pieces (`PIECE_LINES`); K.16 says the song's own error.
+- `cdg_text.kept_reason`: no lines counts as read by the same reader.
+- `dutch_listeners.one_big_here`; `carnaval_lyrics_heard.own_texts`.
+- Not raised: the learned rules a day. Held against lyrics two sites agree on, 3,549 of 3,830 of their words were alike (92.7 %).
+- `tests/test_v10329.py`.
+
+Included in v1.0.330 (25 December; the owner: "Zet c.19 maar aan. Verwerking kan later als eventueel de andere luisteraars ook mee kunnen gaan doen", "Gogo"):
+
+- `carnaval_listen.OTHERS` (Parakeet; E.25 of 25 December, 40 songs: 69 % of the lyrics alone, Whisper 57 %, murmel 53 %, the three together 82 %), kept in `others`; `voice_place`. `score` is not changed yet.
+- `round_order.small_ones`.
+- `tests/test_v10330.py`.
+
+Included in v1.0.331 (25 December; the owner: "35b het al vaker gedaan bij pav. Dat ging op zich goed", "Als je eruit bent wat er fout gaat, bouw de oplossing en wat je verder in de todo lijst hebt staan Gogo"):
+
+- C.16's card: `llm_rounds.keep_card_host` looked at the files left of the last run; a run that was stopped said 0, Pav was let go while C.16 ran, two mixed-nl rounds (11 GB each) began beside the 9B model and Pav stood still (22:23). Kept while it runs; `shut_heavy` keeps rounds of 7 GB or more off that computer meanwhile (`queue.exclude`, no helper update).
+- 35B: seven runs of 1,793-2,662 words on 22 and 23 December with the model on C, three runs of three hours without an answer from G (25 MB/s) and D (54 MB/s). `storage_disk.fast_homes`: C first (`KaraokeToolHelper\llm_fast`, at least 20 GB stays free), then D. `llm_host`: limit from the begin of the script, `too_slow` after 30 minutes of asking with fewer than 100 words, `model_at` and `start_s` in the answer and the log. No answer is an error, not "0 words, 0 left". 35B gets no titles and languages.
+- `llm_rounds.task_before`: the answer of a task of before a restart counts for its own model and groups; one that only waits is asked anew with the newest code.
+- `llm_cpu.words_left` per kind of words.
+- C.19: `carnaval_listen.score` with the others, `least_of` (one listener with lyrics, two without), `SCORE_RULES` 2, `others_round` for the songs heard before; C.20 counts alike.
+- `lyric_align.align` per pair of words: 2.46 to 0.08 s for 300 words on 300.
+- `load_watch`: a card is gone after five misses in a row, not one (with the next helper update).
+- `tests/test_v10331.py`.
+
+Included in v1.0.332 (25 December; the owner: "Vast lopende pc is een zeer grote fout. Voorkom dat ten aller tijden. Helper ook laten checken of er voldoende schijfruimte voor nieuwe modellen heeft, anders weigeren", "C.16 op pav laat niet zien welk model nu wordt gebruikt", "Pav start ook extra banen naast de llm. Dat is ook niet de bedoeling. 1 uitzondering is werk op de opslag", "Gogo"):
+
+- `modules/round_room.py`: every lane writes down its round (`rounds_now`), `fits`/`enter` before a round (also a stretched one and a twin), `Watch` in `run_code.run_round` (under 700 MB for 20 s or 300 MB for 4 s the newest heavy round goes, never the language model or a small task of the storage), `leave` for six hours, `tell` through `llm_rounds.tell_refused`. `proc.free_ram_mb`.
+- `Queue.kept_host`: a computer kept or alone takes on its extra lanes only `own_task`; `helper._grower` opens one while such a task waits. `shut_heavy` of 1.0.331 went.
+- `disk.check_model` (E.25, C.19), `disk.check` in `llm_host.fetch` and `side_install`; 10 GB stays free beside a model.
+- The round is called `C.16 LLM 9B`; `llm_trial.open_job` knows both.
+- `dutch_listeners.FULL`: BuzzASR and mixed-nl held 10-12 GB; on 25 December three computers of 16 GB had 12-1,100 MB free beside them.
+- Helper 1.0.332. `tests/test_v10332.py`.
+
+Included in v1.0.333 (26 December; the owner: "Als c op pav niet voldoende ruimte heeft (originele reden dat 35b op g was gezet), verhuis andere modellen naar G", "Gogo"):
+
+- `storage_disk.make_room` (before the 35B model goes to C, with less than 20 GB left beside it: every Hugging Face model to `G:\\kt_models\\hf_hub`, copied, looked at, then the old folder goes), `use_hub` in `round_runner` (`HF_HUB_CACHE`); the names moved in the log of C.16.
+- E.25: its fixed songs also from `carnaval_read` (C.19 had moved one, "file not found").
+- `tests/test_v10333.py`.
+
+Included in v1.0.334 (26 December; the owner: "Zoek goed uit waar alles staat. Dat zou gewoon bij het liedje in de database moeten staan. Verplaats acties moeten dat bijhouden. Gogo"):
+
+- `library.move` / `moved` / `now`, column `file.moved_to`, event `moved`; used by C.18, C.19, C.20, K.14, KaraFun downloads, the discs and videos to 100 %, their doubles, sent-back discs, M.14 and M.15. A song renamed keeps what was heard of it. `library.went_where` in M.5 for files moved outside the program.
+- C.19: Parakeet from 9 GB (`OTHERS_GB`), its own rounds ask `llm_cpu`.
+- The loop that begins the tests stood still for over an hour in `Thread.join(timeout=2.0)` (Python 3.13; 25 December 06:16 and 26 December 09:50): it looks and waits now.
+- `lyric_align.word_cost` remembers the pairs of words over songs (C.21 laid own lyrics for two hours).
+- `tests/test_v10334.py`.
+
+Included in v1.0.335 (26 December; the owner: "Met die betrouwbaarheid cijfers moeten toch goede dingen mee te verzinnen zijn. Dat zou ook mee kunnen naar de llm ... Maak een testset van liedjes met meervoudig juist gedownloade songteksten, waar niet alles goed was gehoord", "Als er meerdere luisteraars betrouwbaarheid cijfers geven, vergeet niet er ook statistiek en onbetrouwbaarheid berekeningen op te doen", "Als je een goed plan hebt, bouw alles dat open staat. Gogo"):
+
+- `murmel_trial.run_whisper` and the ONNX runner keep the certainty; heard words are `[word, start, sure]` (C.19, C.20, K.16, E.25). murmel, BuzzASR and mixed-nl give none.
+- `sure_words` (title, votes, doubtful words, guard on a language model's answer), `sure_stats` (rising calibration, Brier, gap, how well right and wrong are parted, chance by agreement, errors in common, 95 % margin over songs), `sure_trial` (E.32: set `config\\e32_songs.json`, results `nakijken\\luisteraars\\e32.json`; limits chosen on half the songs, measured on the other half). `llm_host.song_text` takes `extra`.
+- C.16 waits while another has asked for the card (`llm_rounds.card_asked`, `Kept`).
+- The title (three words or more, half of it heard exactly, the rest sounding alike): 26 December, 599 carnival songs with lyrics, 738 places, 392 words more right. In C.19 only without lyrics.
+- `sure_words.lines_of` ("Ook de verdeling in zinnen vond ik niet heel goed in de kanis-txt"): logistic weights (capital, punctuation, pause) with the length of a line over the whole song; 354 carnival songs with lyrics two sites agree on, half to learn, half to measure: right 82 % and found 75 % of the line ends (F1 0.79), before 32 % and 47 % (0.38); without capitals 0.55; at most 12 words.
+- C.21 held 6-12 GB for hours (26 December): Genius has whole books (196 texts of more than 2,000 words, the longest 109,095). `carnaval_listen.LYRICS_MOST` (2,500 words, C.19 and C.21), and `lyric_align.align` keeps one byte a place instead of a tuple (same outcome, tested against the old one).
+- `library.aside_of`: `_to_delete` in the root of the storage for everything under `kt_media`; `aside_home` (M.20) moves what lay in `kt_media` and `kt_media\\karaokevideo` once, on the storage's computer, and fills in `file.moved_to` of the files gone before v1.0.334. On a helper `plugins` removes instead of putting aside.
+- C.19: a move to `carnaval_read` three times, and again at every start; the owner's own text beside the song first (`own_lyric`), it moves along.
+- K.16: `send_home`, `own_text` (a mended text is never replaced).
+- `tests/test_v10335.py`.
+
+Included in v1.0.336 (26 December; the owner: "Probook lijkt te rebooten. Maak een taak voor probook om de Windows logboeken ergens neer te zetten zodat je kunt zien wat er gebeurd en tegen kan gaan. Gogo"):
+
+- The Windows logs (E.17, `nakijken\\scripts\\windows_log.py`): three bug checks 0xA5 with STATUS_INSUFFICIENT_RESOURCES (24 December 15:26 and 22:54, 25 December 13:38), each a restart by itself; on 24 December 15:27 python held 36 + 18 + 6 GB, on 25 December 12:34 43 + 15 GB, on 16 GB (BuzzASR and mixed-nl of E.25). No restart since; the helper stood still because nobody signed in after it.
+- `proc.asked_ram`, `round_room.ASKED_LOW` / `ASKED_OUT` (2.0 and 2.5 times the memory) in `fits` and `Watch`: free memory alone does not show it, Windows keeps some free by writing the rest to the disk.
+- Helper 1.0.336. `tests/test_v10336.py`.
+
+Included in v1.0.337 (26 December; the owner: "Werk ook verbeteringen uit voor timing bij mp3/luisteraars. Kijk op internet of er oplossingen zijn, verzin zelf combinaties ... Timing op zin, woord en lettergreep niveau", and "Bouw die samen met alles dat nog open staat en wat in de todo lijst staat"):
+
+- What was measured first. On 146 songs heard that somebody else timed (LRCLIB per word 99, USDB 47): Whisper within a line 0.22 s early, its first word of a line 0.56 s early (spread 0.25); murmel +0.10, Parakeet +0.04. Zero is where MMS and WhisperX lie on the voice (6 songs, 0.22-0.25 s after Whisper's zero) and where LRCLIB has the words of the same release (53 songs: -0.017 s after the lags are taken off, before -0.25).
+- Literature: Cheng, Nakano and Goto (DAFx 2025, ICMC 2026: 0.21 s mean, 0.04 s median error on JamendoLyrics; trained on DALI, no weights published), Kick et al. (a constant shift of the predictions), Durand et al. (lines first, then the words within them), Zeyer et al. and Zolkepli (forced aligners compared on speech: MMS and WhisperX 30-50 ms, a constant bias each), CrisperWhisper (CC BY-NC, English and German only). Taken over: the bias of each source learned, the lines as a frame for the words, sources that err elsewhere put together.
+- `song_timing`: `LAGS`, `by_listeners`, `agreed` (the heaviest group within 0.4 s), `in_order` (longest run forward), `fit` / `moved` (speed, shifts by dynamic programming with a price per jump, the shift in its place by the words around it), `filled` (by syllables: nearer than learned lengths, letters or evenly), `end_of`, `syllables` and `SHARES` (USDB, 66,069 words of more syllables: within 0.05 s 55 % against 42 % evenly; MMS's own letters 55 %, so they are not used for this).
+- `heard_timing` (E.33): the lags learned, every song timed, the lyrics laid on the voice by the helpers (`timing_lay`, 75 s a song on a processor). Sample of 6 songs: words within 0.1 s of the other's time 50 % by the listeners, 65 % with both aligners; more than a second off 23 % and 7 %. C.19 gives the times to every song it hears; what the aligners laid stays with the song.
+- The times of our CDs and KaraFun videos against LRCLIB per word: 1,582 songs, 317,000 words, half within 0.1 s, 90 % within 0.3 s, no shift.
+- `timing.syllable_marks`: the same shares in projects.
+- `library`: `artiest_splitsen.txt` (`splits`, `split_name`), Dutch by most of the known songs (one disc read as Dutch had made 71 songs of the Eagles Dutch), M.10 once more.
+- `video_check`: `keep_beside` (V.1 at 100 % with 90 % of the lyrics on it), `new_lyrics` (a finish waiting for lyrics done again), `from_hundred` takes such videos.
+- K.11: the readings from the register (71 songs were not found any more), the subtitles in `data` instead of the logs (M.3 cleared 20), the subtitle with the sung titles first, KaraFun videos too, the Dutch lines on the times of our karaoke, copies renamed to the Dutch title found since, Dutch lyrics from the sites where no subtitle has them, and asked again when a run that was asked did not come.
+- `sure_words.paired`: the right words counted by the longest common sequence (difflib gave 33 of 164 on one song); K.16 too.
+- E.32: 24 songs in one question took more than the three hours a script may run and nothing came back: 6 at a time (35B 3), `llm_host.TEXTS_S`, what was left is asked again.
+- C.18 (`carnaval_mp3.ASKED`): every start began at the first song again; a song asked is not asked again within a week.
+- `tests/test_v10337.py`, `tests/test_v10171.py`.
+
+Included in v1.0.338 (27 December; the owner: "Gogo", on the three points of the night):
+
+- `Queue.answers`: an answer read at the moment it was written (nothing read) was remembered as nothing under its time and size, for as long as the process lived: E.32 waited from 20:54 for a round answered at 19:19, and after a stop and a start again (it ran in the program itself; now in `test_child.CODES`); eight answers of K.1 and others lay there too. Only what was read is remembered. Helper 1.0.338 (the module is one of its files).
+- E.33: `in_pieces` (18 s at most, cut at a pause of 2.5 s), `mms_align.release` before WhisperX's model, rounds with the voice kept ask for 10 GB (`LAY_RAM`), others what a listening round asks. 398 rounds of the night: 2.1-5.4 GB, a medley 9.8 GB.
+- K.11: 38 of 143 copies were wrong. `COVERED` (20 % of our lines found in the film, 10 % when the Dutch title is sung there), `band_too` (`artiest_splitsen.txt`), `OF_THE_FILM`, no songs in another language, `put_wrong_aside`; the title of the film was overwritten by that of the song in the overview.
+- E.32, the outcome on 40 songs (20 to measure): votes with the rule of the title +1.1 (0.0 .. +2.3) over Whisper alone, Whisper with that rule +0.5; the 35B model on 7 songs +1.2 at best (20 of 1,721 words) for half an hour per three questions; the certainty figures as weights make it worse. 9B gave no numbered line in 49 minutes: out of the trial, and `llm_host.song_text` now says what such an answer looked like.
+- `tests/test_v10338.py`, `tests/test_v10171.py`.
+
+Included in v1.0.339 (27 December; the owner: "Bouw Kate en zeg aan het einde wat ik op de server moet doen. Graag wel de database daar, sync met de karaoketool db", and "Oh gogo" for the open repair of K.1):
+
+- `parts/kate`: the player. `web/` is a page of the owner's site: PHP with SQLite (`db.php`, `search.php`, `index.php`, `manage.php`) and the player in the browser of Windows, installable, with the songs kept on the computer (`store.js`), a second window for the singers (`stage.js`), another computer that works it (`engine.js`: `Remote`), the guests' phones (`guest.js`) and windows that move (`layout.js`). The sound is one audio element in the main window; the picture is drawn where it shows, and a video there runs along without sound - so putting the main window away or closing the other one does not touch the music.
+- Search: words that begin so, else by pairs of letters, typing steps and how a word sounds in Dutch; own tables, because SQLite's trigram tokenizer is not in the version of the server's system. Measured with the register's 60,437 songs: 0 to 60 ms a question; "kwien", "bietels", "vleiger" find theirs. The same rules in `search.js` for without the site.
+- The CD pictures (`cdg.js`) were held against ffmpeg on 4,000 random packets: no dot different.
+- The sync (`parts/kate/__init__.py`): by a sum a song in `data/kate_sync.db`, portions of 400, everything again when the site's database is another one; back come counts (never who), what was looked for in vain, approved lyrics and requests (`kate_*` in the register).
+- `server_setup.sh.in`: Kate's folder, her database on the server's own disk, sqlite3 for PHP; the files are put ready on the storage by the program.
+- K.1: `finish_on_helpers` feeds 40 rounds at a time and keeps lyrics, readers and CD lines in a file beside the round (300 rounds of 230 KB lay ready, and eight processes kept the answers with them: 2.6 GB in the program, 3.9 GB in K.1). `sheet_pages` asks its pages by name instead of listing a folder of thousands over the network for every video. `llm_cpu.rounds_in` reads the file of a waiting round once.
+- `tests/test_v10339.py`, `tests/test_v1084.py`.
+
+Included in v1.0.340 (28 December, the Monday build):
+
+- `tools/llm_host.garbled`, `start_anew`: 1,811 of 14,169 answers of the 35B model that were looked at were no words (bits of tokens, other alphabets, a syllable over and over) - whole files after each other, so the model was broken from some moment on. Three in a row and it is started again (four times a run at most); such an answer is not kept and its word not marked as asked; what was kept of them before is asked again (`_earlier`).
+- `result_store`: the watchdog's reports of 27 and 28 December came every half hour, twelve at a time, with `write_index` at work in all of them: now in a process of its own (`_alone`), an entry known to the index is not read again, and `flush_pending` waits for its turn.
+- C.19 without lyrics: `sure_words.vote` with the rule of the title (E.32: +1.1 points, 0.0 .. +2.3).
+- A task of the storage asks for no newer helper than the first with its own version; a stop is heard between two answers (`work_queue._run_jobs.gather`).
+- `tests/test_v10340.py`, `tests/test_v1075.py`.
+
+Included in v1.0.341 (28 December, the Monday build, second part):
+
+- Kate is a program (`parts/kate/app`, Electron 45.8.2): the screens come from the program under `kate://app/`, only the site's API is asked, through the main process, which has the key (safeStorage: DPAPI). `depot.js` keeps the stock as files by name (the numbers of the site change when its database is made anew), reads a chosen folder with videos made before (`catalogus.json` or "Artist - Title.mp4"), and keeps the stock there when ticked (`Kate-voorraad`). `installer.nsi`: per user, everything in `%LOCALAPPDATA%\Kate`. `build.js` makes the installer and `kate.json`; `updates/kate` goes to the storage by itself (`put_installer`), the site gives it out.
+- The site on MariaDB (mysqli, InnoDB, utf8mb4_bin): 60,437 songs go in in 39 s; a search takes 1-55 ms (INTERSECT 210-460 ms, so the rarest word leads). `kt_server_setup.sh` makes the database, a user for it alone and a nightly copy.
+- `tools/github_export.py`: Kate goes along, with the workflow that builds her.
+- `tests/test_v10341.py`, `parts/kate/app/test/depot.test.js`.

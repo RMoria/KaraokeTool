@@ -143,6 +143,7 @@ def merge(result: dict, cache: Path | None = None,
     from . import lyrics_fetch, song_store
 
     cache = Path(cache or lyrics_fetch.CACHE_DIR)
+    lyrics_fetch.merge_health(result.get("sites") or {}, cache)
     grown = 0
     for name, files in (result.get("folders") or {}).items():
         if not isinstance(files, dict) or "/" in name or "\\" in name or \
@@ -189,7 +190,8 @@ def merge(result: dict, cache: Path | None = None,
 
 
 def run(context, report, cancelled) -> str:
-    from . import (__version__, cdg_survey, library, lyrics_sites, song_db,
+    from . import (__version__, cdg_survey, library, lyrics_fetch,
+                   lyrics_sites, song_db,
                    test_board, work_queue)
 
     keep_measured(context)
@@ -250,5 +252,8 @@ def run(context, report, cancelled) -> str:
                         {cdg_survey.LYRICS_KIND: cdg_survey.run_lyrics_round},
                         on_answer, cancelled, test=CODE, feed=feed,
                         feed_kinds=[cdg_survey.LYRICS_KIND])
+    # v1.0.271: how the lyrics sites answered, per computer
+    lyrics_fetch.health_sheet(Path(context.paths.root) / "nakijken" /
+                              "songteksten" / "sites.csv")
     return t("c17_done").format(songs=len(songs), rounds=counts["answered"],
                                 grown=counts["grown"])

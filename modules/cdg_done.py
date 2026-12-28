@@ -25,12 +25,12 @@ import csv
 import json
 import logging
 import re
-import shutil
 import time
 from pathlib import Path
 from typing import Sequence
 
 from .cdg_glyphs import counts_as_read
+from . import library
 from .translations import t
 
 logger = logging.getLogger(__name__)
@@ -123,7 +123,8 @@ TWINS = "karaokecd_twins"
 def _aside(discs_folder: Path, files: Sequence[Path]) -> None:
     """Files to ``_to_delete\\karaokecd_twins\\<date>`` beside the
     programs (never over another)."""
-    folder = Path(discs_folder).parent.parent / "_to_delete" / TWINS / \
+    folder = library.aside_of(
+        Path(discs_folder).parent.parent) / TWINS / \
         time.strftime("%Y%m%d")
     folder.mkdir(parents=True, exist_ok=True)
     from . import cdg_text
@@ -138,7 +139,7 @@ def _aside(discs_folder: Path, files: Sequence[Path]) -> None:
         while place.exists():
             number += 1
             place = folder / f"{path.stem} ({number}){path.suffix}"
-        shutil.move(str(path), str(place))
+        library.move(path, place)
 
 
 _TWIN = re.compile(r" \((\d+)\)$")
@@ -248,8 +249,8 @@ def move_complete(discs_folder: Path, rows: Sequence[dict]) -> list[str]:
                            indent=1), encoding="utf-8")
             # v1.0.124: a second disc of a song takes the song's name
             for part in parts:
-                shutil.move(str(part), str(
-                    target / (base + part.name[len(disc.stem):])))
+                library.move(part, target / (
+                    base + part.name[len(disc.stem):]))
             # v1.0.219: the reading goes along, in the register
             cdg_text.move_reading(discs_folder, disc, target,
                                   base + disc.suffix)
@@ -258,10 +259,6 @@ def move_complete(discs_folder: Path, rows: Sequence[dict]) -> list[str]:
             continue
         moved.append(disc.name)
         settle_others(discs_folder, base, size)
-        # v1.0.215: the library follows at once (M.5)
-        from . import library
-
-        library.touch(disc, target / (base + disc.suffix))
         song_store.event(str(target / (base + disc.suffix)), "moved_100",
                          str(disc))
     if moved:

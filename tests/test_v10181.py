@@ -47,9 +47,9 @@ def test_a_colour_that_read_as_well_adds_lines() -> None:
 
 
 def test_the_k1_report_says_what_the_colour_did(tmp_path) -> None:
-    from modules import karafun_check
+    from modules import video_check
 
-    text = karafun_check.report_text(
+    text = video_check.report_text(
         [{"words": 10, "confirmed": 9, "timed": 10, "colour_timed": 7,
           "colour_added": 2, "colour_open": 1, "colour_untrusted": 1}],
         0, 0, tmp_path)

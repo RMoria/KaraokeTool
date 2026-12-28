@@ -20,6 +20,7 @@ against them.
 """
 from __future__ import annotations
 
+import functools
 import re
 
 _WORD = re.compile(r"[^\W_]+")
@@ -87,10 +88,28 @@ def char_cost(a: str, b: str, alike=SEEN) -> float:
 
 def word_cost(a: str, b: str, alike=SEEN) -> float:
     """0 (alike) .. 1 (nothing alike), by the longer word."""
+    # v1.0.334 (26 December: C.21 laid own lyrics on what was heard for
+    # hours): the same words come back in every song
+    which = 0 if alike is SEEN else 1 if alike is HEARD else None
+    return _word_cost(a, b, alike) if which is None else \
+        _known_cost(a, b, which)
+
+
+@functools.lru_cache(maxsize=1_000_000)
+def _known_cost(a: str, b: str, which: int) -> float:
+    return _word_cost(a, b, (SEEN, HEARD)[which])
+
+
+def _word_cost(a: str, b: str, alike) -> float:
     a, b = plain(a) if "?" not in a else a.lower(), plain(b)
     if not a or not b:
         return 1.0
     return min(1.0, char_cost(a, b, alike) / max(len(a), len(b)))
+
+
+#: The ways back of :func:`align`: a word of the line left out, laid on the
+#: text, a word of the text passed over.
+SKIPPED, MATCHED, PASSED = 1, 2, 3
 
 
 def align(line: list[str], text: list[str], alike=SEEN,
@@ -102,33 +121,40 @@ def align(line: list[str], text: list[str], alike=SEEN,
     if not n or not m:
         return [None] * n
     inf = float("inf")
-    score = [[inf] * (m + 1) for _ in range(n + 1)]
-    back = [[None] * (m + 1) for _ in range(n + 1)]
-    for j in range(m + 1):
-        score[0][j] = 0.0                       # free start in the text
-    costs = {}
+    # v1.0.335 (26 December: C.21 held 12 GB): only the row before is
+    # needed for the score, and one byte a place for the way back
+    above = [0.0] * (m + 1)                     # free start in the text
+    back = [bytearray(m + 1) for _ in range(n + 1)]
+    # v1.0.331: per pair of words, not per place - a song says the same
+    # words again and again (30 times as fast, the same outcome)
+    costs: dict = {}
     for i in range(1, n + 1):
+        row, steps = [inf] * (m + 1), back[i]
         for j in range(0, m + 1):
-            best, step = score[i - 1][j] + gap, (i - 1, j, False)
+            best, step = above[j] + gap, SKIPPED
             if j:
-                key = (i - 1, j - 1)
+                key = (line[i - 1], text[j - 1])
                 if key not in costs:
                     costs[key] = word_cost(line[i - 1], text[j - 1], alike)
-                value = score[i - 1][j - 1] + costs[key]
+                value = above[j - 1] + costs[key]
                 if value < best:
-                    best, step = value, (i - 1, j - 1, True)
-                value = score[i][j - 1] + gap
+                    best, step = value, MATCHED
+                value = row[j - 1] + gap
                 if value < best:
-                    best, step = value, (i, j - 1, False)
-            score[i][j], back[i][j] = best, step
-    end = min(range(m + 1), key=lambda j: score[n][j])  # free end too
+                    best, step = value, PASSED
+            row[j], steps[j] = best, step
+        above = row
+    end = min(range(m + 1), key=lambda j: above[j])     # free end too
     out: list[int | None] = [None] * n
     i, j = n, end
-    while i > 0 and back[i][j] is not None:
-        pi, pj, matched = back[i][j]
-        if matched:
+    while i > 0:
+        step = back[i][j]
+        if step == MATCHED:
             out[i - 1] = j - 1
-        i, j = pi, pj
+        if step != PASSED:
+            i -= 1
+        if step != SKIPPED:
+            j -= 1
     return out
 
 

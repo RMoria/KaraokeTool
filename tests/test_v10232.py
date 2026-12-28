@@ -141,7 +141,7 @@ def test_e18_finds_the_cuda_build_by_its_names() -> None:
               "llm_host.py").read_text(encoding="utf-8")
     body = source[source.index("    def cuda12"):
                   source.index("    main = sorted")]
-    space: dict = {"re": re}
+    space: dict = {"re": re, "CPU": {"on": False}}
     exec("def make():\n" + body + "    return cuda12\n", space)  # noqa: S102
     cuda12 = space["make"]()
     assert cuda12("llama-b7100-bin-win-cuda-cu12.4-x64.zip")

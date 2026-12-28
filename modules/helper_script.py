@@ -10,7 +10,8 @@ the script (in the program folder) to that computer as a task of the
 storage's kind (:mod:`modules.storage_host`, its code travels with it);
 there it runs with the program's Python, beside the program's code (so
 ``import modules`` works), ``card``: with the graphics card visible also
-from an extra lane. What it prints on its last line starting with
+from an extra lane; ``data``: JSON beside it (its path in ``KT_TRIAL``);
+``alone`` (v1.0.290): the computer does nothing else meanwhile. What it prints on its last line starting with
 ``RESULT`` (JSON) - and the end of what it printed - comes back in
 ``nakijken\\scripts\\<name>.out.json``.
 """
@@ -20,10 +21,10 @@ import json
 import logging
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ def script(source: str, card: bool = False, data=None) -> dict:
     from . import proc
 
     root = Path(__file__).resolve().parents[1]
-    with tempfile.TemporaryDirectory(prefix="kt_script_") as folder:
+    with temp_tidy.work_dir("kt_script_") as folder:
         path = Path(folder) / "script.py"
         path.write_text(source, encoding="utf-8")
         env = {key: value for key, value in os.environ.items()
@@ -99,10 +100,25 @@ def run(context, report, cancelled) -> str:
         answer.update(found)
 
     job = download_route._job("script", {"source": source,
-                                         "card": bool(asked.get("card"))},
+                                         "card": bool(asked.get("card")),
+                                         "data": asked.get("data")},
                               host, Path(str(asked["script"])).name, CODE)
-    download_route._run(context, [job], cancelled, on_answer, TIMEOUT_S,
-                        code=CODE)
+    # v1.0.290 (the owner, 16 December: Roformer on Dell's processor
+    # "zonder andere banen"): "alone": that computer takes nothing else on
+    # any lane while the script waits or runs
+    queue = None
+    if asked.get("alone"):
+        from . import work_queue
+
+        job["exclusive"] = True
+        queue = work_queue.queue_for(context).ensure()
+        queue.alone(host, TIMEOUT_S / 3600 + 1)
+    try:
+        download_route._run(context, [job], cancelled, on_answer, TIMEOUT_S,
+                            code=CODE)
+    finally:
+        if queue is not None:
+            queue.alone("")
     found = download_route._result(answer) if answer else {}
     place = root / "nakijken" / "scripts"
     place.mkdir(parents=True, exist_ok=True)

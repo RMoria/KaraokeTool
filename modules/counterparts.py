@@ -91,10 +91,10 @@ def disc_folders(videos_folder: Path) -> list[Path]:
 
 
 def karafun_folders(videos_folder: Path) -> list[Path]:
-    from . import karafun_check
+    from . import video_check
 
     return [Path(videos_folder) / "karafun",
-            karafun_check.read_folder(videos_folder)]
+            video_check.read_folder(videos_folder)]
 
 
 #: In the config folder: counterparts the names do not show, by hand -
@@ -142,7 +142,7 @@ def tie(found: dict[str, list[str]]) -> int:
 def find(context, videos_folder: Path) -> list[dict]:
     """Every project whose song has a disc or a KaraFun video:
     ``{"project", "artist", "title", "discs": [...], "karafun": [...]}``."""
-    from . import karafun_check, pipeline
+    from . import video_check, pipeline
     from .test_panel import _projects
 
     discs = [p for folder in disc_folders(videos_folder)
@@ -150,7 +150,7 @@ def find(context, videos_folder: Path) -> list[dict]:
     karafun = [p for folder in karafun_folders(videos_folder)
                if folder.is_dir() for p in sorted(folder.iterdir())
                if p.suffix.lower() in (".mp4",)
-               + karafun_check.SOUND_SUFFIXES]
+               + video_check.SOUND_SUFFIXES]
     by_hand = links(context.paths.config_dir)
     out = []
     for song in _projects(context):
@@ -434,7 +434,7 @@ def measure(project_dir: Path, karaoke: Path, disc: Path,
 
 
 def run(context, report, cancelled) -> str:
-    from . import filesystem, karafun_check, pipeline, video_trial
+    from . import filesystem, video_check, pipeline, video_trial
     from . import work_queue
 
     folder = video_trial.videos_folder(context)
@@ -463,7 +463,7 @@ def run(context, report, cancelled) -> str:
                 except Exception:  # noqa: BLE001 - one disc
                     logger.exception(t("log_counterparts_failed"))
             music = next((disc.with_suffix(s) for s in
-                          karafun_check.SOUND_SUFFIXES + (".wav",)
+                          video_check.SOUND_SUFFIXES + (".wav",)
                           if disc.with_suffix(s).exists()), None)
             row = {"project": item["project"], "song":
                    f"{item['artist']} - {item['title']}"}

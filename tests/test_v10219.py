@@ -97,19 +97,19 @@ def test_to_100_the_reading_goes_along_and_the_move_is_an_event(tmp_path):
 
 
 def test_k1_finishes_in_the_register(tmp_path) -> None:
-    from modules import karafun_check
+    from modules import video_check
 
     queue = types.SimpleNamespace(root=tmp_path / "q")
-    karafun_check.keep_finish(queue, "karafun/v.mp4",
+    video_check.keep_finish(queue, "karafun/v.mp4",
                               {"fingerprint": "f", "lines": [1]})
-    assert not karafun_check._kept_path(queue, "karafun/v.mp4").exists()
-    assert karafun_check.finish_of(queue, "karafun/v.mp4")["lines"] == [1]
-    assert karafun_check.kept_finish(queue, "karafun/v.mp4", "f")
-    assert karafun_check.kept_finish(queue, "karafun/v.mp4", "g") is None
+    assert not video_check._kept_path(queue, "karafun/v.mp4").exists()
+    assert video_check.finish_of(queue, "karafun/v.mp4")["lines"] == [1]
+    assert video_check.kept_finish(queue, "karafun/v.mp4", "f")
+    assert video_check.kept_finish(queue, "karafun/v.mp4", "g") is None
     # one of before comes in once
-    old = karafun_check._kept_path(queue, "karafun/w.mp4")
+    old = video_check._kept_path(queue, "karafun/w.mp4")
     old.write_text(json.dumps({"fingerprint": "h"}), encoding="utf-8")
-    assert karafun_check.finish_of(queue, "karafun/w.mp4") == {
+    assert video_check.finish_of(queue, "karafun/w.mp4") == {
         "fingerprint": "h"}
     assert song_store.get("karafun", "w.mp4") == {"fingerprint": "h"}
 
@@ -158,7 +158,7 @@ def test_the_owners_links_are_the_registers_links(tmp_path) -> None:
 
 
 def test_the_storage_leaves_the_readings_to_the_program(tmp_path) -> None:
-    from modules import cd_collection, cdg, karafun_check, storage_host
+    from modules import cd_collection, cdg, video_check, storage_host
 
     assert "c13_choose" not in storage_host.TASKS      # the program's now
     assert {"pack_readings", "set_aside"} <= set(storage_host.TASKS)
@@ -175,7 +175,7 @@ def test_the_storage_leaves_the_readings_to_the_program(tmp_path) -> None:
     cd_collection.read_reasons(collection, discs, got["rows"])
     assert row["complete"] == "yes"
     # K.1: the CDs at 100 % by the storage, the readings here
-    cds = karafun_check.cd_index(tmp_path / "karaokevideo", None,
+    cds = video_check.cd_index(tmp_path / "karaokevideo", None,
                                  timings=False)
     assert any(cds.values())
 
@@ -188,7 +188,7 @@ def _context(tmp_path):
 
 
 def test_the_sweep_brings_in_and_puts_aside(tmp_path, monkeypatch) -> None:
-    from modules import (cd_collection, housekeeping, karafun_check,
+    from modules import (cd_collection, housekeeping, video_check,
                          lyrics_fetch, storage_host, work_queue)
 
     context = _context(tmp_path)
@@ -221,7 +221,7 @@ def test_the_sweep_brings_in_and_puts_aside(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(cd_collection, "folder_of", lambda context: None)
     monkeypatch.setattr(storage_host, "ask", lambda *a, **k: None)
     monkeypatch.setattr(lyrics_fetch, "CACHE_DIR", cache)
-    monkeypatch.setattr(karafun_check, "finished_dir",
+    monkeypatch.setattr(video_check, "finished_dir",
                         lambda queue: finished)
     monkeypatch.setattr(work_queue, "queue_for", lambda context:
                         types.SimpleNamespace(ensure=lambda: None))
@@ -238,7 +238,7 @@ def test_the_sweep_brings_in_and_puts_aside(tmp_path, monkeypatch) -> None:
     assert (discs / "cdg_text" / "languages.json").exists()
     assert (read / "E.timing.json").exists()
     assert not (read / "verplaatst.csv").exists()
-    assert list((media / "_to_delete").rglob("A - B.json"))
+    assert list((media.parent / "_to_delete").rglob("A - B.json"))
     assert not list(finished.glob("*.json")) and not list(cache.iterdir())
     assert not list((media / "_import").glob("*"))
     assert not song_store.legacy()
@@ -267,11 +267,11 @@ def test_the_pack_and_the_tidying(tmp_path) -> None:
 def test_nothing_reads_the_places_of_before_past_the_one_way() -> None:
     """The program, the helpers and the tests look in the right place:
     the readings of the CDs only through cdg_text, K.1's finishes only
-    through karafun_check, the lyrics only through lyrics_fetch's Box."""
+    through video_check, the lyrics only through lyrics_fetch's Box."""
     root = Path(__file__).resolve().parents[1]
     allowed = {
         r"cdg_text\.paths\(": {"cdg_text.py", "cdg_done.py"},
-        r"_kept_path\(": {"karafun_check.py"},
+        r"_kept_path\(": {"video_check.py"},
         r"lyrics_fetch\._folder\(|\b_folder\(artist": {"lyrics_fetch.py"},
         r"disc\.with_suffix\(\"\.json\"\)": set(),
         r"\"reference\.json\"\)\.(read|write|exists|is_file)": set(),

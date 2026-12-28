@@ -7,19 +7,6 @@ import inspect
 import json
 
 
-def test_a_kept_computer_closes_its_extra_lanes() -> None:
-    import importlib.util
-    from pathlib import Path
-
-    source = (Path(__file__).resolve().parents[1] / "tools" /
-              "helper.py").read_text(encoding="utf-8")
-    assert "kept = queue.reserved()" in source
-    from modules import work_queue
-
-    assert not hasattr(work_queue, "ASIDE_TESTS")
-    assert importlib
-
-
 def test_the_script_says_what_it_does(tmp_path, monkeypatch) -> None:
     import importlib.util
     from pathlib import Path

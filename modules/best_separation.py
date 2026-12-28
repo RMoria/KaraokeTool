@@ -29,10 +29,10 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-import tempfile
 from pathlib import Path
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +148,7 @@ def separate(context, wav_path: Path, key: str = "original",
     if key == "original" and karaoke is not None and \
             not context.store.get_meta("karaoke_from_original"):
         try:
-            with tempfile.TemporaryDirectory(prefix="kt_diff_") as work:
+            with temp_tidy.work_dir("kt_diff_") as work:
                 difference.make_voice(wav_path, karaoke,
                                       folder / "difference.wav", Path(work))
             voices[DIFFERENCE] = folder / "difference.wav"
@@ -162,7 +162,7 @@ def separate(context, wav_path: Path, key: str = "original",
         prompt = song_text.deduped_prompt_text(
             pipeline._effective_lyrics(context, lyrics_path))
         mix, mix_rate = audio.load_audio(wav_path)
-        with tempfile.TemporaryDirectory(prefix="kt_best_") as work:
+        with temp_tidy.work_dir("kt_best_") as work:
             for name, path in voices.items():
                 heard = _heard(path, settings, language, prompt,
                                Path(work) / f"v_{name}", cancelled)

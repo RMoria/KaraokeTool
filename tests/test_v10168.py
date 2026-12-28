@@ -92,7 +92,7 @@ def test_together_takes_the_text_the_lyrics_hold_and_keeps_k1() -> None:
 
 
 def test_k1_takes_the_times_and_the_missed_lines() -> None:
-    from modules import karafun_check, video_lyrics
+    from modules import video_check, video_lyrics
 
     def line(text, appear, kind):
         words = [video_lyrics.WordTime(w, appear + 1 + k * 0.4,
@@ -124,7 +124,7 @@ def test_k1_takes_the_times_and_the_missed_lines() -> None:
                "box": [1, 2, 3, 4], "text": "come back to me"},
               {"appear": 50.0, "start": 51.0, "end": 52.0, "vanish": 53.0,
                "box": [1, 2, 3, 4], "text": "zzz qqq xxx"}]
-    found = karafun_check.check(read, Ref(), vote=False,
+    found = video_check.check(read, Ref(), vote=False,
                                 readers={"colour": colour})
     texts = [entry["text"] for entry in found["lines"]]
     assert texts == ["hold me now", "never let go", "far away from here",
@@ -144,10 +144,10 @@ def test_k1_takes_the_times_and_the_missed_lines() -> None:
 
 def test_k6_keeps_what_k10_put_in_the_readers_file(tmp_path,
                                                    monkeypatch) -> None:
-    from modules import karafun_check, karafun_colour_check as k10
+    from modules import video_check, karafun_colour_check as k10
     from modules import video_parseq_check as k6
 
-    monkeypatch.setattr(karafun_check, "readers_dir",
+    monkeypatch.setattr(video_check, "readers_dir",
                         lambda queue: tmp_path / "readers")
     k10.keep_colour(None, "video.mp4", [{"appear": 1.0, "start": 1.5,
                                          "end": 2.0, "vanish": 3.0,
@@ -155,12 +155,18 @@ def test_k6_keeps_what_k10_put_in_the_readers_file(tmp_path,
     lines = [{"appear": 1.0, "words": [{"text": "a"}, {"text": "b"}]}]
     k6.keep_readers(None, "video.mp4", lines,
                     {"0": {"parseq": ["a b"], "rapid3": ["a b"]}})
-    kept = karafun_check.kept_readers(None, "video.mp4")
+    kept = video_check.kept_readers(None, "video.mp4")
     assert kept["1.0"] == ["a", "b"]
     assert kept["colour"][0]["start"] == 1.5
 
 
 def test_k10_is_a_test_with_its_rounds() -> None:
+    import os as _os
+
+    import pytest as _pytest
+
+    if _os.environ.get("KT_NO_PRIVATE"):
+        _pytest.skip("v1.0.271: the KaraFun tests are private")
     from modules import experiments, karafun_colour_check as k10
     from modules import queue_jobs, test_child
 

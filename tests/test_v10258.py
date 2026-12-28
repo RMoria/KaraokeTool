@@ -23,7 +23,7 @@ def test_a_song_no_site_had_lately_is_not_asked_again(tmp_path) -> None:
                                        sources=("genius",))
     # a site switched on since: asked again
     assert not lyrics_fetch.nothing_lately("Nobody", "No Song", tmp_path,
-                                           sources=("genius", "songtexte"))
+                                           sources=("genius", "ytmusic"))
     kept.write("nothing.json", json.dumps({"asked": ["genius"], "at": 0}))
     assert not lyrics_fetch.nothing_lately("Nobody", "No Song", tmp_path,
                                            sources=("genius",))

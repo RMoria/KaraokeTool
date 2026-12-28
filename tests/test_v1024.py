@@ -348,8 +348,8 @@ def test_the_trial_says_nothing_of_its_short_tone(monkeypatch) -> None:
 
 def test_what_the_helper_installed_itself(tmp_path) -> None:
     helper = _helper()
-    assert helper.installed_by_helper(tmp_path) == {"ffmpeg", "python"}, \
-        "no note: both (the owner)"
+    # v1.0.286: no note - an installation that failed early - nothing
+    assert helper.installed_by_helper(tmp_path) == set()
     note = tmp_path / helper.INSTALLED_BY_FILE
     note.write_text("unknown\n")
     assert helper.installed_by_helper(tmp_path) == {"ffmpeg", "python"}
@@ -401,6 +401,9 @@ def test_the_removal_takes_everything_of_the_helper(helper, tmp_path,
     speeds = wq.queue_folder(str(share)) / "speeds.json"
     speeds.write_text("{}")
     monkeypatch.setattr(helper, "_tell", lambda text: None)
+    # v1.0.286: what it installed itself, written down
+    helper.HOME.mkdir(parents=True, exist_ok=True)
+    (helper.HOME / helper.INSTALLED_BY_FILE).write_text("ffmpeg\npython\n")
     script = helper.remove_helper(str(share), pid=4242, start=False)
     assert not (local / "KaraokeToolHulp").exists() and not temp.exists()
     assert not (desktop / "KaraokeTool helper.lnk").exists()

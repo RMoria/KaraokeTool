@@ -17,6 +17,7 @@ also after a stop or a failure.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import random
 import time
@@ -193,8 +194,20 @@ def open_job(queue, code: str = CODE) -> dict | None:
                 job = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if isinstance(job, dict) and \
-                    str(job.get("label") or "").startswith(f"{code} "):
+            # v1.0.271: a claimed task lies in its claim ({"job": ...});
+            # missed, C.16 waited for Pav beside its own task of before
+            if isinstance(job, dict):
+                job = job.get("job", job)
+            # v1.0.276: the label carries its run in front ("#356 C.16
+            # LLM"); missed, C.16 waited two hours for its own task
+            label = re.sub(r"^#\d+\s+", "", str((job or {}).get("label")
+                                                or "")) \
+                if isinstance(job, dict) else ""
+            # v1.0.325 (24 December: K.16 took a listener's round of its
+            # song for its question to the model, and waited for that):
+            # only the model's own task
+            if isinstance(job, dict) and (label + " ").startswith(
+                    f"{code} LLM "):
                 job.pop("token", None)
                 return job
     return None
@@ -217,9 +230,16 @@ def choose_host(queue) -> str:
 
 
 def _pav_busy(queue, host: str) -> int:
+    """The lanes of ``host`` at work - v1.0.278: not its extra lanes (they
+    take other rounds beside the model since v1.0.268; 14 December C.16
+    waited for Pav's extra lane fetching lyrics, its card lane free)."""
+    from . import extra_lanes
+
     return sum(1 for status in queue.active_workers()
                if queue_host(status) == host.lower()
-               and status.get("state") == "working")
+               and status.get("state") == "working"
+               and not extra_lanes.is_extra(str(status.get("worker") or "")
+                                            .rsplit("-", 1)[-1]))
 
 
 def queue_host(status: dict) -> str:
@@ -288,6 +308,17 @@ def _count_down(code: str, phase: str, expect_s: float, ended) -> None:
                      name=f"{code}_count_down").start()
 
 
+#: The language models by their short name.
+SHORT = {"q35-9b": "9B", "q35-35b": "35B", "7b": "7B"}
+
+
+def model_name(data: dict) -> str:
+    """v1.0.332 (the owner, 25 December: C.16 on Pav does not show which
+    model is used): in the name of the round."""
+    model = str((data or {}).get("model") or "")
+    return SHORT.get(model, model)
+
+
 def withdraw_task(queue, job_id: str) -> bool:
     """The run of the task ``job_id`` ended (its waiting task taken back,
     one being worked on told to stop). True when it was found."""
@@ -310,7 +341,7 @@ HOST_LOOK_S = 30.0
 
 
 def send(context, cancelled, code: str, data: dict, phase: str,
-         expect_s: float | None = None):
+         expect_s: float | None = None, urgent: bool = False):
     """v1.0.242: the script with ``data`` on Pav, Pav kept for it alone
     (E.18, E.20): the answer of the task, or a text when it did not go
     (not free, stopped)."""
@@ -320,6 +351,12 @@ def send(context, cancelled, code: str, data: dict, phase: str,
 
     root = Path(context.paths.root)
     queue = work_queue.queue_for(context).ensure()
+    # v1.0.301 (the owner: C.16 must go on, and wait in a pause instead of
+    # ending - on 18 December it ended in the pause): while everything
+    # pauses it waits
+    while not cancelled() and work_queue.all_paused(queue):
+        test_board.running(code, phase=t("llm_paused"))
+        time.sleep(30)
     waiting = open_job(queue, code)
     host = str((waiting or {}).get("for") or "") or choose_host(queue)
     # v1.0.255 (8 December: after an install the helpers had not yet come
@@ -367,8 +404,10 @@ def send(context, cancelled, code: str, data: dict, phase: str,
         job = waiting or download_route._job(
             "script", {"source": (root / SCRIPT).read_text(
                 encoding="utf-8"), "card": True, "data": data},
-            host, "LLM", code)
+            host, f"LLM {model_name(data)}".strip(), code)
         job["exclusive"] = True
+        if urgent:                      # v1.0.320: K.16's own question
+            job["urgent"] = True
         if expect_s:
             # v1.0.260: the helper shows when it is ready
             job["expect_s"] = round(float(expect_s))

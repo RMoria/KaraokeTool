@@ -37,7 +37,7 @@ def test_the_rounds_that_read_videos_take_the_copy() -> None:
                  "cdg_parseq_check.py", "video_parseq_check.py"):
         source = (root / name).read_text(encoding="utf-8")
         assert 'mirror=payload.get("mirror")' in source, name
-    assert os.path.exists(root / "karafun_check.py")
+    assert os.path.exists(root / "video_check.py")
 
 
 def _song(*lines):

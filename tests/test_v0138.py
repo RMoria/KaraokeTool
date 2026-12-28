@@ -917,103 +917,8 @@ def test_the_start_writes_the_stamp() -> None:
     source = (Path(modules.__file__).resolve().parents[1]
               / "KaraokeTool.py").read_text(encoding="utf-8")
     assert "versions.stamp(__version__)" in source
-    assert "versions.report_pending()" in source
-
-
-# --------------------------------------------------------------------------
-# B444 - the update check, which never keeps the start waiting
-# --------------------------------------------------------------------------
-
-def test_the_program_never_asks_pip_itself() -> None:
-    """pip means the network and a subprocess, and the user should not
-    be waiting for either at start-up."""
-    from modules import versions
-
-    assert "pip" not in inspect.getsource(versions.report_pending)
-    assert "pip" not in inspect.getsource(versions.pending_updates)
-
-
-def test_only_the_packages_we_follow_are_reported() -> None:
-    from modules import versions
-
-    payload = json.dumps([
-        {"name": "torch", "version": "2.3.0", "latest_version": "2.4.0"},
-        {"name": "een-of-ander", "version": "1.0", "latest_version": "2.0"}])
-    found = versions.outdated_from_pip(payload)
-    assert [item["name"] for item in found] == ["torch"]
-    assert found[0]["current"] == "2.3.0" and found[0]["latest"] == "2.4.0"
-
-
-def test_rubbish_from_pip_gives_nothing_rather_than_an_error() -> None:
-    from modules import versions
-
-    assert versions.outdated_from_pip("") == []
-    assert versions.outdated_from_pip("niet eens json") == []
-
-
-def test_an_old_report_says_nothing(tmp_path) -> None:
-    """"There is an update" on the strength of a file from six weeks ago
-    is advice that has already been followed or long since overtaken."""
-    from datetime import datetime, timedelta, timezone
-
-    from modules import versions
-
-    path = tmp_path / "updates.json"
-    long_ago = datetime.now(timezone.utc) - timedelta(days=60)
-    versions.write_update_report(
-        [{"name": "torch", "current": "2.3.0", "latest": "2.4.0"}], path,
-        when=long_ago.isoformat(timespec="seconds"))
-    assert versions.pending_updates(path) == []
-
-
-def test_a_fresh_report_is_passed_on(tmp_path) -> None:
-    from modules import versions
-
-    path = tmp_path / "updates.json"
-    versions.write_update_report(
-        [{"name": "torch", "current": "2.3.0", "latest": "2.4.0"}], path)
-    assert [item["name"] for item in versions.pending_updates(path)] \
-        == ["torch"]
-
-
-def test_a_missing_report_is_simply_no_news(tmp_path) -> None:
-    from modules import versions
-
-    assert versions.pending_updates(tmp_path / "er-is-niets.json") == []
-
-
-def test_the_check_throttles_itself(tmp_path) -> None:
-    """A batch file that has to work out how old a file is, is a batch
-    file nobody dares touch again."""
-    import importlib.util
-    from pathlib import Path
-
-    import modules
-    from modules import versions
-
-    path = (Path(modules.__file__).resolve().parents[1] / "tools"
-            / "check_updates.py")
-    spec = importlib.util.spec_from_file_location("check_updates", path)
-    tool = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tool)
-
-    report = tmp_path / "updates.json"
-    assert not tool.checked_recently(report)
-    versions.write_update_report([], report)
-    assert tool.checked_recently(report)
-
-
-def test_the_launcher_starts_the_check_in_the_background() -> None:
-    from pathlib import Path
-
-    import modules
-
-    bat = (Path(modules.__file__).resolve().parents[1]
-           / "KaraokeToolGUI.bat").read_text(encoding="utf-8")
-    line = [n for n in bat.splitlines() if "check_updates.py" in n]
-    assert line, "the bat file does not run the update check"
-    assert "/b" in line[0], "the check has to run in the background"
-    assert "pythonw" in line[0], "and without a window"
+    # v1.0.311: what could be newer is a monthly task of Claude
+    assert "report_pending" not in source
 
 
 # --------------------------------------------------------------------------
@@ -1210,7 +1115,6 @@ def test_the_version_files_are_redirected_in_tests_too() -> None:
 
     root = Path(versions.__file__).resolve().parents[1] / "docs"
     assert not str(versions.VERSION_LOG).startswith(str(root))
-    assert not str(versions.UPDATE_FILE).startswith(str(root))
 
 
 def test_switching_back_to_no_song_does_not_recreate_the_loose_file() -> None:

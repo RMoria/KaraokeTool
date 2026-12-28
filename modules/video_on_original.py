@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .translations import t
+from . import temp_tidy
 
 logger = logging.getLogger(__name__)
 
@@ -663,13 +664,13 @@ def sung_text(lines: Sequence) -> list[str]:
     (16 % on time, lines up to 24 s off) laid the extra lines over the
     song. Lines with a colour front when the video has those; credits
     out; a line the same as the one before out."""
-    from . import karafun_check
+    from . import video_check
 
     sung = [line for line in lines if getattr(line, "kind", "") == "front"]
     out: list[str] = []
     for line in sung or list(lines):
         text = str(line.text).strip()
-        if not text or karafun_check.is_credits(text):
+        if not text or video_check.is_credits(text):
             continue
         if out and _letters(out[-1]) == _letters(text):
             continue
@@ -720,7 +721,6 @@ def song_texts(internet: Sequence[str], video: Sequence[str]
 
 def run_round(job: dict, queue, stop) -> dict:
     """E.7: the karaoke of one original made the normal way."""
-    import tempfile
 
     from . import whisper
     from .jamendo_trial import heard_words, make_song
@@ -729,8 +729,7 @@ def run_round(job: dict, queue, stop) -> dict:
     payload = job["payload"]
     began = time.monotonic()
     with fetched(queue.root, job["id"], [payload["folder"]]) as (folder,), \
-            tempfile.TemporaryDirectory(prefix="kt_alone_",
-                                        ignore_cleanup_errors=True) as work:
+            temp_tidy.work_dir("kt_alone_") as work:
         try:
             made = make_song(Path(folder), payload.get("language", ""),
                              Path(work), stop,

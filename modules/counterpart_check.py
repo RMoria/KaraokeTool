@@ -336,14 +336,14 @@ def report_text(truth: dict, potential: dict) -> str:
 
 
 def run(context, report, cancelled) -> str:
-    from . import cdg_done, cdg_truth, karafun_check, open_words, video_trial
+    from . import cdg_done, cdg_truth, video_check, open_words, video_trial
 
     folder = Path(video_trial.videos_folder(context))
     discs_folder = folder / cdg_truth.CD_FOLDER
     tools = folder.parent
     report(5, t("e14_step_others"))
     index = counterparts({CD: cdg_done.read_folder(discs_folder),
-                          VIDEO: karafun_check.read_folder(folder)})
+                          VIDEO: video_check.read_folder(folder)})
     report(20, t("e14_step_truth"))
     truth = judge_truth(truth_words(tools, discs_folder, cancelled), index)
     if cancelled():

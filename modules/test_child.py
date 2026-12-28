@@ -83,7 +83,17 @@ CODES = ("C.10", "K.6", "E.3", "E.13", "E.14", "E.15",
          # v1.0.254: every site's text of a song
          "C.17",
          # v1.0.263: two ways of asking the language model
-         "E.23")
+         "E.23",
+         # v1.0.291 (16 December: C.19 laid 3,700 songs again in the
+         # program itself - the window stood still and no round went
+         # out for an hour): every test of its own since
+         "C.18", "C.19", "C.20", "V.1", "K.14", "E.24",
+         # v1.0.293: the carnival lyrics by what was heard
+         "C.21",
+         # v1.0.295: the trials of the update check
+         "E.25", "E.26", "E.27", "E.28", "E.29", "E.32",
+         # v1.0.337: the songs heard timed
+         "E.33")
 CONFIG = "test_child.json"
 #: Switched on by the program (gui.run_gui); tests run in-process.
 ENABLED = False
@@ -105,7 +115,7 @@ OK, PAUSED, STOPPED_EARLY, FAILED = "ok", "paused", "stopped_early", \
     "failed"
 #: The board calls the child passes on.
 BOARD_CALLS = ("running", "run_number", "waiting", "done", "forget",
-               "after")
+               "after", "taken_over")
 
 
 class ChildFailed(RuntimeError):

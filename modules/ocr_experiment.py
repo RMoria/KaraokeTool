@@ -21,7 +21,8 @@ The readers: ``rapid1`` (the program's), ``rapid3`` (PP-OCRv6 small, comes
 with the package) and ``rapid3_latin`` (PP-OCRv5 with the model for Latin
 letters with accents, fetched by the helper at its first use); v1.0.153
 ``parseq``: PARSeq on the lines rapid3 finds, word by word, rapid3 as the
-second meter.
+second meter. v1.0.295: ``rapid3_medium``, PP-OCRv6 medium (the larger
+model of RapidOCR 3.10).
 """
 from __future__ import annotations
 

@@ -7,12 +7,6 @@ import threading
 import time
 
 
-def test_the_version_is_267() -> None:
-    from modules import HELPER_VERSION, __version__
-
-    assert __version__ == "1.0.267" and HELPER_VERSION == "1.0.267"
-
-
 def test_a_hanging_site_is_left_and_skipped(tmp_path, monkeypatch) -> None:
     from modules import lyrics_fetch
 

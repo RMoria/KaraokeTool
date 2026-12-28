@@ -206,7 +206,11 @@ def kept_reason(discs_folder: Path, disc: Path, reader: str = "",
         return UNREADABLE
     # v1.0.96: a disc that read no line at all is read again (the reader
     # now also knows discs that sing by drawing their letters again)
-    if not lines:
+    # v1.0.329 (25 December: 47 discs of C.3 and 1487 of the collection
+    # read again at every pass - they hold no line this reader knows):
+    # only by another reader
+    if not lines and (not reader or str(version).split(":")[0] !=
+                      str(reader).split(":")[0]):
         return NO_LINES
     try:
         now = now or stamp(disc)

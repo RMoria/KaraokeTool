@@ -3,7 +3,7 @@ video it has at their place (the owner: the CD versions of the KaraFun
 songs as a comparison; see tests/test_v10165.py)."""
 import json
 
-from modules import karafun_check, video_lyrics
+from modules import video_check, video_lyrics
 
 
 def _line(text, appear):
@@ -28,10 +28,10 @@ def test_a_cd_of_the_song_confirms_and_settles_a_word() -> None:
         _line("far away from home", 30.0)])
     words = {"hold", "me", "now", "never", "let", "go", "far", "away",
              "from", "home", "here"}
-    plain = karafun_check.check(read, _Ref(), words, vote=False)
+    plain = video_check.check(read, _Ref(), words, vote=False)
     cd = [[["far", True], ["away", True], ["from", True], ["home", True]],
           [["never", True], ["let", False], ["go", True]]]
-    seen = karafun_check.check(read, _Ref(), words, vote=False, cd=cd)
+    seen = video_check.check(read, _Ref(), words, vote=False, cd=cd)
     assert seen["numbers"]["differs"] == plain["numbers"]["differs"] - 1
     third = seen["lines"][2]["words"]
     assert all(word.get("cd") for word in third)
@@ -52,10 +52,10 @@ def test_the_cds_are_found_by_song(tmp_path) -> None:
         json.dumps({"song": {"lines": [{"words": [
             {"text": "now", "exact": True, "confirmed": "lyrics"},
             {"text": "x?y"}]}]}}))
-    found = karafun_check.cd_index(videos)
+    found = video_check.cd_index(videos)
     assert len(found) == 1
     lines = next(iter(found.values()))
     assert lines[0] == [["hold", True], ["me", True]]
     assert lines[1][0] == ["now", True] and lines[1][1][1] is False
-    assert karafun_check.fingerprint({}, "a", "b") != \
-        karafun_check.fingerprint({}, "a", "b", None, lines)
+    assert video_check.fingerprint({}, "a", "b") != \
+        video_check.fingerprint({}, "a", "b", None, lines)

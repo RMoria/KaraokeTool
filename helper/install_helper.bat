@@ -12,7 +12,7 @@ rem v1.0.24: the shortcut starts the helper without a console, in its
 rem window from the first moment (pythonw, helper.py --start); what the
 rem helper installed itself is written down, for "Helper verwijderen",
 rem which install_helper.bat /remove does as well).
-set "HELPER_VERSION=1.0.267"
+set "HELPER_VERSION=1.0.338"
 rem
 rem By hand: run this from the share, e.g.
 rem   \\10.0.0.18\Tools\KaraokeTool\helper\install_helper.bat
@@ -43,6 +43,19 @@ if /i "%~1"=="/remove" goto :remove_helper
 rem v1.0.24 (B655): what this helper installed itself, for its removal. A
 rem helper from before kept no count: "unknown" (the owner: then it goes).
 set "REC=%HOME_DIR%\installed_by_helper.txt"
+rem v1.0.286 (the owner, 15 December: a new installation on Ninkear-Nel
+rem found "remove after stopping" of an old one, and took itself off again
+rem with the Python just installed): by hand, what the window asked last
+rem time goes; with no working helper here, what is left of an old one too
+rem (the program, its count of what it installed, its version).
+if not defined UPDATE (
+    for %%F in (remove.flag stop_now.flag stop_after_current.flag stop_before.json update_seen.flag waiting_retry.flag) do del "%HOME_DIR%\%%F" >nul 2>nul
+    if not exist "%APP%\venv\Scripts\python.exe" (
+        del "%REC%" >nul 2>nul
+        del "%HOME_DIR%\installed_version.txt" >nul 2>nul
+        if exist "%APP%" rd /s /q "%APP%" >nul 2>nul
+    )
+)
 if not exist "%REC%" if exist "%HOME_DIR%\installed_version.txt" > "%REC%" echo unknown
 if not exist "%HOME_DIR%\logs" mkdir "%HOME_DIR%\logs"
 rem v1.0.121 (the owner: "Hij moet beide proberen. Eerst lokale adres,
@@ -104,6 +117,24 @@ if exist "%HOME_DIR%\keep_awake.flag" if exist "%SHARE%\helper\keep_awake.ps1" (
     copy /y "%SHARE%\helper\keep_awake.ps1" "%HOME_DIR%\keep_awake_update.ps1" >nul 2>nul
     start "" /b powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%HOME_DIR%\keep_awake_update.ps1" -Signal KaraokeToolHelperAwake -Minutes 240
 )
+rem v1.0.296 (17 December, BarWin10: the update stopped the running helper
+rem while the laptop's share was away, and stood still): the share is looked
+rem at first, for up to three minutes; still away at an update, the helper
+rem goes on with the version it has and tries again later.
+set "SHARE_TRIES=0"
+:look_for_share
+if exist "%SHARE%\KaraokeTool.py" goto :share_here
+set /a SHARE_TRIES+=1
+if %SHARE_TRIES% LSS 7 (
+    >> "%LOG%" echo The share %SHARE% cannot be reached ^(try %SHARE_TRIES%^); again in 30 s.
+    timeout /t 30 /nobreak >nul
+    goto :look_for_share
+)
+if defined UPDATE if exist "%APP%\venv\Scripts\python.exe" (
+    call :say The share %SHARE% cannot be reached; the update waits and the helper goes on with the version it has.
+    goto :skip_update
+)
+:share_here
 rem v1.0.42 (B720): a helper still running here stops first - its rounds go
 rem back to the queue - so its files are not changed under it.
 call :stop_running_helper
@@ -130,8 +161,19 @@ rem the laptop; they are no part of the program and are never copied.
 rem v1.0.216 (3 December: the first helper update after the folders of
 rem C:/Muziek moved into KaraokeTool copied ~107,000 files of nakijken over
 rem the network and the helpers stood still): the owner's folders stay out
+rem v1.0.291 (16 December: EDE-1PY1TM4's update failed on one file that
+rem was briefly not on the share, and the laptop slept while it waited ten
+rem minutes): a failed copy is tried twice more, half a minute apart
+set "TRIES=0"
+:copy_program
+set /a TRIES+=1
 robocopy "%SHARE%" "%APP%" /MIR /XD venv venv_separator models input output cache logs config _to_delete __pycache__ .git kt_work kt_data kt_code nakijken updates beheer archief web data verslagen karaokevideo /XF *.log /NFL /NDL /NJH /NJS /NP >> "%LOG%" 2>&1
 set "COPIED=%ERRORLEVEL%"
+if %COPIED% GEQ 8 if %TRIES% LSS 3 (
+    >> "%LOG%" echo robocopy failed ^(try %TRIES%^); again in 30 s.
+    timeout /t 30 /nobreak >nul
+    goto :copy_program
+)
 rem What an earlier installation copied of them goes again.
 if exist "%APP%\helper\kt_data" rd /s /q "%APP%\helper\kt_data" >nul 2>nul
 if exist "%APP%\helper\kt_code" rd /s /q "%APP%\helper\kt_code" >nul 2>nul
@@ -157,8 +199,8 @@ if errorlevel 1 (
 )
 
 rem ---- Python 3.13 ---------------------------------------------------------
-set "ASK=ask"
-if defined UPDATE set "ASK=auto"
+rem v1.0.286 (the owner: Python comes with the rest): never asked
+set "ASK=auto"
 set "HADPY="
 call "%APP%\tools\find_python.bat" none
 if "%PYVER%"=="3.13" set "HADPY=1"
@@ -435,6 +477,8 @@ if not defined UPDATE (
     exit /b 1
 )
 rem Updating by itself: try again in ten minutes (the share may be away).
+rem v1.0.291: with "keep awake" ticked the computer stays awake meanwhile
+if exist "%HOME_DIR%\keep_awake.flag" if exist "%HOME_DIR%\keep_awake_update.ps1" start "" /b powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "%HOME_DIR%\keep_awake_update.ps1" -Signal KaraokeToolHelperAwake -Minutes 30
 echo Trying again in ten minutes.
 timeout /t 600 /nobreak >nul
 if exist "%APP%\venv\Scripts\pythonw.exe" (
@@ -560,6 +604,10 @@ exit /b 0
 rem ---- The logs onto the laptop, in KaraokeTool\logs\helpers\<computer> ----
 rem (v1.0.21; newer files only, the share may be away)
 :mirror
+rem v1.0.286 (the owner: the logs of the helpers, to look into): from the
+rem web, the installation's log goes to the web site (the program fetches
+rem it), also when the installation failed before the helper ran
+if defined FROM_WEB if exist "%HOME_DIR%\relay.json" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0send_log.ps1" -Config "%HOME_DIR%\relay.json" -Log "%LOG%" -Computer "%HOST%" >nul 2>nul
 if defined FROM_WEB exit /b 0
 if not exist "%SHARE%\KaraokeTool.py" exit /b 0
 robocopy "%HOME_DIR%\logs" "%SHARE%\logs\helpers\%HOST%" /E /XO /R:1 /W:1 /NFL /NDL /NJH /NJS /NP >nul 2>nul

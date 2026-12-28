@@ -7,9 +7,9 @@ import json
 
 
 def test_the_feeding_ends_when_the_copies_are_made() -> None:
-    from modules import cdg_survey, cdg_videos, karafun_check
+    from modules import cdg_survey, cdg_videos, video_check
 
-    for function in (karafun_check.run, cdg_survey.run, cdg_videos.run):
+    for function in (video_check.run, cdg_survey.run, cdg_videos.run):
         source = inspect.getsource(function)
         assert 'portion["out"] <= portion["in"]' not in source
         assert 'fed["out"] <= fed["in"]' not in source

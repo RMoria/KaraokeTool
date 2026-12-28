@@ -1,0 +1,30 @@
+# Builds the installer of Kate from the code in this repository.
+name: Kate
+on:
+  push:
+    tags: ['kate-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: parts/kate/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y nsis
+      - run: npm ci
+      - run: npm run fonts
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kate
+          path: |
+            parts/kate/app/made/Kate-Setup-*.exe
+            parts/kate/app/made/kate.json

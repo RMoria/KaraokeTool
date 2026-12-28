@@ -98,13 +98,16 @@ READ_FOLDERS = ("karaokecd_read", "karafun_read")
 def sources_of(videos_folder: Path, clips: Path | None = None
                ) -> dict[str, Path]:
     """``{name on the storage: folder here}``."""
+    from . import library
+
     videos_folder = Path(videos_folder)
     out = {videos_folder.name or "karaokevideo": videos_folder}
     # v1.0.177: and what was read
     for name in READ_FOLDERS:
         if (videos_folder.parent / name).is_dir():
             out[name] = videos_folder.parent / name
-    aside = videos_folder.parent / "_to_delete" / "karafun_read_videos"
+    aside = library.aside_of(videos_folder.parent) / \
+        "karafun_read_videos"
     if aside.is_dir():
         out["karafun_read_videos"] = aside
     if clips is not None:

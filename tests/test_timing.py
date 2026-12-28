@@ -425,7 +425,8 @@ def test_best_effort_syllable_level() -> None:
     timed, quality = best_effort_skeleton(lines, original)
     assert quality == {"syllable": 1, "word": 0, "sentence": 0}
     assert timed[0].syllables[0].start == pytest.approx(10.0)
-    assert timed[0].syllables[1].start == pytest.approx(10.5)
+    # v1.0.337: the second syllable where the songs of USDB have it
+    assert timed[0].syllables[1].start == pytest.approx(10.44)
     assert timed[0].end == pytest.approx(12.0)
 
 
@@ -440,8 +441,8 @@ def test_best_effort_word_level() -> None:
     original = [[("trein", 10.0, 11.0), ("oe", 11.5, 12.0)]]  # 1+1=2 syl
     timed, quality = best_effort_skeleton(lines, original)
     assert quality["word"] == 1
-    # 'Zangers' (2 syllables) inside word 1: 10.0-10.5-11.0.
-    assert timed[0].syllables[1].start == pytest.approx(10.5)
+    # 'Zangers' (2 syllables) inside word 1: 10.0-10.44-11.0.
+    assert timed[0].syllables[1].start == pytest.approx(10.44)
     assert timed[0].syllables[2].start == pytest.approx(11.5)  # 'hey'
 
 

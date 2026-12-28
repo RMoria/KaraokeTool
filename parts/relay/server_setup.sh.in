@@ -31,6 +31,9 @@ SPOOL=/var/lib/kt_relay_spool
 SERVICE=/etc/systemd/system/kt-relay-check.service
 FRAGMENT=/etc/e-smith/templates-custom/etc/httpd/conf/httpd.conf/96KaraokeToolRelay
 LOG=/var/log/kt_relay_setup.log
+# Kate, the karaoke player: how she gets into her database (login.php) and
+# the backgrounds of the customers
+KATE_DB=/var/lib/kt_kate
 WEB="/home/e-smith/files/ibays/$IBAY/html/$WEBSUB"
 FILES="index.php .htaccess config.php .user.ini"
 
@@ -76,6 +79,10 @@ if [ "$MODE" = apply ] && [ -f "$HERE/index.php" ]; then
     done
     if [ "$(readlink -f "$0")" != "$SELF" ]; then
         cp "$0" "$SELF"
+    fi
+    if [ -f "$HERE/kate/index.php" ]; then
+        command rm -rf "$KEEP/kate"
+        cp -rp "$HERE/kate" "$KEEP/kate"
     fi
     chmod 700 "$SELF"
     chmod 600 "$KEEP/config.php" 2>/dev/null
@@ -209,7 +216,7 @@ else
 fi
 # v1.0.226: and the spool of a new login of the storage (PHP may only
 # look where PHPBaseDir says; without it index.php answered 503)
-BASEDIR="/home/e-smith/files/ibays/$IBAY/:$MOUNT/:/tmp/:$SPOOL/"
+BASEDIR="/home/e-smith/files/ibays/$IBAY/:$MOUNT/:/tmp/:$SPOOL/:$KATE_DB/"
 if [ "$(db accounts getprop "$IBAY" PHPBaseDir 2>/dev/null)" != "$BASEDIR" ]; then
     if may; then
         db accounts setprop "$IBAY" PHPBaseDir "$BASEDIR"
@@ -247,6 +254,114 @@ else
         bad "@relay_sh_26@"
     fi
 fi
+# v1.0.341: Kate's database (the MariaDB the server has): a database and a
+# user that may do nothing outside it, with a password made here that is
+# only in $KATE_DB/login.php
+if [ -f "$KEEP/kate/index.php" ]; then
+    if [ ! -d "$KATE_DB" ] || [ "$(stat -c %U "$KATE_DB" 2>/dev/null)" != www ]; then
+        if may; then
+            mkdir -p "$KATE_DB" && chown www:www "$KATE_DB" && chmod 700 "$KATE_DB"
+            fix "@relay_sh_54@"
+        else
+            bad "@relay_sh_55@"
+        fi
+    fi
+    USED="$(db accounts getprop "$IBAY" PHPVersion 2>/dev/null)"
+    PHPCMD="php$USED"
+    PHPPKG="php$USED-php-mysqlnd"
+    if [ -z "$USED" ] || ! command -v "$PHPCMD" >/dev/null 2>&1; then PHPCMD=php; PHPPKG=php-mysqlnd; fi
+    if ! "$PHPCMD" -m 2>/dev/null | grep -qix mysqli; then
+        if may; then
+            dnf -y install "$PHPPKG" >/dev/null 2>&1 || yum -y install "$PHPPKG" >/dev/null 2>&1
+            CHANGED_IBAY=1
+        fi
+    fi
+    if "$PHPCMD" -m 2>/dev/null | grep -qix mysqli; then
+        ok "@relay_sh_56@"
+    else
+        bad "@relay_sh_57@"
+    fi
+    # root gets in without typing a password (/root/.my.cnf); a service has
+    # no HOME of its own
+    export HOME=/root
+    SQL="$(command -v mariadb || command -v mysql)"
+    LOGIN="$KATE_DB/login.php"
+    kate_sql() { "$SQL" --batch --skip-column-names -e "$1" 2>/dev/null; }
+    kate_socket() { kate_sql "SHOW VARIABLES LIKE 'socket'" | cut -f2; }
+    kate_in() {
+        [ -s "$LOGIN" ] || return 1
+        (
+            MYSQL_PWD="$(sed -n "s/.*'password' => '\([^']*\)'.*/\1/p" "$LOGIN")"
+            export MYSQL_PWD
+            [ "$("$SQL" --no-defaults --socket="$SOCKET" -u "$KATE_USER" --batch --skip-column-names -e 'SELECT 1' "$KATE_NAME" 2>/dev/null)" = 1 ]
+        )
+    }
+    KATE_NAME=kt_kate
+    KATE_USER=kt_kate
+    SOCKET="$([ -n "$SQL" ] && kate_socket)"
+    # at a start of the server the database may come up later than this
+    TRIES=0
+    while [ -n "$SQL" ] && [ -z "$SOCKET" ] && [ "$MODE" = boot ] && [ "$TRIES" -lt 12 ]; do
+        sleep 5; TRIES=$((TRIES + 1)); SOCKET="$(kate_socket)"
+    done
+    if [ -z "$SOCKET" ]; then
+        bad "@relay_sh_62@"
+    elif kate_in; then
+        ok "@relay_sh_63@"
+    elif may; then
+        secret="$(head -c 400 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32)"
+        # through the pipe, never on a command line others can see
+        "$SQL" 2>/dev/null <<EOF
+CREATE DATABASE IF NOT EXISTS $KATE_NAME CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+CREATE USER IF NOT EXISTS $KATE_USER@localhost IDENTIFIED BY '$secret';
+ALTER USER $KATE_USER@localhost IDENTIFIED BY '$secret';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX ON $KATE_NAME.* TO $KATE_USER@localhost;
+EOF
+        (umask 077; printf "<?php\n// made by kt_server_setup.sh: only for Kate's own database\nreturn ['database' => '%s', 'user' => '%s', 'password' => '%s', 'socket' => '%s'];\n" \
+            "$KATE_NAME" "$KATE_USER" "$secret" "$SOCKET" > "$LOGIN")
+        unset secret
+        chown root:www "$LOGIN"; chmod 640 "$LOGIN"
+        if kate_in; then fix "@relay_sh_64@"; else bad "@relay_sh_65@"; fi
+    else
+        bad "@relay_sh_65@"
+    fi
+    # a copy of the database every night on the network storage, seven days
+    # (the customers, their players and the counts are only here)
+    COPY=/usr/local/sbin/kt_kate_copy.sh
+    WANT_COPY="#!/bin/bash
+# KaraokeTool: every night a copy of Kate's database on the network storage.
+# Back again: gunzip < kate_N.sql.gz | mysql $KATE_NAME
+export HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin
+$([ -n "$NAS" ] && echo "mountpoint -q $MOUNT || exit 0")
+[ -d $DATA ] || exit 0
+F=$DATA/kate_backup
+mkdir -p \"\$F\"
+D=\"\$F/kate_\$(date +%u).sql.gz\"
+set -o pipefail
+if \$(command -v mariadb-dump || command -v mysqldump) --single-transaction $KATE_NAME 2>/dev/null | gzip > \"\$D.part\"; then
+    mv -f \"\$D.part\" \"\$D\"
+else
+    rm -f \"\$D.part\"
+fi
+cp -u $KATE_DB/background_* \"\$F/\" 2>/dev/null
+exit 0"
+    WANT_COPY_CRON="MAILTO=\"\"
+17 3 * * * root $COPY"
+    if [ "$(cat "$COPY" 2>/dev/null)" != "$WANT_COPY" ] || \
+            [ "$(cat /etc/cron.d/kt_kate_copy 2>/dev/null)" != "$WANT_COPY_CRON" ]; then
+        if may; then
+            printf '%s\n' "$WANT_COPY" > "$COPY"
+            chmod 700 "$COPY"
+            printf '%s\n' "$WANT_COPY_CRON" > /etc/cron.d/kt_kate_copy
+            chmod 644 /etc/cron.d/kt_kate_copy
+            fix "@relay_sh_66@"
+        else
+            bad "@relay_sh_67@"
+        fi
+    else
+        ok "@relay_sh_68@"
+    fi
+fi
 if [ "$CHANGED_IBAY" = 1 ]; then
     signal-event ibay-modify "$IBAY"
 fi
@@ -279,6 +394,14 @@ if [ -f "$KEEP/index.php" ]; then
             if may; then cp -p "$KEEP/$name" "$WEB/$name" && fix "@relay_sh_30@"; else bad "@relay_sh_31@"; fi
         fi
     done
+    if [ -f "$KEEP/kate/index.php" ] && ! diff -rq "$KEEP/kate" "$WEB/kate" >/dev/null 2>&1; then
+        if may; then
+            command rm -rf "$WEB/kate"
+            cp -rp "$KEEP/kate" "$WEB/kate" && fix "@relay_sh_58@"
+        else
+            bad "@relay_sh_59@"
+        fi
+    fi
     if may; then
         chown -R admin:www "$WEB"
         find "$WEB" -type d -exec chmod 2750 {} +
@@ -291,7 +414,7 @@ fi
 WANT_SERVICE="[Unit]
 Description=KaraokeTool relay: check the server
 Wants=network-online.target
-After=network-online.target httpd-e-smith.service
+After=network-online.target httpd-e-smith.service mariadb.service
 
 [Service]
 Type=oneshot
@@ -412,6 +535,14 @@ if command -v curl >/dev/null 2>&1; then
         200) ok "@relay_sh_37@" ;;
         *) bad "@relay_sh_38@" ;;
     esac
+    if [ -f "$KEEP/kate/index.php" ]; then
+        # without a coupled player she says 401, and that is right
+        KATE="$(curl -sk "https://localhost/$PAGE/kate/index.php?a=me")"
+        case "$KATE" in
+            *"not coupled"*) ok "@relay_sh_60@" ;;
+            *) bad "@relay_sh_61@" ;;
+        esac
+    fi
 fi
 
 if [ "$PROBLEMS" = 0 ]; then
