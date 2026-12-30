@@ -875,12 +875,18 @@ def test_a_helper_aligns_only_where_whisperx_and_torch_are(
         monkeypatch) -> None:
     from modules import ffmpeg, word_alignment
 
+    from modules import helper_health
+
     helper = _helper()
     monkeypatch.setattr(ffmpeg, "is_available", lambda: True)
     monkeypatch.setattr(separation, "is_available", lambda way=None: True)
     monkeypatch.setattr(separation, "roformer_python", lambda: None)
     monkeypatch.setattr(separation, "torch_problem", lambda python=None: None)
     monkeypatch.setattr(word_alignment, "is_available", lambda: True)
+    # v1.0.344: there but not loading is not there
+    monkeypatch.setattr(helper_health, "probe_aligner", lambda: "old hub")
+    assert "whisperx" not in helper.capabilities(lambda k, v: None)
+    monkeypatch.setattr(helper_health, "probe_aligner", lambda: None)
     said: list = []
     have = helper.capabilities(lambda key, values: said.append(
         (key, values)))

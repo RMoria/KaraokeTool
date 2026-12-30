@@ -186,3 +186,51 @@ test('a folder name that every disk takes', () => {
     assert.notEqual(folderName({artist: 'A', title: 'b?'}), folderName({artist: 'A', title: 'c'}));
     assert.equal(nameKey('Hé', 'Ja!'), 'he|ja');
 });
+
+test('with the singer and without: two songs to the stock', async () => {
+    const home = await room();
+    const {site, depot} = made(home);
+    const plainAsk = depot.ask;
+    depot.ask = async (...given) => {
+        const song = await plainAsk(...given);
+        return {...song, versions: [...song.versions, {...song.versions[0], v: 1, kind: 'mp3', voice: true}]};
+    };
+    await depot.start();
+    const one = song(site, 1, 'A', 'B');
+    depot.want({wanted: [{...one, voice: true}], maxGb: 1});
+    await settled(depot);
+    assert.deepEqual(depot.state().here, ['a|b|sung']);
+    assert.equal((await depot.files('a|b|sung')).kind, 'mp3');
+    depot.want({wanted: [one]});
+    await settled(depot);
+    assert.deepEqual(depot.state().here.sort(), ['a|b', 'a|b|sung']);
+    assert.equal((await depot.files('a|b')).kind, 'cdg');
+    const again = made(home).depot;
+    await again.start();
+    assert.deepEqual(again.state().here.sort(), ['a|b', 'a|b|sung']);
+});
+
+test('only the other one is there: that one, and once', async () => {
+    const {site, depot} = made(await room());
+    await depot.start();
+    depot.want({wanted: [{...song(site, 1, 'A', 'B'), voice: true}], maxGb: 1});
+    await settled(depot);
+    assert.deepEqual(depot.state().here, ['a|b|sung']);
+    assert.equal((await depot.files('a|b|sung')).voice, 0);
+});
+
+test('three versions: karaoke, the singer, him softly', async () => {
+    const {site, depot} = made(await room());
+    const ask = depot.ask;
+    depot.ask = async (what, values) => {
+        const song = await ask(what, values);
+        return {...song, versions: [0, 1, 2].map((voice) => ({...song.versions[0], v: voice, kind: ['made', 'mp3', 'soft'][voice], voice}))};
+    };
+    await depot.start();
+    const one = song(site, 1, 'A', 'B');
+    depot.want({wanted: [2, 0, 1].map((voice) => ({...one, voice})), maxGb: 1});
+    await settled(depot);
+    assert.deepEqual(depot.state().here, ['a|b|soft', 'a|b', 'a|b|sung']);
+    assert.equal((await depot.files('a|b|soft')).kind, 'soft');
+    assert.equal((await depot.files('a|b')).kind, 'made');
+});

@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -89,11 +90,13 @@ CODES = ("C.10", "K.6", "E.3", "E.13", "E.14", "E.15",
          # out for an hour): every test of its own since
          "C.18", "C.19", "C.20", "V.1", "K.14", "E.24",
          # v1.0.293: the carnival lyrics by what was heard
-         "C.21",
+         "C.21", "C.23", "C.24", "C.25", "C.26",
          # v1.0.295: the trials of the update check
          "E.25", "E.26", "E.27", "E.28", "E.29", "E.32",
          # v1.0.337: the songs heard timed
-         "E.33")
+         "E.33", "E.34", "E.35", "E.36",
+         # v1.0.350: the open words read by two readers more
+         "C.22")
 CONFIG = "test_child.json"
 #: Switched on by the program (gui.run_gui); tests run in-process.
 ENABLED = False
@@ -642,7 +645,9 @@ def main(argv=None) -> int:
     kind, text = FAILED, ""
     try:
         function = _find(job)
-        text = function(context, report, program.cancelled)
+        text = _again_when_the_net_was_gone(
+            lambda: function(context, report, program.cancelled),
+            program.cancelled, code)
         kind = OK
     except work_queue.Paused:
         kind = PAUSED
@@ -659,6 +664,31 @@ def main(argv=None) -> int:
     logger.info(t("log_child_ends"), code, kind)
     logging.shutdown()
     return 0 if kind != FAILED else 1
+
+
+#: v1.0.350 (29 December: storage and internet gone for six minutes, and
+#: E.35 ended after eight of its ten turns): a test that fails on the
+#: network begins again after this long, so many times.
+NET_WAIT_S, NET_TRIES = 300.0, 4
+_NET = re.compile(r"WinError (53|59|64|67|121|1231|1232|10051|10053|10054|"
+                  r"10060|10065)\b|Retrying \(Retry|urlopen error|"
+                  r"getaddrinfo failed|disk I/O error")
+
+
+def _again_when_the_net_was_gone(run, cancelled, code: str,
+                                 sleep=time.sleep) -> str:
+    for number in range(NET_TRIES + 1):
+        try:
+            return run()
+        except Exception as exc:  # noqa: BLE001 - only the network
+            if number == NET_TRIES or not _NET.search(str(exc)):
+                raise
+            logger.warning(t("log_test_net"), code, number + 1, NET_TRIES,
+                           str(exc)[:160])
+            until = time.monotonic() + NET_WAIT_S
+            while time.monotonic() < until and not cancelled():
+                sleep(5.0)
+    return ""
 
 
 def _selftest(context, report, cancelled):

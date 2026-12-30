@@ -105,6 +105,9 @@ def test_e4_keeps_no_error_and_asks_an_old_one_again(tmp_path,
 
 
 def test_e4_says_its_errors_once(caplog) -> None:
+    from modules import plugins
+
+    plugins.registry()          # (its texts; run alone they were not there)
     sources = _synced()
     rows = {"a": {"state": "error"}, "b": {"state": "found"}}
     with caplog.at_level("WARNING"):

@@ -20,7 +20,7 @@ if (!defined('KT_KATE_MEDIA')) {
 if (!defined('KT_KATE_APP')) {
     define('KT_KATE_APP', dirname(KT_DATA) . '/kate_server');
 }
-const KATE_SCHEMA = 1;
+const KATE_SCHEMA = 4;
 // a song's place among the known ones: how many made it, and five for every
 // time it was asked, ten for every time it was sung
 const KATE_ASKED = 5;
@@ -42,6 +42,8 @@ function kate_db(): mysqli
     try {
         $made = mysqli_init();
         $made->options(MYSQLI_OPT_CONNECT_TIMEOUT, 5);
+        // numbers as numbers, also of a question that is not prepared
+        $made->options(MYSQLI_OPT_INT_AND_FLOAT_NATIVE, 1);
         $made->real_connect('localhost', $login['user'], $login['password'], $login['database'], 0, $login['socket'] ?? '');
         $made->set_charset('utf8mb4');
         // the same on every server; keys are compared to the letter
@@ -61,12 +63,12 @@ function kate_db(): mysqli
         $there = 0;
     }
     if ($there < KATE_SCHEMA) {
-        kate_schema($db);
+        kate_schema($db, $there);
     }
     return $db;
 }
 
-function kate_schema(mysqli $db): void
+function kate_schema(mysqli $db, int $there): void
 {
     // two visitors at once: one makes the tables
     $db->query("SELECT GET_LOCK('kate_schema', 30)");
@@ -77,8 +79,9 @@ function kate_schema(mysqli $db): void
         "song (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, song_key VARCHAR(500) NOT NULL UNIQUE,
             artist VARCHAR(500) NOT NULL, title VARCHAR(500) NOT NULL, lang VARCHAR(12) NOT NULL DEFAULT '',
             also TEXT NOT NULL, versions TEXT NOT NULL, own TINYINT NOT NULL DEFAULT 0, bought TINYINT NOT NULL DEFAULT 0,
-            loose TINYINT NOT NULL DEFAULT 0, nart VARCHAR(190) $plain NOT NULL DEFAULT '',
-            ntit VARCHAR(190) $plain NOT NULL DEFAULT '', pop INT NOT NULL DEFAULT 0, KEY song_pop (pop))",
+            loose TINYINT NOT NULL DEFAULT 0, sung TINYINT NOT NULL DEFAULT 0, clear TINYINT NOT NULL DEFAULT 0, nart VARCHAR(190) $plain NOT NULL DEFAULT '',
+            ntit VARCHAR(190) $plain NOT NULL DEFAULT '', pop INT NOT NULL DEFAULT 0,
+            cats SMALLINT UNSIGNED NOT NULL DEFAULT 0, KEY song_pop (pop))",
         "word (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, text VARCHAR(40) $plain NOT NULL UNIQUE,
             sound VARCHAR(48) $plain NOT NULL, KEY word_sound (sound))",
         "gram (gram VARCHAR(3) $plain NOT NULL, word INT UNSIGNED NOT NULL, PRIMARY KEY (gram, word))",
@@ -98,7 +101,7 @@ function kate_schema(mysqli $db): void
         "request (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, customer INT UNSIGNED NOT NULL, artist VARCHAR(500) NOT NULL,
             title VARCHAR(500) NOT NULL, link VARCHAR(500) NOT NULL DEFAULT '', lyrics TEXT NOT NULL,
             state VARCHAR(12) $plain NOT NULL DEFAULT 'new', votes INT NOT NULL DEFAULT 1, at INT UNSIGNED NOT NULL,
-            changed INT UNSIGNED NOT NULL, song INT UNSIGNED NULL, KEY request_customer (customer, state))",
+            changed INT UNSIGNED NOT NULL, song INT UNSIGNED NULL, wish VARCHAR(8) $plain NOT NULL DEFAULT '', KEY request_customer (customer, state))",
         "fix (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, song_key VARCHAR(500) NOT NULL, customer INT UNSIGNED NOT NULL,
             timing MEDIUMTEXT NOT NULL, state VARCHAR(12) $plain NOT NULL DEFAULT 'new', at INT UNSIGNED NOT NULL,
             changed INT UNSIGNED NOT NULL, note VARCHAR(500) NOT NULL DEFAULT '', KEY fix_song (song_key, state))",
@@ -114,6 +117,22 @@ function kate_schema(mysqli $db): void
     ] as $table) {
         $db->query("CREATE TABLE IF NOT EXISTS $table $how");
     }
+    // what an older database lacks
+    if ($there === 1) {
+        // 2: with the singer of the record, or without
+        $db->query('ALTER TABLE song ADD COLUMN IF NOT EXISTS sung TINYINT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS clear TINYINT NOT NULL DEFAULT 0');
+        $db->query("ALTER TABLE request ADD COLUMN IF NOT EXISTS wish VARCHAR(8) $plain NOT NULL DEFAULT ''");
+        $db->query("UPDATE song SET sung = versions LIKE '%\"voice\":1%',
+            clear = versions LIKE '%\"kind\":\"100\"%' OR versions LIKE '%\"kind\":\"cdg\"%'
+                OR versions LIKE '%\"kind\":\"made\"%'");
+        $db->query("UPDATE meta SET value=value+1 WHERE name='songs_rev'");
+    }
+    if ($there === 1 || $there === 2) {
+        // 3: the kinds a guest can look through (film, live ...), as bits
+        $db->query('ALTER TABLE song ADD COLUMN IF NOT EXISTS cats SMALLINT UNSIGNED NOT NULL DEFAULT 0');
+    }
+    // 4: with the singer softly too (song.clear = 2); the program sends those
     // a database made anew is another one: the program sends every song again
     kate_run("INSERT IGNORE INTO meta VALUES ('epoch', ?)", [bin2hex(random_bytes(8))], $db);
     kate_run("INSERT IGNORE INTO meta VALUES ('songs_rev', '1')", [], $db);
@@ -179,6 +198,12 @@ function kate_meta(string $key): string
 function kate_set_meta(string $key, string $value): void
 {
     kate_run('INSERT INTO meta VALUES (?, ?) ON DUPLICATE KEY UPDATE value=VALUES(value)', [$key, $value]);
+}
+
+/** Changes when the list of songs of this customer does. */
+function kate_rev(array $customer): string
+{
+    return KATE_SCHEMA . '.' . kate_meta('songs_rev') . '.' . $customer['bought'] . $customer['loose'];
 }
 
 function kate_songs_changed(): void

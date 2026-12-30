@@ -46,7 +46,9 @@ _INNER = re.compile(r"\s*[\(\[]([^\)\]]*)[\)\]]")
 
 def parse_name(name: str) -> dict:
     """``{"artist", "title", "version"}`` from a file name."""
-    stem = Path(str(name)).stem.strip()
+    from .filesystem import without_pictures
+
+    stem = without_pictures(Path(str(name)).stem)
     if " - " in stem:
         artist, title = stem.split(" - ", 1)
     else:

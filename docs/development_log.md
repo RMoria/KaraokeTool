@@ -15241,3 +15241,175 @@ Included in v1.0.341 (28 December, the Monday build, second part):
 - The site on MariaDB (mysqli, InnoDB, utf8mb4_bin): 60,437 songs go in in 39 s; a search takes 1-55 ms (INTERSECT 210-460 ms, so the rarest word leads). `kt_server_setup.sh` makes the database, a user for it alone and a nightly copy.
 - `tools/github_export.py`: Kate goes along, with the workflow that builds her.
 - `tests/test_v10341.py`, `parts/kate/app/test/depot.test.js`.
+
+Included in v1.0.342 (28 December):
+
+- C.15: `carnaval_2027` (2,011 songs) was nobody's - C.15 left every `carnaval_*` folder to C.18, which only does `carnaval_mp3`. `names` drops `.timing`/`.usdb` from the title; `linked` gives lyrics kept under a name of before (24,775 songs) to their song, so that the language and the language model's rounds see them.
+- Kate 1.1.0: `way` of a song (0 without, 1 as asked, 2 only with its singer) from the versions, for each customer; the karaoke version C.19 made goes along (`MADE`); the stock keeps both apart (`versionKey`); schema 2 of the site's database, put in by itself.
+- The site renews itself: `signing.py` (RSA-2048, standard library), `renew_site`, `kate_sync_site`, and root's job `kt_kate_site.sh` (signature, plain files only, a higher number, `php -l`, back to the old when it does not answer).
+- The site is on a slow server: it is away after three times without an answer; the player asks less often when answers are slow; `sync_pace` measures the search there.
+- `tests/test_v10342.py`.
+
+Included in v1.0.343 (28 December): schema 2 of Kate's site counts the kind `made` as a version without its singer when it renews a database of before (625 songs had that version there already, sent by 1.0.342 to the site of 1.0.341).
+Kate 1.1.1: on a busy computer (MiniPC3) the uninstaller left five files of a part of her that had not ended yet; installing and removing now put the folder aside first, which works only when nothing of it is in use, for a minute.
+
+Included in v1.0.344 (28 December):
+
+- `onnxtr` 0.10 (December) wants huggingface-hub 1 or newer, WhisperX and transformers one below 1: a helper installed anew (EDE-1PY1TM4, 27 December 23:29) got hub 2.8.0, and 164 rounds of E.33 came back without WhisperX. The three installers pin `huggingface-hub<1.0` (pip then takes onnxtr 0.9.0) and put right one that has it; `helper_health.probe_aligner` really loads the aligner, at the start of a helper and in M.17; `heard_timing.whole_laid`: songs laid by one aligner go once more.
+- C.16 on Pav fell silent four times on 28 December (its storage disk stood still; Windows was putting 26H2 on it that morning): a word waits 120 s and a silent model is started anew (`WORD_WAIT_S`), 9B stands on the fast disk too, the log says what the round was last doing, the stacks go into `hung_rounds.log`, half fetched models go after two days.
+- `word_set` (E.34) and `own_reader` (E.35). docTR's PARSeq trains and exports to ONNX without its own PyTorch; onnxtr loads the file. OpenOCR v2 through `openocr-python` 0.2.0 (ONNX, no PyTorch). PaddleOCR-VL-1.6 and GLM-OCR with llama.cpp on a processor.
+- `heard_proof`: measured on 67 songs both read and heard: 37 of 37 words the reviewers settled, 1,194 of 1,236 where reading and lyrics differ.
+- `work_queue.helper_could_take` read every waiting round at every look (the watchdog of 28 December stood in it): free helpers first, rounds from the cache.
+- `heard_timing.unsung`: lines nobody heard, counted in `e33.csv`.
+- Kate 1.2.0: `screens/output.js` (setSinkId, the wait per way out, ticks to set it by ear, the level of a song), a look for a new version after 1, 5 and 15 minutes when the site does not answer, the installer fetched as `.ex_`.
+- `tests/test_v10344.py`.
+
+Included in v1.0.345 (28 December): E.34 and E.35 go before the long tests however many rounds they have (`round_order.SMALL_ALWAYS`), and the second of the two waits for the words the first cuts out (`word_set.ready`, a lock on the file). `tests/test_v10345.py`.
+
+Included in v1.0.346 (28 December): the rounds of E.34 and E.35 stood in no list of `queue_jobs.handlers`, so every helper gave them back ("unknown kind word_set_make") and both tests stopped after five; a test now looks whether every kind a test hands out is known. Tried from end to end with the round runner before building, which also showed: `openocr-python` looks for a package `tools` and found the program's; a reader that fails stopped the others; a computer without disk space for a part said "failed" instead of leaving the round to another. `tests/test_v10346.py`.
+
+Included in v1.0.347 (28 December, the owner about the reviewers: "daylig th" was not joined):
+
+- `whole_words`: of 9,346 words Haiku could not choose, 2,099 were a word once the second reader's pieces were joined, 1,020 had an i read as lsl, lll, ltl, lyyy, lt, ia. `sure`: letters mended = pieces joined = a real word, the lyrics not against it. Measured on 10,550 discs: 23,864 open words settled (1,561 discs); where the word was confirmed already the two agree but for spelling (goin', going).
+- `open_words.reader_gate` compared the model's "light" with the reader's "lig ht" and found no agreement; the whole word is compared now. `rule_names` looks at every open disc once more (`RULES_VERSION`), 3,000 a day.
+- The rules wrote pieces into the text ("I n"): `whole` in `_settle`, and `_pieces_joined` for what stands.
+- `cdg_survey.mark_short_words` (v1.0.254) took every word that `differing` did not name for one the other site has, also where that site had nothing: "whllte", "Babys" stood proven on one in twenty discs. `text_check.alike` compares the places; `open_words._sites_mended` puts right what stands (the reader has the lyrics' word: taken; no word at all: open again). 8,006 discs gone over once more (`_once_more.json`), about 57,000 words.
+- `word_set` (E.34): the videos were looked for in the top folder only and most were not there (164 words of 450 videos); three such rounds and a computer was passed over, so one helper was left. The path comes from the register; a file that is gone is no failure of the computer. PARSeq reads every picture while it is cut (`settled`): the text as the picture has it; "missed" only where the text is a word and the reading none. `SET_RULES` 2; the own reader begins anew.
+- Every reader of E.34 tried on a helper beforehand: all work but PaddleOCR-VL-1.6, that never finishes a picture with llama.cpp on a processor (five ways tried); it is out.
+- `tests/test_v10347.py`.
+
+Included in v1.0.348 (28 December, the owner: try PaddleOCR-VL on a faster processor): 4.3 s a word on EDE-1PY1TM4, 5 of 6 right; MiniPC3 did not finish one in two minutes (the model is BF16). Back in E.34. Measured besides, and not built: PARSeq on 355 lines of 90 karaoke videos is right for 90.4% of the words at best (cut on the fill inside the dark rim), RapidOCR for 98%; while a line is sung 80% against 97%. `tests/test_v10348.py`.
+
+Included in v1.0.349 (28 December): the set of 1.0.347 held only pictures PARSeq had passed, so it had 100 % in E.34 and E.35 went from 99.8 % to 99.8 %. A word stays when PARSeq or RapidOCR reads it (`word_set.settled`), and a word of a video is cut out again half sung and sung, in the place it had while white (`cut_rim`: what stands inside the dark rim, 349 of 355 lines; `still_there`: the rim is still the same). The text is certain, no reader has passed those pictures. 700 videos, 700 discs; `SET_RULES` 3; the own reader begins anew and learns with the singers' colours swapped. `tests/test_v10349.py`.
+
+Included in v1.0.350 (29 December):
+
+- E.35 on the set of 1.0.349: 90.9 % to 99.4 % on its own set; in E.34, on fonts and videos it never saw, 97.1 % (PARSeq 88.6, RapidOCR 97.7, OpenOCR 2 98.2), while a word is sung 96.7 % (PARSeq 77.1). It errs in other places: own reader and OpenOCR 2 alike on 95.7 % of the words, 99.96 % of those right.
+- `two_readers` (C.22): the open words of discs (about 1.5 million on 91,000) and videos (88,672) cut out with `word_set.cut_disc` / `cut_video` and read by both, 12 discs or 4 videos a round, the model copied to a helper once (`_model_here`). Known words go along; nothing is settled before 99 % of 1,000 are right (`trusted`). `settle` in both `with_task`, `more` names the songs read since; what they read otherwise goes into the open files as `more` (apart from `offered`: the learned rules know a word by that list), and one reviewer who says the same settles it (`open_words.seen_so`).
+- PARSeq is not replaced in new readings: every word it leaves open comes to C.22.
+- Lines of a video that come on the screen together had the same word ids (`<appear>:<index>`), so an answer could go to the other line; `open_words.video_ids` gives the later ones their height too. Found because both readers were sure of 116 "known" words that stood one line further.
+- A line of a video is read whole and a word counts only when its neighbours are read as they are known (`two_readers.in_place`). Tried on a helper beforehand with 24 discs and 32 videos: 852 known words read alike, 847 right (99.4 %); of 499 open words of discs 306 proven, of 1,145 of videos 47 (most lines cannot be cut in their words).
+- `test_child`: a test that fails on the network begins again after five minutes, four times at most.
+- `tests/test_v10350.py`.
+
+Included in v1.0.351 (29 December):
+
+- The 9B model on Pav was damaged: the right size, another SHA-256 than Hugging Face has (which did not change since March), and nonsense for an answer to everything. Found because C.16 asked the same 15 words 55 times in a night and 53 language questions got no answer. `checked_fetch`: the checksum of the source (`lfs.oid`; GitHub's `digest` for llama.cpp, npm's `integrity` for the word lists). `llm_host._whole` looks at a model once as it stands on the disk, also after it moved; `healthy` asks the model for a word before its work. The listeners' models: one file not looked at yet with every round that listens (`round_runner`).
+- C.16: a word without a usable answer is asked twice at most (`TRIES`); an answer that looks like none of the two words offered is no answer; a model that gives no words twice in a row rests six hours; a group with fewer than 100 words goes along with 35B for a day; nothing worth loading a model for: C.16 rests six hours (`nothing_now`, `rest`). Each answer keeps its model.
+- Languages: 2,184 songs had one from the model, 350 at least no language ("ol" of "olandstal"). Only a code there is counts; all are told again, by M.8 over the whole song in parts of 30 words (386 discs: 380 as the disc says), what is left by the model. Rows of four words read in six songs or more are the maker's advertising; a reading that is mostly that does not tell.
+- C.22: 97.8 % right of the known words, but most of the rest was right too: "Knowin'" for "Knowing", "ha-ha", a typing error of the maker. The lyrics are the truth then (the owner), only at a clear typing error in them the word read wins (`same_word`). Counted anew on the same 2,460 songs: 9,425 of 9,447 (99.8 %); 101 aside (no word, or the first reader read it too: the screen has another word than the lyrics).
+- E.17: its rounds are a kind of their own; a script that filled the memory kept the language model from Pav as well.
+- `tests/test_v10351.py`.
+
+Included in v1.0.352 (29 December, the logs gone through; helper 1.0.352):
+
+- Between two rounds the extra lanes of BarWin10 (wifi) did nothing for 8 to 20 minutes: every lane read each of 1,070 waiting rounds from the share, and the window still showed the round that was done. `round_order.write` puts the line in one file (`line.json`, without the payloads); a lane reads that (`Queue._fill_from_line`) and only the round it takes itself. The helper also read up to 800 files a minute to count light rounds; once now. A lane that looks for more than 20 s says it waits.
+- Much network traffic (`round_order.HEAVY`, the rounds that read videos): the steps of `config/network_order.json`; those whose turn it is take such rounds first, the next step after ten minutes more (`work_queue.network_order`); the web helpers after half an hour.
+- `round_say`: sentences instead of "song 7/20"; `run_code.timed` puts time and lane before every line of a round. `uses_of`: never a path.
+- `llm_host.neutral_choice` took the first word with the same letters, so "S?ide" when the model said "side". And a proven word kept its "?" ("nothi?n'", some 90 on a quarter of the discs): `open_words._marks_gone`.
+- "Took 463 s with 127 s of computing" was said of every task whose rounds the helpers do; of measurements only now.
+- `tests/test_v10352.py`.
+
+Included in v1.0.367 (30 December):
+
+- The owner: keep the voice and the instrumental of all that comes in with singing, for three versions in Kate. C.26 (`sing_along`, task of the storage): `stem`, `karaoke` and `soft` beside every song. The soft one is the karaoke version with 20 % of the voice, not of the original: that would lay the instruments over themselves. C.23 keeps the karaoke version it makes as well.
+- Kate 1.4.0: a version has the number of its voice (0 none, 1 the singer, 2 softly); the site's `clear` = 2 gives way 3. An older player takes the first with a voice, the singer.
+- Every song as loud: Kate measures by BS.1770 (two IIR filters in an OfflineAudioContext, compared with ffmpeg's ebur128: -25.1 against -25.1 LUFS) and plays at -16 LUFS; louder than the file goes through a GainNode. Not measured on the storage: 66,000 songs would have cost its computer some fifteen hours, and the owner's own videos would not have been in it.
+- C.25: outros, by looking at the last 45 s backwards. C.24: LRCLIB first; MusicBrainz refused nearly every question.
+
+Included in v1.0.366 (30 December):
+
+- The owner: "Berk used to give his songs a fixed intro, see whether you can recognise it"; other producers too. C.25 (`intros`): a print of the first 45 s of every loose song; the same piece at the beginning of three songs of different titles, that go on differently, is an intro. Cut in whole mp3 frames on the storage's disk; the voice, the karaoke version and the times heard go along; what was goes aside.
+- K.14: the playlist of Berk Music without medleys and Christmas songs; ericdikeb shut; a term that names a song brings that song, not the playlists of its singer.
+- C.23 took 87 s a song on the GTX 1650, one stretch of 20 s after another: six together now.
+- C.24: MusicBrainz' "503, in a second" was taken for a limit of 16 an hour.
+- E.36 under another class: four helpers had left it alone.
+
+Included in v1.0.365 (30 December):
+
+- The owner: "Margaret Durante - Mississippi cryin' and Mississippi's cryin' will be the same"; look for more. 3,526 songs stood under 7,581 names nearly alike. Two songs with 65 % of the words read alike are one (4,000 random pairs: 64 % at most).
+- "Can the program find out the real name, then turn everything into it, with a check afterwards; mind the database and other references": C.24 (`song_names`, `song_rename`). MusicBrainz once a second per location, on the light computers; two sources have to agree on the artist and on the title.
+- A file name is one thing wherever it stands: all files of that name go together with what is beside them, on the storage's own disk, or none does. Then the register: readings, discs, files, lyrics, links, Kate. `library.REAL_NAMES` keeps the other spellings, for files that come later and for KaraFun's, that keep their name.
+- So many songs at a time as `echte_namen.json` allows; every old name is kept (`hernoemd.csv`) and can be given back.
+
+Included in v1.0.364 (30 December):
+
+- E.25, 40 songs: Qwen3-ASR 0.6B 71 % of the words, 1.7B 74, Parakeet 69, Whisper 57, murmel 53; of three listeners two heard a word in 61 %, with Qwen 75. The owner: yes, on Pav; C.16 off there, its tasks to C.16C on computers that can. C.23 (`qwen_listen`): 25 songs a task, one load of the model, on the card when 2.6 GB is free in it, else on the processor; nothing when the computer has less than 6.5 GB free.
+- Its words have no times: they count as text and stay out of the timing. Lyrics are another song's below 35 % when Qwen listened too (another song's: 31 % at most, a song's own: 42 % at least).
+- `held_tests.json` `"C.16.card"`, freed by C.23 when it is done; `llm_cpu.json` takes more computers.
+- E.36 held 11 GB for 240 s of a song: 100 s.
+- C.12: eight discs C.22 had finished meanwhile could not be kept, and stood in the way of all parked readings. Dropped.
+- An update no longer waits for `voice_loud`.
+
+Included in v1.0.363 (30 December):
+
+- The owner: is the aligner of Qwen3 of use for English; take the languages we have, and some Dutch to see what it does. E.36 (`aligner_trial`): ten songs a language of JamendoLyrics and eight of our own (USDB, LRCLIB), every aligner the same stretches; Qwen3 also the whole song at once.
+- A script of E.17 that hung twice came back as "code None": its reason goes along now.
+
+Included in v1.0.362 (29 December):
+
+- E.25 with two listeners more put 616 rounds in line: five others anew, and 48 songs more than were measured. Answers are carried to the next version and the songs stay the same (`dutch_listeners.carried`).
+- The window stood still for 6 s every quarter: K.7 looked in the lyrics of a thousand songs in the window's own thread. Beside it now.
+- `work_queue.forecast` asked the same speed for every round again; for a kind nobody did yet that took minutes. Once per worker and kind.
+
+Included in v1.0.361 (29 December):
+
+- The owner, watching a series with subtitles: "see whether there are projects we can learn from". stable-ts moves a time out of the silence, Netflix wants a subtitle on the first picture of the sound: `voice_sound` (loudness per 0.02 s of the voice, kept with the song; on the computer of the storage for the voices kept, in every round of C.19 and E.33 from now on). Its rule is learned by E.33 on every other song somebody timed per word and only used when the rest gets better.
+- Of 2,027 songs with lyrics 1,435 were divided in lines by guess: only lyrics with times gave their lines. Now every sheet does (`heard_timing.sheet`).
+- The guess itself learned anew from 536 songs with how words end and begin lines (`assets/line_words.json`), rhyme, what the same words do elsewhere, and the stops and capitals of Parakeet and murmel: 0.79 -> 0.82 on songs not seen, without capitals 0.55 -> 0.76; lines ending on an article, "my" or "with" 1.8 % -> 0.5 %.
+- Qwen3-ASR 1.7B and 0.6B in E.25 (its aligner knows no Dutch).
+
+Included in v1.0.360 (29 December):
+
+- Kate 1.3.0 (the owner: "see to categories in Kate's list too, such as film and series (so Disney and Glee there), live, and whatever else can be told apart"): `parts/kate/categories.py` and `.json` tell the kinds of a song from its artist, title, file names and the lists of the year (`config/toplijsten.csv`); 7,838 of the 60,862 songs have one or more. The site keeps them as bits (`song.cats`, schema 3); a site not renewed yet is sent none, so nothing is lost. Live only when the version that is sung is one.
+
+Included in v1.0.359 (29 December):
+
+- The owner: "see whether you meet more general terms such as Christmas or Standards, and whether it can be traced to a song we have, or an artist found". 2,087 songs stand under such a name: 292 are a song we have by its artist (133 more probably), and of the 1,652 with lyrics and enough read about 800 had those of another song. `lyrics_missing.collections` holds them against the words read, `words_general_name` knows more such names (an artist only: "Jazz" and "Radio" are titles too).
+- K.7 read every folder of the storage for over six minutes before its first song; the register has the names (`songs_here`).
+- One Ninkear had gone and the other waited for its address: with one address known the others get a minute (`ask_ips`).
+
+Included in v1.0.358 (29 December):
+
+- The owner: "send the downloads to one of the Ninkears now, they are not on at night", "arrange it for all parts, and keep per location how far they are in the day limit". `download_route.elsewhere` rewritten (`_Away`): items one by one from a list or as they are found, four ahead of each helper, one computer per address, another when it goes away, never more than the day of that address. K.7, K.12, K.14 and K.15 use it from 14:00 (`helpers_ready`), KaraFun as before.
+- It would not have worked before: the helpers have no yt-dlp (`_own_tool` fetches it with deno into a folder apart), and a task for one web helper waited behind every round of the older tests (two for the Ninkears 44 minutes, `Publisher.choose`).
+- `youtube_per_locatie.csv`: a line a day a location, per kind.
+- "Mp3 in the highest quality; with only a low quality there, look for a better version": it was `bestaudio` with the best mp3 setting; K.7 now sees the bitrate YouTube gave and under 100 kbps tries two other uploads.
+
+Included in v1.0.357 (29 December):
+
+- No lyrics, no download (the owner: "in doubt whether it is instrumental, first look whether lyrics of it exist. No lyrics is do not"): `lyrics_missing.has_lyrics` says yes, no or not looked up yet; K.7 leaves the second and lets the third wait. `config/lyrics_first.json`, written by K.7's watch, is what C.15 begins with: one searcher, no second road to the sites.
+- YouTube per location: two tests that counted at the same moment wrote one download for both (K.7, K.14 and K.15 all begin at 02:00) - one at a time now. An address YouTube refused is let be by every kind of download, not KaraFun's alone. An address at its 450 counted as refused for 20 hours, so also after midnight; it is full till midnight now. An address not known for a moment no longer has a day of its own.
+- The day filled up to 450 by whoever has work (the owner: "K.7 may take more than 230 when the other downloads do nothing or stay under their limit. That goes for all parts"): `download_route.SHARES` in place of fixed reserves; a share is kept while its owner can still come for it, and who meets only the share of another waits for it (`youtube_take(..., cancelled=)`). K.14's 250 and K.15's 60 a day are gone.
+
+Included in v1.0.356 (29 December):
+
+- Three looked for lyrics at home at once (17:26): `site_pace._change` gave None when the lock of another went at that very moment (its file gone, or Windows still holding it), and None counted as "the seat is mine". It tries again now, and a seat that cannot be written is nobody's. The turn of a site went the same way: a computer that got None waited only the least time.
+
+Included in v1.0.355 (29 December):
+
+- The Top 2000 and the 100% NL Top 1000 of 2026 (the owner): 2,733 songs, 962 not here in any form. K.7 rewritten (`wanted_songs`): a karaoke video first, else the original; searched with yt-dlp instead of the key's hundred a day; every night at 02:00.
+- One that looks for lyrics per location took 36 s a song, one site after the other; the sites are asked beside each other now, each at its own pace.
+- C.15, C.18 and K.7 no longer count among the three tests at once: C.12 waited for C.15, C.19 and K.1.
+- With 35B in its 16 GB Pav took 27 minutes for a list of three, and K.1, M.18 and E.17 stood behind it: the small tasks of that computer go before the model is loaded.
+
+Included in v1.0.354 (29 December):
+
+- The owner: MiniPC3 and BarWin10 had nothing to do. C.22 handed out 120 rounds and waited for the last of them before the next 120 (one slow round: twenty minutes), and with a line that short the slower computers were left out of it. The next portion goes out when 100 are left, six on end; then the tests that wait get their turn.
+- C.12 looked for the readings of the discs at 100 % in the place of the other discs: 9,008 counted as never read and went before the 9,055 spoilt ones.
+- Of 208 medleys with a reading and lyrics 201 had the lyrics of another song, so C.15 left them alone. They are held against the words read now, and the pieces no song here holds are looked up by their words.
+
+Included in v1.0.353 (29 December):
+
+- "Unreadable" discs (the owner asked for a page of 20 to look over; the pictures were perfectly clear): `cdg._outline` took the colour that touches the background most for the edge of the letters - on discs with a white stripe beside the text (THM's, mostly) that stripe. The black edge stayed and the letters were blobs. An edge lies against another colour as well; what does not touch the edge is no letter (`cdg.fill`). On 240 lines of 20 discs the own reader and OpenOCR 2 read 1,037 of 1,140 words alike afterwards.
+- `cdg._as_seen`: colours that look like the background are background. KB's discs lay their lines on black tiles upon black; four lines were one.
+- `READER_VERSION` 5, `STILL_GOOD` 4: only the discs of `config/cdg_again.json` are read again, by C.12.
+- C.15 asked the songs of the first letters again after every restart: a song one site has and no other stayed "not checked". `config/c15_asked.json` keeps what was asked for seven days; a song of which a site was away comes at the end of the line, after a day. The board goes on counting.
+- E.23 does not begin while C.16 is held.
+- One that looks for lyrics per location (`site_pace.Seat`, a file beside the pace): ten lanes of seven computers did at once, and qqmusic timed out. A round of lyrics is only taken when the seat is free, other rounds go on with the lyrics that are kept, and on the web site stands one such round at most.
+- `lyrics_by_words`: a medley is no longer asked for by its name but put together from the lyrics of that artist by the lines read; "Kinderliedjes" and "Minidisco" sing nothing - the song by its singer in the register, else on the sites by the words read, only when those words are in it.
+- The trial on 85 discs found one that read nothing any more (La Suegra: its letters' edge looks like the background until they are sung) - colours that look alike count as background only in a band too high for one line; what is sung with an edge of its own no longer vanishes; and the edge is told word by word (DK swaps edge and letter when it sings).
+- Pictures, notes and hashtags no longer count in an artist or title (`filesystem.without_pictures`); a backtick is an apostrophe.
+- The owner on twenty discs (228 lines looked at: 208 right, 10 wrong, 10 with only a mark before the line): a word blanked with stars becomes the word any site has there; arrows and a dash alone before a line are no text; "00" is "oo". The figure of a man or a woman before a line of a duet and the stripe of a frame beside it are no letters (7 of the 10 wrong lines).
+- After 1.0.352 the lanes of BarWin10 still looked 5 to 9 minutes for a round: for each of 740 rounds of C.15 its extra lanes read who was on one; once for the whole line now (helper 1.0.353). Settling answers rests 20 ms a disc and remembers where words differ: the window stood still for 5 s now and then.
+- `tests/test_v10353.py`.

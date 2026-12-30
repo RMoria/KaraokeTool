@@ -20,7 +20,6 @@ text.
 from __future__ import annotations
 
 import csv
-import difflib
 import json
 import logging
 import time
@@ -43,6 +42,8 @@ NEAR_S = 1.5
 SURE_SHARE = 0.9
 #: The listeners beside Whisper and murmel (:mod:`modules.dutch_listeners`).
 OTHERS = ("parakeet",)
+#: v1.0.364: ... and who hears the song later, on the storage (C.23).
+LATER = ("qwen3s",)
 #: v1.0.334 (26 December: BarWin10 and MiniPC3, 8 GB, ran full on them):
 #: the memory of a computer they listen on.
 OTHERS_GB = 9
@@ -69,6 +70,9 @@ WORD_CLOSE = 0.34
 #: heard at least :data:`HEARD_ENOUGH` words, are another song's: the song
 #: counts as one without lyrics (``lyrics_wrong``).
 LYRICS_FIT = 0.3
+#: v1.0.364 (E.25, 40 songs): with Qwen beside them four listeners find 31 %
+#: of another song's lyrics at most, and 42 % of a song's own at least.
+LYRICS_FIT_LATER = 0.35
 HEARD_ENOUGH = 50
 #: v1.0.335 (26 December: C.21 laid a book of 109,095 words that Genius has
 #: on a carnival song, for hours and with 12 GB): no song has more words.
@@ -92,10 +96,11 @@ def laid(lyric: list[str], heard: list[list]) -> list:
     return out
 
 
-def wrong_lyrics(words: list[list], heard: int) -> bool:
+def wrong_lyrics(words: list[list], heard: int,
+                 fit: float = LYRICS_FIT) -> bool:
     """Lyrics of another song (see :data:`LYRICS_FIT`)."""
     return heard >= HEARD_ENOUGH and bool(words) and \
-        share(words, 1) < LYRICS_FIT
+        share(words, 1) < fit
 
 
 def confirm(lyric: list[str], whisper: list[list],
@@ -107,7 +112,7 @@ def confirm(lyric: list[str], whisper: list[list],
     nobody = [None] * len(lyric)
     rows = [laid(lyric, whisper),
             laid(lyric, murmel) if murmel is not None else nobody]
-    rows += [laid(lyric, others[name]) for name in OTHERS
+    rows += [laid(lyric, others[name]) for name in OTHERS + LATER
              if (others or {}).get(name)]
     out = []
     for at, word in enumerate(lyric):
@@ -148,8 +153,10 @@ def score(lyric: list[str], whisper: list[list],
         return from_both(whisper, murmel, others, title), True
     words = confirm(lyric, whisper, murmel, others) if lyric else []
     heard = max([len(whisper), len(murmel or [])] +
-                [len((others or {}).get(name) or []) for name in OTHERS])
-    wrong = bool(lyric) and wrong_lyrics(words, heard)
+                [len((others or {}).get(name) or []) for name in OTHERS + LATER])
+    wrong = bool(lyric) and wrong_lyrics(
+        words, heard, LYRICS_FIT_LATER if any(
+            (others or {}).get(name) for name in LATER) else LYRICS_FIT)
     if wrong or not lyric:
         words = from_both(whisper, murmel, others, title)
     return words, wrong
@@ -159,7 +166,7 @@ def run_round(job: dict, queue, stop) -> dict:
     """On a helper: one song separated and heard twice."""
 
     from . import (disk, dutch_listeners, ffmpeg, murmel_trial,
-                   result_store, separation)
+                   result_store, round_say, separation, voice_sound)
     from .local_copy import fetched
 
     payload = job["payload"]
@@ -195,6 +202,7 @@ def run_round(job: dict, queue, stop) -> dict:
             # little difference in what Whisper hears): the standard
             # separation, also on a card
             audio_sum = result_store.checksum(audio)        # M.19
+            round_say.tell("round_voice")
             stems = separation.separate_way(audio, work / "sep",
                                             separation.Way())
             used = "demucs"
@@ -215,10 +223,14 @@ def run_round(job: dict, queue, stop) -> dict:
             # v1.0.280: a round for murmel alone (where this computer has
             # access to it) after one where it had none
             alone = payload.get("murmel_only") or payload.get("others_only")
+            if not alone:
+                round_say.tell("round_listens", system="Whisper")
             heard = {} if alone else \
                 murmel_trial.run_whisper(vocals, work,
                                          str(payload.get("language") or ""))
             # v1.0.317: murmel only where it may run (see may_try)
+            if murmel_trial.may_try() and not payload.get("others_only"):
+                round_say.tell("round_listens", system="murmel")
             other = murmel_trial.run_murmel(vocals, work) \
                 if murmel_trial.may_try() and \
                 not payload.get("others_only") else {"failed": "no_access"}
@@ -230,6 +242,10 @@ def run_round(job: dict, queue, stop) -> dict:
                 (proc.total_ram_gb() or 99) < OTHERS_GB else \
                 other_listeners(vocals, work,
                                 str(payload.get("language") or "nl"))
+            try:                        # v1.0.361: when the voice sounds
+                loud = voice_sound.packed(voice_sound.loudness(vocals))
+            except Exception:  # noqa: BLE001 - the listening counts
+                loud = ""
             voice = ""
             if payload.get("keep_voice"):
                 try:
@@ -248,11 +264,11 @@ def run_round(job: dict, queue, stop) -> dict:
         return _murmel_answer(other, began)
     if payload.get("others_only"):
         return dict(_others_answer(others, voice, began),
-                    karaoke=KARAOKE_FILE if karaoke else "")
+                    karaoke=KARAOKE_FILE if karaoke else "", loud=loud)
     murmel = _murmel_words(other)
     return {"whisper": whisper, "murmel": murmel, "separation": used,
             "karaoke": KARAOKE_FILE if karaoke else "", "voice": voice,
-            "audio_sum": audio_sum, "others": others,
+            "audio_sum": audio_sum, "others": others, "loud": loud,
             "murmel_failed": other.get("failed", ""),
             "seconds": round(time.monotonic() - began, 1)}
 
@@ -260,10 +276,11 @@ def run_round(job: dict, queue, stop) -> dict:
 def other_listeners(vocals: Path, work: Path, language: str) -> dict:
     """``{listener: [[word, start], ...]}``; one that fails is left out -
     what the others heard counts."""
-    from . import dutch_listeners
+    from . import dutch_listeners, round_say
 
     out = {}
     for system in OTHERS:
+        round_say.tell("round_listens", system=system)
         try:
             found = dutch_listeners.listen(system, vocals, work, language)
         except Exception as exc:  # noqa: BLE001 - one listener
@@ -467,6 +484,32 @@ def trust(lyric: list[str], found, heard: bool = False) -> int:
     return 1
 
 
+def lyrics_of(root: Path, mp3: Path, kept: dict | None,
+              own_texts: set | None = None) -> tuple:
+    """``(lyrics as words, what the sites have, the texts of the sites that
+    agree, found by what was heard)`` of a song (``kept``: heard before)."""
+    from . import carnaval_lyrics_heard, lyrics_fetch
+
+    artist, _, title = mp3.stem.partition(" - ")
+    found = lyrics_fetch.load_cached(artist, title)
+    lyric = [word for line in (found.lines if found else [])
+             for word in str(line).split()]
+    # v1.0.293: lyrics C.21 found by what was heard go first
+    heard_lyric = carnaval_lyrics_heard.lyric_for(Path(root), mp3.stem)
+    if heard_lyric:
+        lyric = heard_lyric
+    # v1.0.327: people wrote USDB's text for this very recording;
+    # v1.0.335: the owner's own text goes before all
+    own = (own_lyric(mp3) if own_texts is None or
+           mp3.with_suffix(".txt").name.lower() in own_texts else []) or \
+        usdb_lyric(mp3)
+    ways = [] if heard_lyric or own else _leading_ways(found)
+    lyric = own or lyric
+    if kept:
+        lyric = _best_way(lyric, ways, kept["whisper"])
+    return lyric, found, ways, bool(heard_lyric)
+
+
 def aside(mp3: Path, why: str) -> bool:
     """A song that is no karaoke to ``_to_delete/carnaval_<date>/<why>``
     beside the media (never deleted)."""
@@ -512,11 +555,12 @@ def sure_share(words: list, lyrics: bool) -> float:
 def timed(mp3: Path, data: dict) -> None:
     """v1.0.337: the lines, words and syllables of a song heard, with
     their times (:mod:`modules.heard_timing`)."""
-    from . import heard_timing
+    from . import heard_timing, voice_sound
 
     try:
-        heard_timing.give(mp3, data, heard_timing.lags(
-            Path(__file__).resolve().parents[1] / "config"))
+        config = Path(__file__).resolve().parents[1] / "config"
+        heard_timing.give(mp3, data, heard_timing.lags(config),
+                          voice_sound.rule_of(config))
     except Exception:  # noqa: BLE001 - what was heard counts
         logger.warning(t("log_c19_timing_failed"), mp3.name, exc_info=True)
 
@@ -590,7 +634,9 @@ def follow_karaoke(mp3: Path, folder: Path) -> None:
     (v1.0.330: its voice too; v1.0.335: and the owner's own text)."""
     import shutil
 
-    for place in (karaoke_place, voice_place, text_place):
+    from .sing_along import soft_place
+
+    for place in (karaoke_place, voice_place, text_place, soft_place):
         made, target = place(mp3), place(Path(folder) / mp3.name)
         if made.is_file() and not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -700,8 +746,8 @@ def usdb_lyric(mp3: Path) -> list[str]:
 
 
 def run(context, report, cancelled) -> str:
-    from . import __version__, carnaval_mp3, lyrics_fetch, test_board
-    from . import carnaval_lyrics_heard, heard_store, sure_words
+    from . import __version__, carnaval_mp3, heard_store, sure_words
+    from . import test_board
     from . import work_queue
 
     folder = carnaval_mp3.media_root(context) / carnaval_mp3.FOLDER
@@ -723,27 +769,15 @@ def run(context, report, cancelled) -> str:
     heard_store.bring_in(timing)
     texts, jobs, murmel_first, others_last = {}, [], [], []
     ways: dict[str, list] = {}
+    # v1.0.344 (the owner, 28 December: does C.19 begin again? - the board
+    # counted from 0 after every start): the songs heard before count
+    heard_before = 0
     own_texts = texts_in(folder)
     for mp3 in songs:
         artist, _, title = mp3.stem.partition(" - ")
-        found = lyrics_fetch.load_cached(artist, title)
-        lyric = [word for line in (found.lines if found else [])
-                 for word in str(line).split()]
-        # v1.0.293: lyrics C.21 found by what was heard go first
-        heard_lyric = carnaval_lyrics_heard.lyric_for(
-            Path(context.paths.root), mp3.stem)
-        if heard_lyric:
-            lyric = heard_lyric
-        # v1.0.327: people wrote USDB's text for this very recording;
-        # v1.0.335: the owner's own text goes before all
-        own = (own_lyric(mp3) if mp3.with_suffix(".txt").name.lower() in
-               own_texts else []) or usdb_lyric(mp3)
-        lyric = own or lyric
-        kept_song = _kept_song(timing / f"{mp3.stem}.json")
-        ways[mp3.name] = [] if heard_lyric or own else \
-            _leading_ways(found)
-        if kept_song:
-            lyric = _best_way(lyric, ways[mp3.name], kept_song["whisper"])
+        lyric, found, ways[mp3.name], heard_lyric = lyrics_of(
+            Path(context.paths.root), mp3,
+            _kept_song(timing / f"{mp3.stem}.json"), own_texts)
         texts[mp3.name] = lyric
         rescore(timing / f"{mp3.stem}.json", lyric, mp3)
         # v1.0.272 (the owner, 14 December: the songs with lyrics now,
@@ -761,8 +795,9 @@ def run(context, report, cancelled) -> str:
                 murmel_first.append(mp3)
             if _others_missing(kept):
                 others_last.append(mp3)
+            heard_before += 1
             continue
-        jobs.append((trust(lyric, found, bool(heard_lyric)), mp3))
+        jobs.append((trust(lyric, found, heard_lyric), mp3))
     jobs.sort(key=lambda item: item[0])  # the surest lyrics first
     rounds = []
     for _rank, mp3 in jobs:
@@ -784,7 +819,8 @@ def run(context, report, cancelled) -> str:
     # the songs nobody heard yet
     ram = proc.at_least(queue.ram_need("e25:parakeet"))
     rounds += [others_round(mp3, version, ram) for mp3 in others_last]
-    done = {"n": 0}
+    heard_before -= len(set(murmel_first) | set(others_last))
+    done = {"n": heard_before}
 
     def prepared(job: dict) -> dict | None:
         # v1.0.317 (23 December: "Nieuwe rondes klaarzetten mislukt" - an
@@ -828,6 +864,7 @@ def run(context, report, cancelled) -> str:
                           "others": dict(before.get("others") or {},
                                          **result["others"]),
                           "audio_sum": before.get("audio_sum"),
+                          "loud": result.get("loud"),
                           "karaoke": result.get("karaoke")}
         elif result.get("others_only"):
             _tried(path, "others_tries")
@@ -859,10 +896,18 @@ def run(context, report, cancelled) -> str:
                     "audio_sum": result.get("audio_sum") or "",
                     "murmel": result.get("murmel") is not None}
             kept["scored"] = scored_stamp(texts.get(name) or [], kept)
-            # v1.0.337: what the aligners laid (E.33) stays with the song
-            laid = (heard_store.read(path) or {}).get("laid")
-            if laid:
-                kept["laid"] = laid
+            # v1.0.337: what the aligners laid (E.33) stays with the song;
+            # v1.0.364: C.23 may have come meanwhile (it is laid with its
+            # words at the next start)
+            earlier = heard_store.read(path) or {}
+            kept["others"] = {**{name: said for name, said in
+                                 (earlier.get("others") or {}).items()
+                                 if name in LATER}, **kept["others"]}
+            if earlier.get("laid"):
+                kept["laid"] = earlier["laid"]
+            loud = result.get("loud") or earlier.get("loud")
+            if loud:
+                kept["loud"] = loud
             timed(Path(job["payload"]["mp3"]), kept)
             heard_store.write(path, kept)
             if lyric and sure_share(words, True) >= SURE_SHARE:
@@ -876,11 +921,13 @@ def run(context, report, cancelled) -> str:
                 # can
                 rounds.append(murmel_round(job, version))
         done["n"] += 1
-        test_board.running(CODE, done=done["n"], total=len(rounds),
+        test_board.running(CODE, done=done["n"],
+                           total=heard_before + len(rounds),
                            phase=t("c19_phase"))
 
     if rounds:
-        test_board.running(CODE, done=0, total=len(rounds),
+        test_board.running(CODE, done=heard_before,
+                           total=heard_before + len(rounds),
                            phase=t("c19_phase"))
         portion = 40
         given = {"at": portion}
@@ -905,6 +952,17 @@ def run(context, report, cancelled) -> str:
         heard_learning.update(context)
     except Exception:  # noqa: BLE001 - a lesson, never the test
         logger.debug(t("log_heard_learned_failed"), exc_info=True)
+    # v1.0.364: Qwen hears them on the computer of the storage
+    from . import cdg_watch, qwen_listen
+
+    if not cancelled() and any(qwen_listen.missing(heard_store.read(
+            timing / f"{mp3.stem}.json")) for mp3 in songs):
+        cdg_watch.ask(qwen_listen.CODE, first=False)
+    elif not cancelled():
+        # v1.0.367: the versions to sing along with (else after C.23)
+        from . import sing_along
+
+        cdg_watch.ask(sing_along.CODE, first=False)
     return summary(out, timing, songs)
 
 
@@ -939,7 +997,8 @@ def summary(out: Path, timing: Path, songs: list[Path]) -> str:
               newline="") as sheet:
         writer = csv.writer(sheet, delimiter=";")
         writer.writerow(["song", "lyrics", "words", "whisper", "murmel",
-                         "sure", "complete", "in_overview", "parakeet"])
+                         "sure", "complete", "in_overview", "parakeet",
+                         "qwen"])
         for mp3 in sorted({path.stem: path for path in songs +
                            heard_store.paths(timing)}.values()):
             data = heard_store.read(timing / f"{mp3.stem}.json")
@@ -963,5 +1022,6 @@ def summary(out: Path, timing: Path, songs: list[Path]) -> str:
                              "yes" if complete else "",
                              "yes" if data.get("lyrics") and
                              share(words, least) >= SURE_SHARE else "",
-                             "yes" if data.get("others") else ""])
+                             *("yes" if (data.get("others") or {}).get(name)
+                               else "" for name in OTHERS + LATER)])
     return t("c19_done").format(**counts)

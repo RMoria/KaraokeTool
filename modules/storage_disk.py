@@ -179,6 +179,8 @@ def _move_model(folder: Path, target: Path) -> bool:
     the links into ``blobs`` need rights Windows does not give everybody."""
     import shutil
 
+    from .checked_fetch import sha_of
+
     if target.exists() or not (folder / "snapshots").is_dir():
         return False
     spare = target.with_name(target.name + ".part")
@@ -187,8 +189,9 @@ def _move_model(folder: Path, target: Path) -> bool:
         for part in ("snapshots", "refs"):
             if (folder / part).is_dir():
                 shutil.copytree(folder / part, spare / part)
-        if any(path.is_file() and path.stat().st_size != (
-                spare / path.relative_to(folder)).stat().st_size
+        # (v1.0.351: the contents, not the size alone)
+        if any(path.is_file() and sha_of(path) != sha_of(
+                spare / path.relative_to(folder))
                for path in (folder / "snapshots").rglob("*")):
             shutil.rmtree(spare, ignore_errors=True)
             return False

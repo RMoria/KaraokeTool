@@ -18,8 +18,11 @@ say). Everything in this module works on what was heard, nothing listens:
 from __future__ import annotations
 
 import difflib
+import functools
+import json
 import math
 import re
+from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 #: v1.0.335 (the owner, 26 December: the lines of K.16's text were not
@@ -30,9 +33,28 @@ from typing import Callable, Mapping, Sequence
 #: all; a capital; a full stop, a comma before it; the pause; the pause
 #: against that of the song; a capital this word always has; a capital with
 #: a full stop, with a comma before it.
-LINE_WEIGHTS = (-3.83, 5.97, 3.0, 3.38, 0.58, 0.48, -1.32, -2.25, -4.05)
-#: ... of a listener that writes no capitals (0.55).
-LINE_WEIGHTS_PLAIN = (-1.19, 0.0, 4.01, 1.71, 0.95, 0.71, 0.0, 0.0, 0.0)
+#: v1.0.361 (the owner: "we have not had much about that structure of the
+#: sentences yet. Take it over"): subtitles never break after an article or
+#: between a name and its surname, and rather before a conjunction. Learned
+#: anew from 536 songs (0.79 -> 0.82 on songs it had not seen, without
+#: capitals 0.55 -> 0.76; lines that end on "de", "mijn", "the" or "met"
+#: 1.8 % -> 0.5 %), with after those nine: how the word before ends a line
+#: and how this one begins one (:data:`WORDS`); per other listener
+#: (:data:`BESIDE`) that he heard this word, wrote it with a capital, a
+#: stop or comma before it; the word before rhymes with one near it; what
+#: the same two words do elsewhere in the song.
+LINE_WEIGHTS = (-3.19, 4.63, 1.58, 1.75, 0.52, 0.27, -1.61, -0.43, -3.5,
+                0.52, 0.48, -0.78, 0.72, 1.06, -0.04, 0.11, 0.6, 0.76, 0.97)
+#: ... of a listener that writes no capitals.
+LINE_WEIGHTS_PLAIN = (-1.98, 0.0, 2.53, -0.06, 0.52, 0.63, 0.0, 0.0, 0.0,
+                      0.66, 0.69, -1.24, 1.41, 1.64, -0.54, 0.83, 1.12, 0.83,
+                      0.47)
+#: Per word how much oftener than others it ends and begins a line (the
+#: logarithm of the odds; of words in five songs or more).
+WORDS = "line_words.json"
+BESIDE = ("parakeet", "murmel")
+#: A rhyme is looked for among this many words around it, not the nearest.
+RHYME_NEAR, RHYME_FAR = 3, 14
 CAPITALS_LEAST = 0.03
 #: How often a line has 1, 2, 3 ... words, and how much that weighs.
 LINE_LENGTHS = (0.004, 0.02, 0.06, 0.15, 0.19, 0.17, 0.11, 0.11, 0.08, 0.05,
@@ -61,8 +83,59 @@ def certainty(item: Sequence) -> float | None:
     return float(item[2]) if len(item) > 2 and item[2] is not None else None
 
 
-def _begins(items: Sequence[Sequence]) -> list[float]:
-    """Per word how much says that a line begins there (log odds)."""
+@functools.lru_cache(maxsize=1)
+def _habits() -> dict:
+    try:
+        return json.loads((Path(__file__).resolve().parents[1] / "assets" /
+                           WORDS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _sound(word: str) -> str:
+    """What a word rhymes by: from its last vowels on."""
+    text = re.sub(r"e$", "", word) if len(word) > 4 else word
+    found = re.search(r"([aeiouyàáèéëïöü]+[^aeiouy]*)$", text)
+    return found.group(1) if found and len(word) > 2 else ""
+
+
+def _rhymes(plains: Sequence[str]) -> list[bool]:
+    """Per word whether the one before it rhymes with another nearby."""
+    sounds = [_sound(word) for word in plains]
+    out = [False] * len(plains)
+    for at in range(1, len(plains)):
+        here = at - 1
+        out[at] = bool(sounds[here]) and any(
+            sounds[to] == sounds[here] and plains[to] != plains[here]
+            for to in range(max(0, here - RHYME_FAR),
+                            min(len(plains), here + RHYME_FAR))
+            if abs(to - here) >= RHYME_NEAR)
+    return out
+
+
+def _written(plains: Sequence[str], rows) -> list[tuple]:
+    """Per word ``(heard, with a capital, a stop before it)`` by another
+    listener."""
+    out = [(0, 0, 0)] * len(plains)
+    rows = [row for row in rows or () if str(row[0]).strip()]
+    if not rows:
+        return out
+    for a, b, size in difflib.SequenceMatcher(
+            None, plains, [plain(row[0]) for row in rows], autojunk=False
+            ).get_matching_blocks():
+        for step in range(size):
+            text = str(rows[b + step][0]).strip()
+            before = str(rows[b + step - 1][0]).strip()[-1:] \
+                if b + step else ""
+            out[a + step] = (1, text[:1].isupper(), before != "" and
+                             before in ".!?,;")
+    return out
+
+
+def _begins(items: Sequence[Sequence], others: Mapping | None = None
+            ) -> list[float]:
+    """Per word how much says that a line begins there (log odds);
+    ``others``: the same song by the other listeners."""
     said = [str(item[0]).strip() for item in items]
     starts = [float(item[1] or 0.0) for item in items]
     plains = [plain(word) for word in said]
@@ -78,22 +151,39 @@ def _begins(items: Sequence[Sequence]) -> list[float]:
         pair[1] += 1
     weights = LINE_WEIGHTS if sum(capital) >= CAPITALS_LEAST * len(said) \
         else LINE_WEIGHTS_PLAIN
+    habits, rhymes = _habits(), _rhymes(plains)
+    beside = [_written(plains, (others or {}).get(name)) for name in BESIDE]
+    marks = [2 * big + ((said[at - 1][-1:] if at else "") in
+                        tuple(".!?,;:") and at > 0) +
+             0.5 * math.log(0.05 + gaps[at])
+             for at, big in enumerate(capital)]
+    pairs: dict = {}
+    for at in range(1, len(plains)):
+        pairs.setdefault((plains[at - 1], plains[at]), []).append(marks[at])
     out = []
     for at, big in enumerate(capital):
+        same = pairs.get((plains[at - 1], plains[at]), ()) if at else ()
         before = said[at - 1][-1:] if at else ""
         stop, comma = before in tuple(".!?"), before in tuple(",;:")
         facts = (1, big, stop, comma, math.log(0.05 + gaps[at]),
                  math.log((0.05 + gaps[at]) / usual),
                  big * often[plains[at]][0] / often[plains[at]][1],
-                 big and stop, big and comma)
+                 big and stop, big and comma,
+                 habits.get(plains[at - 1], (0, 0))[0] if at else 0,
+                 habits.get(plains[at], (0, 0))[1],
+                 *beside[0][at], *beside[1][at], rhymes[at],
+                 (sum(same) - marks[at]) / (len(same) - 1) - marks[at]
+                 if len(same) > 1 else 0)
         out.append(sum(weight * fact
                        for weight, fact in zip(weights, facts)))
     return out
 
 
-def lines_of(words: Sequence[Sequence]) -> list[list[Sequence]]:
+def lines_of(words: Sequence[Sequence], others: Mapping | None = None
+             ) -> list[list[Sequence]]:
     """Heard words in lines, as a lyrics sheet would have them: the best
-    division over the whole song (:data:`LINE_WEIGHTS`)."""
+    division over the whole song (:data:`LINE_WEIGHTS`); ``others``: what
+    the other listeners wrote (:data:`BESIDE`)."""
     items = [item for item in words if str(item[0]).strip()]
     if not items:
         return []
@@ -101,7 +191,7 @@ def lines_of(words: Sequence[Sequence]) -> list[list[Sequence]]:
     def log_share(value: float) -> float:       # of a yes, without overflow
         return -math.log1p(math.exp(-value)) if value > -30 else value
 
-    begins = _begins(items)
+    begins = _begins(items, others)
     yes = [log_share(value) for value in begins]
     no = [log_share(-value) for value in begins]
     sums = [0.0]
@@ -247,13 +337,17 @@ def agreed(first: Sequence[Sequence], others: Mapping[str, Sequence]
 
 def _missed(heard: Mapping[str, list]) -> list[list]:
     """The words two listeners heard alike where the first heard none."""
-    names = list(heard)
-    if len(names) < 2:
-        return []
-    rows = [[plain(item[0]) for item in heard[name]] for name in names[:2]]
-    return [list(heard[names[0]][i]) for block in difflib.SequenceMatcher(
-        None, *rows, autojunk=False).get_matching_blocks()
-        for i in range(block.a, block.a + block.size) if rows[0][i]]
+    from itertools import combinations
+
+    best: list = []
+    for pair in combinations(heard, 2):     # v1.0.364: any two of them
+        rows = [[plain(item[0]) for item in heard[name]] for name in pair]
+        same = [list(heard[pair[0]][i]) for block in
+                difflib.SequenceMatcher(
+                    None, *rows, autojunk=False).get_matching_blocks()
+                for i in range(block.a, block.a + block.size) if rows[0][i]]
+        best = max(best, same, key=len)
+    return best
 
 
 def doubt_only(first: Sequence[Sequence], others: Mapping[str, Sequence],

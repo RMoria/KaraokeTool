@@ -159,8 +159,9 @@ def test_c19_listens_to_usdb_too(tmp_path) -> None:
         {"words": [{"text": "Bla"}, {"text": "dida"}]}]}))
     assert carnaval_listen.usdb_lyric(mp3) == ["Bla", "dida"]
     assert carnaval_listen.usdb_lyric(tmp_path / "none.mp3") == []
-    source = inspect.getsource(carnaval_listen.run)
-    assert "USDB_FOLDER" in source and "usdb_lyric(mp3)" in source
+    assert "USDB_FOLDER" in inspect.getsource(carnaval_listen.run)
+    assert carnaval_listen.lyrics_of(tmp_path, mp3, None)[0] == [
+        "Bla", "dida"]
 
 
 def test_registered() -> None:

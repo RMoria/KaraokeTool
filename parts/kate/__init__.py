@@ -20,13 +20,16 @@ part
 """
 from __future__ import annotations
 
+import base64
 import gzip
 import hashlib
+import io
 import json
 import logging
 import re
 import shutil
 import sqlite3
+import tarfile
 import threading
 import time
 import urllib.error
@@ -36,11 +39,15 @@ from pathlib import Path
 
 from modules.translations import t
 
+from . import categories, signing
+
 logger = logging.getLogger(__name__)
 
 WEB = Path(__file__).resolve().parent / "web"
 #: What is known of the site's database, and what was sent to it.
 KNOWN = "kate_sync.db"
+#: v1.0.342: another way to send the songs: every one is looked at again.
+FORM = 4
 #: In the root of the storage: what the owner runs on the server.
 READY = "kate_server"
 #: The songs are looked at so often, the site asked so often.
@@ -48,6 +55,15 @@ SONGS_S, ASK_S, FIRST_S = 1800.0, 300.0, 90.0
 PORTION = 400
 #: How the site calls the videos the owner bought.
 BOUGHT = "bought"
+#: And a loose song without its singer, as C.19 made it.
+MADE = "made"
+MADE_FOLDER = "karaoke"
+#: v1.0.367: and with its singer softly (C.26); the site knows it by the
+#: number of its voice: 0 none, 1 the singer of the record, 2 softly.
+SOFT = "soft"
+SOFT_VOICE = 2
+#: From this database of the site on.
+SOFT_SCHEMA = 4
 #: At most so many versions of a song.
 VERSIONS = 4
 #: What a browser plays.
@@ -90,7 +106,7 @@ def version_of(kind: str, place: str, path: str, sound: str,
     it cannot be sung from: ``{"kind", "parts": {"sound": ...}}``."""
     if str(place).startswith(NOT_FROM):
         return None
-    from modules import library
+    from modules import library, sing_along
 
     if kind in library.KINDS[2:4]:       # the two kinds of video
         # the site calls the ones of a maker "bought"
@@ -112,7 +128,7 @@ def version_of(kind: str, place: str, path: str, sound: str,
     if not fits or not all(parts.values()):
         return None
     out = {"kind": kind, "parts": parts}
-    if kind == "mp3":
+    if kind == "mp3" or sing_along.with_singer(path):
         out["voice"] = 1                # the singer of the record sings along
     return out
 
@@ -144,34 +160,88 @@ def other_names(config_dir: Path) -> dict[str, list[str]]:
     return out
 
 
-def songs(db, names: dict | None = None):
+def without_singer(sound: str, seen: dict, made_in: str = MADE_FOLDER
+                   ) -> str:
+    """v1.1.0 of Kate: the karaoke version C.19 made of a loose song
+    (``karaoke/`` beside it, the times are the same; ``made_in``: ``soft``,
+    the one with its singer softly); empty: none. ``seen``: the folders
+    looked in."""
+    folder, _, name = str(sound).replace("\\", "/").rpartition("/")
+    if not folder or not name:
+        return ""
+    place = f"{folder}/{made_in}"
+    if place not in seen:
+        try:
+            seen[place] = {path.name.lower() for path in
+                           Path(place).iterdir()}
+        except OSError:
+            seen[place] = set()
+    made = name.rpartition(".")[0] + ".mp3"
+    return f"{place}/{made}" if made.lower() in seen[place] else ""
+
+
+def _name(path: str) -> str:
+    return str(path).replace("\\", "/").rpartition("/")[2]
+
+
+def songs(db, names: dict | None = None, tops: dict | None = None,
+          soft: bool = True):
     """Every song that can be sung as the site keeps it, by its key:
-    ``{"k", "a", "t", "l", "x", "n", "v"}``."""
-    names = names or {}
+    ``{"k", "a", "t", "l", "x", "n", "v"}`` and ``"c"``, its kinds
+    (:mod:`parts.kate.categories`), when it has any. ``soft``: the versions
+    with the singer softly too."""
+    names, tops = names or {}, tops or {}
+    seen: dict = {}
 
     def one(key: str, rows: list) -> dict | None:
-        found = []
+        found, soft_one, first = [], [], ""
         for row in sorted(rows, key=lambda row: (_rank(row[4], row[5]),
                                                  row[6])):
             made = version_of(row[4], row[5] or "", row[6], row[7] or "",
                               row[8] or "")
-            if made is not None:
-                found.append(made)
+            if made is None:
+                continue
+            first = first or _name(row[6])
+            clear, softly = [without_singer(row[7] or row[6], seen, folder)
+                             if made.get("voice") and "sound" in
+                             made["parts"] else ""
+                             for folder in (MADE_FOLDER, SOFT)]
+            if clear:
+                found.append({"kind": MADE, "parts": {
+                    **made["parts"], "sound": below_media(clear)}})
+            found.append(made)
+            # (after the singer himself: an older player takes the first)
+            if clear and softly and soft and not soft_one:
+                soft_one.append({"kind": SOFT, "voice": SOFT_VOICE, "parts": {
+                    **made["parts"], "sound": below_media(softly)}})
         # one of each kind is enough, the best four
         kinds, kept = set(), []
         for made in found:
-            if made["kind"] not in kinds:
-                kinds.add(made["kind"])
+            if (made["kind"], made.get("voice")) not in kinds:
+                kinds.add((made["kind"], made.get("voice")))
                 kept.append(made)
         if not kept:
             return None
         artist = str(rows[0][1] or "")
-        return {"k": key, "a": artist, "t": str(rows[0][2] or ""),
+        # the one with the singer is always among them
+        if len(kept) > VERSIONS and not any(
+                one.get("voice") for one in kept[:VERSIONS]):
+            kept = kept[:VERSIONS - 1] + [
+                one for one in kept[VERSIONS:] if one.get("voice")]
+        files = [_name(row[6]) for row in rows]
+        kinds = categories.kinds(artist, str(rows[0][2] or ""), files,
+                                 {str(row[5] or "") for row in rows}, first,
+                                 str(rows[0][3] or ""))
+        for name in files:
+            kinds |= tops.get(name.lower(), 0)
+        # (only when there is one: the others need not go to the site again)
+        return {**({"c": kinds} if kinds else {}),
+                "k": key, "a": artist, "t": str(rows[0][2] or ""),
                 "l": str(rows[0][3] or ""),
                 "x": " ".join(names.get(artist.lower(), ())[:12]),
                 # many makers made it: a song many know
                 "n": min(len(rows), 60),
-                "v": kept[:VERSIONS]}
+                "v": kept[:VERSIONS] + soft_one}
 
     held, rows = None, []
     for row in db.execute(
@@ -233,10 +303,14 @@ def _set_meta(db, key: str, value) -> None:
 
 
 def send_songs(register, known, site: Site, names: dict | None = None,
-               rest_s: float = 0.15) -> dict:
+               rest_s: float = 0.15, tops: dict | None = None) -> dict:
     """What changed since the last time goes to the site, in portions; a
     database made anew there (another ``epoch``) gets every song."""
-    epoch = str(site.ask("sync_state")["epoch"])
+    state = site.ask("sync_state")
+    epoch = str(state["epoch"])
+    # v1.0.360: a site not renewed yet has no place for the kinds
+    kinds = int(state.get("schema") or 0) >= 3
+    soft = int(state.get("schema") or 0) >= SOFT_SCHEMA
     if _meta(known, "epoch") != epoch:
         known.execute("DELETE FROM sent")
         _set_meta(known, "epoch", epoch)
@@ -246,6 +320,7 @@ def send_songs(register, known, site: Site, names: dict | None = None,
                      for value in register.execute(
                          f"SELECT MAX(updated), COUNT(*) FROM {table}")
                      .fetchone())
+    stamp = f"{FORM}|{kinds}|{soft}|{len(tops or ())}|{stamp}"
     if _meta(known, "looked") == stamp:
         return {"sent": 0, "gone": 0}
     counts = {"sent": 0, "gone": 0}
@@ -266,7 +341,9 @@ def send_songs(register, known, site: Site, names: dict | None = None,
         time.sleep(rest_s)              # the window comes first
 
     waiting: list = []
-    for number, row in enumerate(songs(register, names)):
+    for number, row in enumerate(songs(register, names, tops, soft)):
+        if not kinds:
+            row.pop("c", None)
         total = hashlib.sha1(json.dumps(row, sort_keys=True).encode(
             "utf-8")).hexdigest()[:16]
         known.execute("INSERT OR IGNORE INTO here VALUES (?)", (row["k"],))
@@ -449,10 +526,94 @@ def put_installer(root: Path, target: Path) -> bool:
     return True
 
 
-def make_files(folder: Path, raw: dict, relay) -> int:
+def site_files() -> dict[str, bytes]:
+    """The files of the site that can renew themselves: Kate's and the page
+    above them, by their place there (not ``config.php``)."""
+    out = {f"kate/{name}": path.read_bytes()
+           for name, path in web_files().items()}
+    out["kate/names.json"] = names_file().encode("utf-8")
+    out["index.php"] = (WEB.parents[1] / "relay" / "web_relay" /
+                        "index.php").read_bytes()
+    return out
+
+
+def site_sum() -> str:
+    """As the site counts it (``kate_site_sum`` in ``index.php``)."""
+    lines = sorted(f"{name}:{hashlib.sha256(data).hexdigest()}"
+                   for name, data in site_files().items())
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:16]
+
+
+def package(number: int) -> bytes:
+    """The files as one ``tar.gz``, with a number that only goes up."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        for name, data in {**site_files(), "number": str(
+                number).encode()}.items():
+            entry = tarfile.TarInfo(name)
+            entry.size, entry.mode, entry.mtime = len(data), 0o644, number
+            tar.addfile(entry, io.BytesIO(data))
+    return out.getvalue()
+
+
+def renew_site(site: Site, config_dir: Path, state: dict) -> str:
+    """v1.0.342: a new version of the site goes there by itself, signed;
+    the server's own job puts it in within two minutes. What there is to
+    say: "" (nothing to do), "sent", "waits", "script" (the owner's script
+    has to run once more: it does not know this key yet), or what went
+    wrong there."""
+    wanted = site_sum()
+    if state.get("site") == wanted:
+        return "is" if _STATE.pop("sent", None) else ""
+    mine = hashlib.sha256(signing.public_pem(config_dir).strip().encode())\
+        .hexdigest()[:16]
+    if state.get("updater") != mine:
+        return "script"
+    if state.get("waits"):
+        return "waits"
+    said = str(state.get("said") or "")
+    if _STATE.get("sent") == wanted:
+        # tried since this start: once is enough, it says why not
+        return said if said.startswith("no") else "waits"
+    data = package(int(time.time()))
+    site.ask("sync_site", {
+        "package": base64.b64encode(data).decode("ascii"),
+        "sign": base64.b64encode(signing.sign(config_dir, data)).decode()})
+    _STATE["sent"] = wanted
+    return "sent"
+
+
+def look_at_site(site: Site, config_dir: Path) -> None:
+    """:func:`renew_site`, and said in the log what became of it."""
+    state = site.ask("sync_state")
+    did = renew_site(site, config_dir, state)
+    if did == "sent":
+        logger.info(t("log_kate_site_sent"))
+    elif did == "is":
+        logger.info(t("log_kate_site_is"))
+    elif did == "script":
+        _say_once("site", t("log_kate_site_script"), warn=True)
+    elif did.startswith("no"):
+        _say_once("site", t("log_kate_site_wrong") % did, warn=True)
+    if did in ("", "is") and not _STATE.get("paced"):
+        pace = site.ask("sync_pace")
+        _STATE["paced"] = True
+        times = list((pace.get("search") or {}).values()) or [0]
+        logger.info(t("log_kate_pace"), sum(times) // len(times),
+                    max(times), pace.get("load"))
+
+
+def _say_once(what: str, text: str, warn: bool = False) -> None:
+    if _STATE.get(f"once_{what}") != text:
+        _STATE[f"once_{what}"] = text
+        logger.log(logging.WARNING if warn else logging.INFO, "%s", text)
+
+
+def make_files(folder: Path, raw: dict, relay, config_dir: Path) -> int:
     """The web files of the relay with Kate's, and the script that puts
     everything right on the server, in ``folder``; how many."""
     folder = Path(folder)
+    raw = dict(raw, kate_key=signing.public_pem(config_dir))
     count = len(relay.server_files(folder, raw))
     for name, path in web_files().items():
         target = folder / "kate" / name
@@ -477,16 +638,17 @@ def web_sum(raw: dict) -> str:
     return digest.hexdigest()[:16]
 
 
-def put_ready(raw: dict, relay, storage: Path, known) -> Path | None:
+def put_ready(raw: dict, relay, storage: Path, known,
+              config_dir: Path) -> Path | None:
     """The files for the server on the network storage, which the server
     has mounted: there the owner starts one script. Only when something
     changed since the last time."""
-    total = web_sum(raw)
+    total = web_sum(raw) + signing.public_pem(config_dir)[-60:-30].strip()
     target = Path(storage) / READY
     if _meta(known, "ready") == total and (
             target / relay.SCRIPT_NAME).exists():
         return None
-    make_files(target, raw, relay)
+    make_files(target, raw, relay, config_dir)
     _set_meta(known, "ready", total)
     known.commit()
     logger.info(t("log_kate_ready"), target)
@@ -522,7 +684,7 @@ def once(root: Path, config_dir: Path, storage: Path | None, relay,
     register = None
     try:
         if storage is not None:
-            put_ready(raw, relay, storage, known)
+            put_ready(raw, relay, storage, known, config_dir)
             put_installer(root, Path(storage) / READY)
         if raw.get("enabled") is False:
             return
@@ -530,9 +692,12 @@ def once(root: Path, config_dir: Path, storage: Path | None, relay,
         try:
             register = library.connect(path)
             register.executescript(_SCHEMA)
+            if with_songs or _STATE.get("sent"):
+                look_at_site(site, config_dir)
             if with_songs:
                 counts = send_songs(register, known, site,
-                                    other_names(config_dir))
+                                    other_names(config_dir),
+                                    tops=categories.lists(config_dir))
                 if counts["sent"] or counts["gone"]:
                     logger.info(t("log_kate_sent"), counts["sent"],
                                 counts["gone"])
@@ -605,9 +770,11 @@ def build_group(parent=None, context=None):
     layout.addWidget(state)
     relay = plugins.registry().relay
 
+    def config() -> Path:
+        return Path(run_code.program_root()) / "config"
+
     def raw() -> dict:
-        return relay.read_raw(Path(run_code.program_root()) / "config" /
-                              relay.CONFIG) if relay else {}
+        return relay.read_raw(config() / relay.CONFIG) if relay else {}
 
     def go(where: str) -> None:
         found = raw()
@@ -623,7 +790,7 @@ def build_group(parent=None, context=None):
         if not folder or relay is None:
             return
         try:
-            count = make_files(Path(folder), raw(), relay)
+            count = make_files(Path(folder), raw(), relay, config())
         except (OSError, relay.RelayError) as exc:
             QMessageBox.warning(group, t("kate_group"), str(exc))
             return
@@ -670,6 +837,15 @@ TRANSLATIONS = {
         "relay_sh_65": "Kate kan niet in haar database $KATE_NAME",
         "relay_sh_66": "elke nacht een kopie van de database van Kate op de opslag",
         "relay_sh_67": "geen nachtelijke kopie van de database van Kate",
+        "relay_sh_69": "deze serverbestanden kennen de sleutel van Kate niet: laat KaraokeTool ze opnieuw maken",
+        "relay_sh_70": "nieuwe versies van de site zetten zichzelf voortaan neer",
+        "relay_sh_71": "nieuwe versies van de site zetten zichzelf nog niet neer",
+        "relay_sh_72": "nieuwe versies van de site zetten zichzelf neer",
+        "log_kate_site_sent": "Kate: nieuwe versie van de site gestuurd; de server zet hem binnen een paar minuten neer",
+        "log_kate_site_is": "Kate: de nieuwe versie van de site staat erop",
+        "log_kate_site_script": "Kate: voer op de server een keer kt_server_setup.sh uit; daarna werkt de site zichzelf bij",
+        "log_kate_site_wrong": "Kate: de server nam de nieuwe versie van de site niet over (%s); de oude blijft staan",
+        "log_kate_pace": "Kate: zoeken op de server duurt gemiddeld %s ms, hoogstens %s ms (drukte %s)",
         "relay_sh_68": "de nachtelijke kopie van de database van Kate staat klaar",
         "log_kate_request": "Kate: aangevraagd liedje in de voorrangslijst: %s (%s)",
         "log_kate_ready": "Kate: bestanden voor de server klaargezet in %s",
@@ -702,6 +878,15 @@ TRANSLATIONS = {
         "relay_sh_65": "Kate cannot get into her database $KATE_NAME",
         "relay_sh_66": "every night a copy of Kate's database on the storage",
         "relay_sh_67": "no nightly copy of Kate's database",
+        "relay_sh_69": "these server files do not know Kate's key: have KaraokeTool make them again",
+        "relay_sh_70": "new versions of the site put themselves in from now on",
+        "relay_sh_71": "new versions of the site do not put themselves in yet",
+        "relay_sh_72": "new versions of the site put themselves in",
+        "log_kate_site_sent": "Kate: a new version of the site sent; the server puts it in within a few minutes",
+        "log_kate_site_is": "Kate: the new version of the site is in",
+        "log_kate_site_script": "Kate: run kt_server_setup.sh on the server once; after that the site renews itself",
+        "log_kate_site_wrong": "Kate: the server did not take the new version of the site (%s); the old one stays",
+        "log_kate_pace": "Kate: a search on the server takes %s ms on average, %s ms at most (load %s)",
         "relay_sh_68": "the nightly copy of Kate's database is set",
         "log_kate_request": "Kate: a requested song among those with priority: %s (%s)",
         "log_kate_ready": "Kate: files for the server put ready in %s",

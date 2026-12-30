@@ -155,7 +155,7 @@ def test_the_files_for_the_server(tmp_path):
     plugins.registry()
     raw = {"url": "https://x/", "key": "geheim", "server": {}}
     known = kate._known(tmp_path)
-    target = kate.put_ready(raw, relay, tmp_path, known)
+    target = kate.put_ready(raw, relay, tmp_path, known, tmp_path)
     assert (target / "kt_server_setup.sh").exists()
     assert (target / "kate" / "index.php").exists()
     names = json.loads((target / "kate" / "names.json").read_text(
@@ -167,7 +167,7 @@ def test_the_files_for_the_server(tmp_path):
     if shutil.which("bash"):
         assert subprocess.run(["bash", "-n", str(
             target / "kt_server_setup.sh")]).returncode == 0
-    assert kate.put_ready(raw, relay, tmp_path, known) is None
+    assert kate.put_ready(raw, relay, tmp_path, known, tmp_path) is None
 
 
 def test_every_text_of_the_pages_in_both_languages():

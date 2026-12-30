@@ -2,14 +2,15 @@
 // singers' screen shows - and the same from another computer (Remote).
 // Both have state, send(command), view() and changed(callback).
 
-import {Refused, ask, kept, secret, today} from './tools.js';
+import {Refused, ask, kept, secret, today, voicesOf} from './tools.js';
 import {Store} from './store.js';
-import {nameKey} from './names.js';
+import {nameKey, versionKey} from './names.js';
 import {readTiming} from './draw.js';
 import {t} from './texts.js';
+import {Output, level, ticks} from './output.js';
 
 const USUAL_S = 225;
-export const OPTIONS = {auto: true, gap: 10, guests: true, approve: false, most: 0, fair: false, strip: true, gb: 20, ahead: 200};
+export const OPTIONS = {auto: true, gap: 10, guests: true, approve: false, most: 0, fair: false, strip: true, even: true, gb: 20, ahead: 200};
 
 class Teller {
     constructor() {
@@ -28,7 +29,9 @@ class Teller {
 }
 
 function brief(song) {
-    return {id: song.id, artist: String(song.artist), title: String(song.title), lang: song.lang || ''};
+    const way = Number(song.way) || 0;
+    const voices = voicesOf({way});
+    return {id: song.id, artist: String(song.artist), title: String(song.title), lang: song.lang || '', way, voice: voices.includes(Number(song.voice || 0)) ? Number(song.voice || 0) : voices[0]};
 }
 
 /** The queue in fair turns: where a song of ``singer`` belongs. */
@@ -60,9 +63,17 @@ export class Engine extends Teller {
         this.counts = kept.get('counts') || {songs: [], missed: []};
         this.sound = new Audio();
         this.sound.preload = 'auto';
-        this.sound.volume = this.state.volume;
+        this.levels = kept.get('loudness') || {};
         this.sound.addEventListener('ended', () => this.ended());
         this.sound.addEventListener('error', () => this.sound.src && this.trouble());
+        this.output = new Output(this.sound, (gone) => {
+            if (gone) {
+                this.problem = t('output_gone').replace('{name}', gone);
+            }
+            this.fresh = true;
+            this.tell();
+        });
+        this.loud();
         this.store = new Store((small) => this.tell(small));
         this.store.maxGb = this.state.options.gb;
         this.heard = 0;
@@ -74,6 +85,7 @@ export class Engine extends Teller {
     async start() {
         await this.store.load();
         this.windows();
+        await this.output.look();
         if (this.state.now) {               // after a restart: ready where it was
             const pos = this.state.phase === 'song' ? this.state.pos : 0;
             await this.ready(pos);
@@ -142,12 +154,21 @@ export class Engine extends Teller {
                 break;
             case 'volume':
                 state.volume = Math.min(1, Math.max(0, Number(command.to)));
-                this.sound.volume = state.volume;
+                this.loud();
+                break;
+            case 'output':
+                await this.output.choose(command.name);
+                break;
+            case 'late':
+                this.output.move(command.by);
+                break;
+            case 'beat':
+                this.beat();
                 break;
             case 'shift':
                 if (state.now) {
                     state.shift = Math.round((state.shift + Number(command.by)) * 10) / 10;
-                    this.shifts[keyOf(state.now.song)] = state.shift;
+                    this.shifts[versionKey(state.now.song)] = state.shift;
                     kept.set('shifts', this.shifts);
                 }
                 break;
@@ -191,6 +212,11 @@ export class Engine extends Teller {
             case 'singer':
                 entry && (entry.singer = String(command.singer).slice(0, 40));
                 break;
+            case 'voice':                   // with the singer of the record, or without
+                if (entry && voicesOf(entry.song).includes(Number(command.voice))) {
+                    entry.song = {...entry.song, voice: Number(command.voice)};
+                }
+                break;
             case 'clear':
                 keep();
                 state.queue = [];
@@ -205,6 +231,7 @@ export class Engine extends Teller {
                     state.options[command.key] = command.value;
                     this.store.maxGb = state.options.gb;
                     command.key === 'ahead' && this.ahead();
+                    command.key === 'even' && this.loud();
                 }
                 break;
             case 'cache_clear':
@@ -242,7 +269,7 @@ export class Engine extends Teller {
                 return;
             }
         }
-        const entry = {qid: secret(10), song: brief(command.song), singer, who, dur: 0,
+        const entry = {qid: secret(10), song: brief({...command.song, voice: command.voice}), singer, who, dur: 0,
             approve: Boolean(command.guest && state.options.approve)};
         const place = command.at === 'next' ? 0 : state.options.fair && singer
             ? fairPlace(state.queue, singer, state.now) : state.queue.length;
@@ -315,6 +342,7 @@ export class Engine extends Teller {
     /** The song after this one: its card first, or at once with ``begin``. */
     async next(begin = false) {
         const state = this.state;
+        this.beating = false;
         this.stop();
         const entry = this.first();
         state.now = entry || null;
@@ -369,9 +397,11 @@ export class Engine extends Teller {
         this.urls = [url];
         media.video = files.video ? url : '';
         this.media = media;
+        this.beating = false;
         this.sound.src = url;
-        this.sound.volume = state.volume;
-        state.shift = this.shifts[keyOf(entry.song)] || 0;
+        this.loud();
+        this.measure(entry.song, heard);
+        state.shift = this.shifts[versionKey(entry.song)] || 0;
         if (pos > 0) {
             this.sound.currentTime = pos;
             state.phase = 'song';
@@ -380,6 +410,45 @@ export class Engine extends Teller {
             navigator.mediaSession.metadata = new MediaMetadata({title: entry.song.title, artist: entry.song.artist, album: entry.singer});
         }
         return true;
+    }
+
+    /** The volume, every song as loud as the others. */
+    loud() {
+        const song = this.state.now?.song;
+        const by = song && !this.beating && this.state.options.even ? this.levels[versionKey(song)] ?? 1 : 1;
+        this.output.volume.set(this.state.volume * by);
+    }
+
+    async measure(song, file) {
+        const key = versionKey(song);
+        if (key in this.levels || file.size > 3e8) {
+            return;
+        }
+        try {
+            const by = Math.round(await level(file) * 100) / 100;
+            // the songs asked last stay known
+            this.levels = Object.fromEntries([...Object.entries(this.levels).slice(-2000), [key, by]]);
+            kept.set('loudness', this.levels);
+        } catch {
+            return;                         // cannot be told: as it is
+        }
+        this.loud();
+    }
+
+    /** Ticks and a light on the screen, to set the way out by ear. */
+    beat() {
+        if (this.state.phase !== 'idle') {
+            return;
+        }
+        this.stop();
+        this.beating = !this.beating;
+        if (this.beating) {
+            const url = URL.createObjectURL(ticks(60));
+            this.urls = [url];
+            this.sound.src = url;
+            this.loud();
+            this.sound.play().catch((wrong) => this.blocked(wrong));
+        }
     }
 
     async begin() {
@@ -393,6 +462,12 @@ export class Engine extends Teller {
     }
 
     ended() {
+        if (this.beating) {
+            this.beating = false;
+            this.stop();
+            this.tell();
+            return;
+        }
         this.sung();
         this.leave();
     }
@@ -482,8 +557,13 @@ export class Engine extends Teller {
             .map((entry) => ({singer: entry.singer, title: entry.song.title, artist: entry.song.artist}));
         const now = state.now && {singer: state.now.singer, title: state.now.song.title, artist: state.now.song.artist};
         const open = state.options.guests && this.link;
+        // what is on the screen waits for the sound that is still underway
+        const heard = Math.max(0, (this.sound.currentTime || 0) - this.output.wait);
+        if (this.beating) {
+            return {phase: 'beat', lit: heard >= 1 && heard % 1 < 0.12, next, look: this.me.customer.look, note: `${this.output.wait.toFixed(1)} s`};
+        }
         return {phase: state.phase === 'card' && state.now ? 'card' : state.phase === 'song' && this.media ? 'song' : 'idle', now, next,
-            time: (this.sound.currentTime || 0) + state.shift, raw: this.sound.currentTime || 0, playing: state.playing,
+            time: heard + state.shift, raw: heard, playing: state.playing,
             count: this.until ? (this.until - Date.now()) / 1000 : 0, kind: this.media?.kind === 'bought' || this.media?.kind === 'video' ? 'video' : this.media?.graphics && !this.media.timing ? 'cdg' : 'timing',
             timing: this.media?.timing, graphics: this.media?.graphics, video: this.media?.video,
             look: this.me.customer.look, background: this.background, customer: this.me.customer.name,
@@ -549,8 +629,10 @@ export class Engine extends Teller {
                 this.media.timing = readTiming(found);
             }
         }
-        if (song && this.store.here.has(keyOf(song))) {
-            await window.program.again(brief(song)).catch(() => {});
+        for (const voice of song ? [0, 1, 2] : []) {
+            if (this.store.here.has(versionKey({...song, voice}))) {
+                await window.program.again({id, artist: song.artist, title: song.title, voice}).catch(() => {});
+            }
         }
     }
 
@@ -586,7 +668,7 @@ export class Engine extends Teller {
         const {state} = this;
         let wait = state.phase === 'idle' ? 0 : Math.max(0, (state.dur || USUAL_S) - state.pos);
         const queue = state.queue.map((entry) => {
-            const out = {qid: entry.qid, id: entry.song.id, artist: entry.song.artist, title: entry.song.title, lang: entry.song.lang, singer: entry.singer,
+            const out = {qid: entry.qid, id: entry.song.id, artist: entry.song.artist, title: entry.song.title, lang: entry.song.lang, singer: entry.singer, way: entry.song.way, voice: entry.song.voice,
                 who: entry.who, approve: entry.approve, hold: entry.hold, wait: Math.round(wait), here: this.store.state(entry.song)};
             if (!entry.approve && !entry.hold) {
                 wait += USUAL_S + state.options.gap;
@@ -597,6 +679,7 @@ export class Engine extends Teller {
             singer: state.now.singer, who: state.now.who};
         return {phase: state.phase, playing: state.playing, pos: Math.round(state.pos * 10) / 10, dur: Math.round(state.dur), volume: state.volume,
             shift: state.shift, options: state.options, now, queue, problem: this.problem || '', undo: this.undo.length > 0,
+            output: {list: this.output.list, now: this.output.now, wanted: this.output.wanted, late: this.output.wait, beat: Boolean(this.beating)},
             kind: this.media ? this.view().kind : '', cache: {songs: this.store.count, bytes: this.store.bytes, folder: this.store.folder}};
     }
 
@@ -606,10 +689,13 @@ export class Engine extends Teller {
         if (this.turn % 5 === 0 && this.state.playing) {
             this.save();                    // where it was, for after a crash
         }
-        if (this.talking || (!this.fresh && !this.watched && this.turn % 4)) {
+        // a slow server is asked less often: the evening does not need it
+        const rest = this.slow || 1;
+        if (this.talking || this.turn % rest || (!this.fresh && !this.watched && this.turn % (4 * rest))) {
             return;
         }
         this.talking = true;
+        const began = performance.now();
         const often = this.watched && this.turn % 5 === 0;
         const say = this.fresh || often || !this.told ? {state: this.summary(), heard: this.heard} : {heard: this.heard};
         this.fresh = false;
@@ -640,6 +726,7 @@ export class Engine extends Teller {
             }
         } finally {
             this.talking = false;
+            this.slow = Math.min(8, Math.max(1, Math.round((performance.now() - began) / 1000)));
         }
     }
 }

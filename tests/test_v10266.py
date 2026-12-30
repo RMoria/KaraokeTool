@@ -21,7 +21,7 @@ def test_open_words_are_asked_neutrally(tmp_path, monkeypatch) -> None:
     assert not hasattr(script, "WORD_RULES")
     assert not hasattr(script, "_word_choice")
     asked = []
-    monkeypatch.setattr(script, "ask", lambda messages, most=4, lower=True:
+    monkeypatch.setattr(script, "ask", lambda messages, most=4, lower=True, **_k:
                         asked.append(messages) or ("man", 0.1))
     (tmp_path / "open").mkdir()
     (tmp_path / "open" / "cd_a.json").write_text(json.dumps({"words": [
@@ -37,7 +37,7 @@ def test_open_words_are_asked_neutrally(tmp_path, monkeypatch) -> None:
     answer = json.loads((tmp_path / "answers_llm" / "cd_a.json").read_text(
         encoding="utf-8"))
     assert answer["v"] == script.MARKED == 4
-    assert answer["answers"]["1.00:10"] == {"choice": "man", "by": "llm",
+    assert answer["answers"]["1.00:10"] == {"choice": "man", "by": "llm", "model": "",
                                             "kind": "neutral",
                                             "v": "C.16.4"}
 

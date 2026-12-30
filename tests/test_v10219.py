@@ -37,7 +37,7 @@ def test_a_reading_is_kept_in_the_register_only(tmp_path) -> None:
     assert cdg_text.kept_stems(discs) == {"A - B"}
     assert cdg_text.load(discs, disc, "4")["song"]["lines"]
     assert cdg_text.is_kept(discs, disc, "4")
-    assert cdg_text.kept_reason(discs, disc, "5") == cdg_text.OLD_READER
+    assert cdg_text.kept_reason(discs, disc, "9") == cdg_text.OLD_READER
     assert cdg_text.kept_reason(discs, disc, "4", now={
         "size": 1, "mtime": 1.0}) == cdg_text.OTHER_DISC
     assert song_store.head("karaokecd", "A - B.cdg")[3] == 1

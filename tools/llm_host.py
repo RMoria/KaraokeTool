@@ -6,6 +6,7 @@ come in ``KT_TRIAL`` (a file). Everything it fetches lies in one folder
 and goes when it ends (the owner: what a script makes on a helper, it
 clears up itself). Prints ``RESULT`` + JSON on its last line."""
 import argparse
+import difflib
 import json
 import os
 import re
@@ -52,6 +53,8 @@ MODELS = {
     "q4-35b": ("hf:unsloth/Qwen4-35B-A3B-GGUF#ud-q3_k_xl",
                ("99", "12", "6", "0")),
 }
+#: v1.0.351: the model of this run, kept with each of its answers.
+ASKED = {"model": ""}
 #: What each model takes on the card (GB), to choose and to see room left.
 MODEL_GB = {"7b": 4.7, "14b": 9.0, "32b": 19.9, "q35-9b": 5.7,
             "q35-35b": 21.0, "q36-35b": 22.1, "q4-35b": 30.9}
@@ -290,8 +293,10 @@ def fetch(url: str, target: Path) -> None:
 CACHE = BASE.parent / "llm_cache"
 LLAMA_RENEW_S = 7 * 86400.0
 #: v1.0.329: a model that does not fit the memory (16 GB) is read from the
-#: disk while it works: from this size on the fast one.
-FAST_FROM_GB = 12
+#: disk while it works: from this size on the fast one. v1.0.344 (28
+#: December: the storage's disk stood still a quarter of an hour, and the
+#: 9B model with it): that one too.
+FAST_FROM_GB = 5
 
 
 def models_on_storage() -> Path:
@@ -362,12 +367,73 @@ def cached_models(urls: list[str]) -> tuple[Path, bool]:
 MOVED: list = []
 
 
+#: A model fetched by half is left for the next try this long.
+HALF_KEPT_S = 2 * 86400.0
+
+
+def _half_fetched(wanted: Path) -> None:
+    """v1.0.344 (10 GB of a model nobody asks for any more stood on Pav
+    for five days): what was left half fetched goes."""
+    for part in CACHE.glob("*.part"):
+        try:
+            if part != wanted.with_suffix(".part") and \
+                    time.time() - part.stat().st_mtime > HALF_KEPT_S:
+                part.unlink()
+        except OSError:
+            continue
+
+
+#: The models of this run that were not what their source has.
+DAMAGED: list = []
+
+
+def _whole(path: Path, url: str) -> bool:
+    """v1.0.351 (29 December: the 9B model on Pav had the right size and
+    other contents, and answered nonsense for weeks): the checksum of its
+    source, looked at once for a file as it stands there; away when it is
+    another. No checksum to be had: used, looked at the next time."""
+    from modules import checked_fetch
+
+    meta = path.with_suffix(".json")
+    try:
+        known = json.loads(meta.read_text(encoding="utf-8"))
+        stands = path.stat().st_mtime
+        if known.get("sha256") and known.get("at") == stands:
+            return True
+    except (OSError, ValueError, AttributeError):
+        return False
+    want = checked_fetch.hub_sha(url)
+    if not want:
+        return True
+    phase(_t("llm_phase_checksum"))
+    if checked_fetch.sha_of(path) == want:
+        meta.write_text(json.dumps(dict(known, sha256=want, at=stands)),
+                        encoding="utf-8")
+        return True
+    DAMAGED.append(path.name)
+    path.unlink()
+    meta.unlink(missing_ok=True)
+    return False
+
+
+def look_again(path: Path) -> None:
+    """The checksum of a model is looked at once more the next time."""
+    meta = path.with_suffix(".json")
+    try:
+        known = json.loads(meta.read_text(encoding="utf-8"))
+        known.pop("sha256", None)
+        meta.write_text(json.dumps(known), encoding="utf-8")
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
 def cached_model(url: str) -> tuple[Path, bool]:
     """``(the model, came from the cache)``: kept whole (its size as it was
     fetched), else fetched again."""
     from modules import storage_disk
 
     path = CACHE / url.rsplit("/", 1)[-1]
+    _half_fetched(path)
     # v1.0.329: a big model stands on the fast disk
     places = [path]
     if storage_disk.storage_here():
@@ -377,33 +443,42 @@ def cached_model(url: str) -> tuple[Path, bool]:
         try:
             size = int(json.loads(place.with_suffix(".json").read_text(
                 encoding="utf-8"))["size"])
-            if place.stat().st_size == size:
+            if place.stat().st_size == size and _whole(place, url):
                 if place != places[0] and size >= FAST_FROM_GB * 1024 ** 3:
                     phase(_t("llm_phase_models_move"))
                     MOVED[:] = storage_disk.make_room(size)
                     place = storage_disk.to_fast(place, size)
+                    if not _whole(place, url):
+                        continue
                 return place, True
         except (OSError, ValueError, KeyError, TypeError):
             continue
     meta = path.with_suffix(".json")
     CACHE.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(".part")
-    fetch(url, part)
-    part.replace(path)
-    meta.write_text(json.dumps({"size": path.stat().st_size}),
-                    encoding="utf-8")
-    return path, False
+    for _attempt in range(2):
+        fetch(url, part)
+        part.replace(path)
+        meta.write_text(json.dumps({"size": path.stat().st_size}),
+                        encoding="utf-8")
+        if _whole(path, url):
+            return path, False
+    raise RuntimeError(_t("err_fetch_damaged").format(name=path.name))
 
 
 def llama() -> Path:
     # v1.0.234 (E.18 of 7 December: the newest release held only
     # "nightly-tag.txt"): the newest release that has the builds
+    from modules import checked_fetch
+
     request = urllib.request.Request(RELEASES,
                                      headers={"User-Agent": "KaraokeTool"})
     with urllib.request.urlopen(request, timeout=60) as answer:
         releases = json.loads(answer.read().decode("utf-8"))
-    names = {}
+    names, sums = {}, {}
     for release in releases if isinstance(releases, list) else [releases]:
+        sums = {asset["name"]: str(asset.get("digest") or "")
+                for asset in release.get("assets") or []}
         names = {asset["name"]: asset["browser_download_url"]
                  for asset in release.get("assets") or []}
         if any("win" in name.lower() and "cu" in name.lower()
@@ -435,6 +510,11 @@ def llama() -> Path:
     for name in main[-1:] + runtime[-1:]:
         zipped = WORK / name
         fetch(names[name], zipped)
+        # v1.0.351: as GitHub has it
+        kind, _colon, want = sums.get(name, "").partition(":")
+        if kind == "sha256" and checked_fetch.sha_of(zipped) != want:
+            zipped.unlink()
+            raise RuntimeError(_t("err_fetch_damaged").format(name=name))
         with zipfile.ZipFile(zipped) as archive:
             archive.extractall(folder)
         zipped.unlink()
@@ -548,9 +628,14 @@ def part_language(item: dict):
         {"role": "system", "content":
          "Answer only with the two-letter ISO 639-1 code."},
         {"role": "user", "content":
-         f"Song: {item['artist']} - {item['title']}\nSome words of it: "
-         f"{item['text']}\nIn which language is this song sung?"}], 3)
-    code = re.sub(r"[^a-z]", "", reply)[:2]
+         f"Song: {item['artist']} - {item['title']}\nIts words: "
+         f"{item['text']}\nIn which language is this song sung? Leave out "
+         "sounds that are no words (la la, oya lele). Sung in more than one "
+         "language: the one most of it is in."}], 6)
+    # v1.0.351 (29 December: the first two letters of nonsense became
+    # languages, "olandstal" "ol"): the whole answer, the program knows
+    # which codes there are
+    code = reply.strip().strip(".\"'`")
     truth = item.get("truth") or ""
     return (code == truth if truth else None), code
 
@@ -766,7 +851,8 @@ def song_texts(songs: list) -> dict:
     for item in songs:
         if time.monotonic() - began > TEXTS_S:
             break
-        phase(f"song {item.get('name') or ''}"[:80])
+        phase(_t("llm_phase_song").format(
+            song=item.get("name") or "")[:80])
         try:
             out.append({"id": item.get("id", ""), "text": song_text(item)})
         except Exception as exc:  # noqa: BLE001 - one song, said back
@@ -822,6 +908,29 @@ def garbled(word: str, offered, line: str = "") -> bool:
                 not any(ord(other) > 0x24F and other.isalpha()
                         for other in seen):
             return True
+    # v1.0.351: a word that looks neither like what was read nor like the
+    # lyrics' word
+    offered = [_plain(str(o)) for o in offered or [] if _plain(str(o))]
+    return len(offered) > 1 and len(word) > 5 and all(
+        difflib.SequenceMatcher(None, _plain(word), one).ratio() < FAR
+        for one in offered)
+
+
+#: v1.0.351: less alike than this a word has nothing to do with another.
+FAR = 0.3
+
+
+def healthy() -> bool:
+    """v1.0.351: does the model answer in words at all?"""
+    for word in ("karaoke", "microphone"):
+        try:
+            said, _spent = ask([{"role": "user", "content":
+                                 "Repeat this word, nothing else: " + word}],
+                               10)
+        except (OSError, ValueError, KeyError, ModelGone):
+            continue
+        if word in said:
+            return True
     return False
 
 
@@ -833,6 +942,11 @@ def start_anew() -> bool:
     GARBLED["again"] += 1
     GARBLED["row"] = 0
     return bool(RESTART[0]())
+
+
+#: v1.0.344: one word takes seconds; three times this without an answer is
+#: well within the quarter of an hour after which the helper stops a round.
+WORD_WAIT_S = 120.0
 
 
 def neutral_choice(item: dict) -> str:
@@ -857,9 +971,14 @@ def neutral_choice(item: dict) -> str:
          "A karaoke line was read from the screen by OCR (text "
          "recognition), which makes mistakes. Give the word of the "
          "original song in its place. Answer with that one word only."},
-        {"role": "user", "content": "\n".join(told)}], 10, lower=False)
+        {"role": "user", "content": "\n".join(told)}], 10, lower=False,
+        wait_s=WORD_WAIT_S)
     word = reply.split()[0].strip("\"'.,!?;:") if reply.split() else ""
-    return next((o for o in options if _plain(o) == _plain(word)), word)
+    # v1.0.352 ("side" said, "S?ide" taken): what it says, letter for
+    # letter, before what only sounds the same
+    same = [o for o in options if _plain(o) == _plain(word)]
+    return next((o for o in same if o.lower() == word.lower()),
+                next((o for o in same if "?" not in o), word))
 
 
 def rules_trial(items: list) -> dict:
@@ -908,6 +1027,10 @@ def _lyric_of(word: dict) -> str:
 GROUPS = ("none", "same", "differ")
 
 
+#: v1.0.351: how often a word is asked that got no usable answer.
+TRIES = 2
+
+
 def group_of(word: dict) -> str:
     """``none``: no lyrics; ``same``: what was read is the lyrics' word;
     ``differ``: they differ."""
@@ -949,6 +1072,7 @@ def _earlier(target: Path) -> dict:
     given = {key: one for key, one in given.items() if key not in wrong}
     asked -= wrong
     return {"answers": given, "asked": asked,
+            "tries": dict(answer.get("tries") or {}),
             "partial": bool(answer.get("partial"))}
 
 
@@ -1100,6 +1224,9 @@ def open_words(task: dict) -> dict:
         mine = {}
     tag = "-".join(sorted(groups))
     group_index = _index_read(answered, tag) if groups else {}
+    # v1.0.351: groups that go together now were asked each alone before
+    alone = [_index_read(answered, group) for group in sorted(groups)] \
+        if len(groups) > 1 else []
     try:
         group_mine = {key: value for key, value in json.loads(_index_own(
             answered, tag).read_text(encoding="utf-8")).items()
@@ -1116,6 +1243,9 @@ def open_words(task: dict) -> dict:
             return True
         if groups and stamp is not None and \
                 (group_index.get(path.name) or [None])[0] == stamp:
+            return True
+        if alone and stamp is not None and all(
+                (one.get(path.name) or [None])[0] == stamp for one in alone):
             return True
         if not groups and _answered(path, target) and \
                 not _earlier(target).get("partial"):
@@ -1208,6 +1338,11 @@ def open_words(task: dict) -> dict:
 
         asked_at = time.monotonic()
         said = side_by_side(choose, asked)
+        # v1.0.344 (28 December: three questions of five minutes without an
+        # answer, then the rest of the run lost): silent - the model anew,
+        # this file again
+        if SILENT["n"] and start_anew():
+            said = side_by_side(choose, asked)
         # v1.0.340: no words any more - the model anew, this file again
         odd = sum(kind == "garbled" for _choice, kind in said)
         GARBLED["all"] += odd
@@ -1226,6 +1361,7 @@ def open_words(task: dict) -> dict:
                 # v1.0.269: with the version of C.16 that gave it
                 chosen[str(word.get("id"))] = {"choice": choice, "by": "llm",
                                                "kind": kind,
+                                               "model": ASKED["model"],
                                                "v": SUBVERSION}
                 counts[f"open_{kind}"] = counts.get(f"open_{kind}", 0) + 1
         # v1.0.326: a server that fell away - what it did not answer is
@@ -1239,18 +1375,26 @@ def open_words(task: dict) -> dict:
         counts["open_chosen"] += len(chosen)
         # v1.0.302: what is asked now (with what was asked before); a file
         # with words of other groups still open is "partial"
-        now_asked = set(before.get("asked", set())) | \
-            {str(word.get("id")) for word, (_choice, kind) in
-             zip(asked, said) if kind != "garbled"}
-        if not groups:
-            now_asked |= ids - {str(word.get("id")) for word, (_choice, kind)
-                                in zip(asked, said) if kind == "garbled"}
+        # v1.0.351 (28 December: the same 15 words 55 times in a night): a
+        # word without a usable answer is asked :data:`TRIES` times
+        tries = dict(before.get("tries") or {})
+        open_still = set()
+        for word, (_choice, kind) in zip(asked, said):
+            word_id = str(word.get("id"))
+            if kind == "garbled":
+                tries[word_id] = int(tries.get(word_id) or 0) + 1
+                if tries[word_id] < TRIES:
+                    open_still.add(word_id)
+        now_asked = set(before.get("asked", set())) | (
+            {str(word.get("id")) for word in asked} if groups else ids)
+        now_asked -= open_still
         whole = ids <= now_asked
-        settled = not any(kind == "garbled" for _choice, kind in said)
+        settled = not open_still
         try:
             spare = target.with_suffix(".tmp")
             spare.write_text(json.dumps({"answers": chosen, "v": MARKED,
                                          "asked": sorted(now_asked),
+                                         "tries": tries,
                                          "partial": not whole},
                                         ensure_ascii=False), encoding="utf-8")
             spare.replace(target)
@@ -1348,6 +1492,7 @@ def main() -> dict:
         if CPU["on"]:
             layers = ("0",)
         out["model"], out["card_gb"] = name, round(gb, 1)
+        ASKED["model"] = name
         phase(_t("llm_phase_model"))
         model, out["model_cached"] = cached_models(resolve_all(url))
         try:
@@ -1411,6 +1556,10 @@ def main() -> dict:
                                " / ".join(said[-3:])[:300])
         out["gpu_loaded"] = gpu()
         out["start_s"] = round(time.perf_counter() - began)
+        out["damaged"] = list(DAMAGED)
+        if not healthy():
+            look_again(model)
+            raise RuntimeError(_t("err_model_nonsense").format(model=name))
         same_right = base_right = told = 0
         lang_right = lang_told = 0
         times = []
@@ -1474,6 +1623,7 @@ if __name__ == "__main__":
     try:
         result = main()
     except Exception as exc:  # noqa: BLE001 - said back
-        result = {"error": f"{type(exc).__name__}: {exc}"[:500]}
+        result = {"error": f"{type(exc).__name__}: {exc}"[:500],
+                  "damaged": list(DAMAGED)}
     print("RESULT" + json.dumps(result))
     sys.exit(0)

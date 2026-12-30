@@ -470,6 +470,27 @@ def differing(read: Sequence[str], lyric: Sequence[str]
     return out
 
 
+def alike(read: Sequence[str], lyric: Sequence[str]) -> set[int]:
+    """v1.0.347: the indexes in ``read`` of the words the lyrics have in
+    that very place. (What :func:`differing` leaves out is not alike yet:
+    "whllte" stood proven on one in twenty discs, because another site had
+    nothing there.)"""
+    from difflib import SequenceMatcher
+
+    keep = [(index, word.replace("'", "")) for index, word in
+            enumerate(read) if word.replace("'", "")]
+    other = [word.replace("'", "") for word in lyric if word.replace("'", "")]
+    out = set()
+    for op, a0, a1, b0, b1 in SequenceMatcher(
+            None, [w for _i, w in keep], other,
+            autojunk=False).get_opcodes():
+        if op == "equal" or op == "replace" and a1 - a0 == b1 - b0:
+            out |= {keep[a0 + k][0] for k in range(a1 - a0)
+                    if op == "equal" or
+                    same_spelling(keep[a0 + k][1], other[b0 + k])}
+    return out
+
+
 def short_of(read: str, lyric: str) -> bool:
     """Is ``read`` the lyrics' word ``lyric`` with a letter or two lost?
     Both plain (:func:`plain`)."""

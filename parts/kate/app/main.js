@@ -328,7 +328,7 @@ async function look() {
     const [mine, theirs] = [parts(app.getVersion()), parts(found.version)];
     const at = theirs.findIndex((number, place) => number !== (mine[place] || 0));
     newer = at >= 0 && theirs[at] > (mine[at] || 0) ? found : null;
-    return newer && {version: newer.version};
+    return {version: newer?.version || ''};
 }
 
 /** Fetches the new one, sees that it is whole, and lets it take over.
@@ -340,7 +340,9 @@ async function renew() {
     const folder = path.join(DATA, 'new');
     await fs.rm(folder, {recursive: true, force: true});
     await fs.mkdir(folder, {recursive: true});
-    const file = path.join(folder, 'Kate-Setup.exe');
+    // (a program only by name once it is whole: a virus scanner holds an
+    // .exe that is still being written)
+    const file = path.join(folder, 'Kate-Setup.ex_'), program = path.join(folder, 'Kate-Setup.exe');
     const sum = createHash('sha256');
     const out = await fs.open(file, 'w');
     try {
@@ -365,7 +367,8 @@ async function renew() {
     if (playing) {
         return false;                       // somebody began to sing
     }
-    spawn(file, ['/S', '/again'], {detached: true, stdio: 'ignore'}).unref();
+    await fs.rename(file, program);
+    spawn(program, ['/S', '/again'], {detached: true, stdio: 'ignore'}).unref();
     leaving = true;
     app.quit();
     return true;
@@ -402,7 +405,7 @@ function answers() {
     hear('playing', (on, busy) => { playing = Boolean(on); awake(Boolean(on || busy)); });
     hear('full', () => { stage?.setFullScreen(!stage.isFullScreen()); });
     hear('small', () => { stage?.setFullScreen(false); });
-    hear('look', () => look().catch(() => newer && {version: newer.version}));
+    hear('look', () => look().catch(() => ({failed: true})));
     hear('renew', renew);
 }
 
@@ -410,6 +413,7 @@ function answers() {
 
 if (process.argv.includes('--leave')) {
     // the program is being taken away: this player is no player any more
+    app.disableHardwareAcceleration();
     app.whenReady().then(async () => {
         if (getKey()) {
             await toSite({a: 'leave'}, {body: '{}', wait: 8000}).catch(() => {});
@@ -430,8 +434,8 @@ if (process.argv.includes('--leave')) {
         Menu.setApplicationMenu(null);
         protocol.handle('kate', (request) => answer(request).catch((wrong) => said({error: String(wrong.message).slice(0, 200)}, 503)));
         session.defaultSession.setSpellCheckerEnabled(false);       // it fetches word lists elsewhere
-        session.defaultSession.setPermissionRequestHandler((_contents, what, done) => done(what === 'fullscreen'));
-        session.defaultSession.setPermissionCheckHandler((_contents, what) => what === 'fullscreen' || what === 'media');
+        session.defaultSession.setPermissionRequestHandler((_contents, what, done) => done(what === 'fullscreen' || what === 'speaker-selection'));
+        session.defaultSession.setPermissionCheckHandler((_contents, what) => ['fullscreen', 'media', 'speaker-selection'].includes(what));
         let told = 0;
         depot = new Depot({home: DATA, ask: askSite, media: (values) => toSite({a: 'media', ...values}, {wait: 120000}), changed: (small) => {
             if (!small || Date.now() - told > 250) {

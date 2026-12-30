@@ -110,6 +110,8 @@ NOT_READ = {"translations.py", "test_language_guard.py",
 #: Per file, the Dutch words that stand in a string literal and are
 #: content or a stored id, not text a person reads.
 CONTENT = {
+    # v1.0.365: articles and "part" in titles, a column of the toplists
+    "modules/song_names.py": {"het", "een", "deel", "titel"},
     # Dutch number words and subtitle phrases the hallucination filter
     # and the number reader recognise - vocabulary, not text.
     "modules/cluster.py": {"duizend", "een", "honderd",

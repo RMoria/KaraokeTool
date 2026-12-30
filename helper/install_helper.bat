@@ -12,7 +12,7 @@ rem v1.0.24: the shortcut starts the helper without a console, in its
 rem window from the first moment (pythonw, helper.py --start); what the
 rem helper installed itself is written down, for "Helper verwijderen",
 rem which install_helper.bat /remove does as well).
-set "HELPER_VERSION=1.0.338"
+set "HELPER_VERSION=1.0.365"
 rem
 rem By hand: run this from the share, e.g.
 rem   \\10.0.0.18\Tools\KaraokeTool\helper\install_helper.bat
@@ -396,7 +396,8 @@ rem compares them; the program keeps using the one above until that says.
 rem v1.0.150 (E.13): PARSeq, built otherwise than rapid; v1.0.152 the standard reader
 rem v1.0.152: Windows' own reader (v1.0.150) went again: it read 16 of 173 words
 "%VENV%\Scripts\python.exe" -m pip show winocr >nul 2>nul && "%VENV%\Scripts\python.exe" -m pip uninstall -y winocr >nul 2>nul
-"%VENV%\Scripts\python.exe" -c "import onnxtr" >nul 2>nul || %TEE% "%VENV%\Scripts\python.exe" -m pip install "onnxtr[cpu]" || call :say Note: PARSeq could not be installed; this helper does not take part in E.13.
+rem v1.0.344 (28 December: a fresh install took onnxtr 0.10 with huggingface-hub 2, and WhisperX and transformers no longer loaded): with a hub they can use
+"%VENV%\Scripts\python.exe" -c "import onnxtr; from importlib.metadata import version as v; raise SystemExit(v('huggingface-hub') >= '1')" >nul 2>nul || %TEE% "%VENV%\Scripts\python.exe" -m pip install "onnxtr[cpu]" "huggingface-hub<1.0" || call :say Note: PARSeq could not be installed; this helper does not take part in E.13.
 rem v1.0.216 (the owner, 3 December: the text readers of K.6 on the card;
 rem measured on Pav's GTX 1650 2.25x as fast with these versions): with a card
 rem the readers' onnxruntime is the one of the card (it works without too);

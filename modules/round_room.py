@@ -50,6 +50,8 @@ OUT_MB, OUT_S = 300.0, 4.0
 ASKED_LOW, ASKED_OUT = 2.0, 2.5
 #: A round that holds less gives nothing back.
 HOLDS_MB = 300.0
+#: v1.0.364: C.23, a task of the storage that holds a model.
+QWEN_CLASS, QWEN_MB = "storage:qwen_voices", 6000.0
 LOOK_S = 4.0
 #: A lane that wrote nothing for so long is gone.
 GONE_S = 15 * 60.0
@@ -91,9 +93,9 @@ def is_model(job: dict) -> bool:
 
 
 def small_task(job: dict) -> bool:
-    from .work_queue import own_task
+    from .work_queue import job_class, own_task
 
-    return own_task(job)
+    return own_task(job) and job_class(job) != QWEN_CLASS
 
 
 def need_mb(job: dict, peaks: dict | None) -> float:
@@ -102,6 +104,8 @@ def need_mb(job: dict, peaks: dict | None) -> float:
 
     if is_model(job):
         return BIG_MODEL_MB if "35B" in str(job.get("label")) else MODEL_MB
+    if job_class(job) == QWEN_CLASS:
+        return QWEN_MB
     known = class_peak(peaks or {}, job_class(job))
     if known:
         return float(known)

@@ -265,7 +265,9 @@ def stem_of(path) -> str:
 
 def names_of(path) -> tuple[str, str]:
     """Artist and title from the name of the file."""
-    stem = _TWIN.sub("", stem_of(path))
+    from .filesystem import without_pictures
+
+    stem = without_pictures(_TWIN.sub("", stem_of(path)))
     pieces = [piece.strip() for piece in stem.split(" - ") if piece.strip()]
     if len(pieces) > 2 and _CODE.match(pieces[0]):
         pieces = pieces[1:]                  # a disc number in front
@@ -540,6 +542,26 @@ def cleaned_titles(config_dir) -> dict:
     return _TITLES["map"]
 
 
+#: v1.0.365: ``{key of a spelling: [artist, title]}`` of the songs whose
+#: real name C.24 found (:mod:`modules.song_names`).
+REAL_NAMES = "echte_namen_gegeven.json"
+_REAL: dict = {}
+
+
+def real_names(config_dir) -> dict:
+    path = Path(config_dir) / REAL_NAMES
+    try:
+        stamp = (str(path), path.stat().st_mtime)
+        if _REAL.get("_at") != stamp:
+            found = json.loads(path.read_text(encoding="utf-8"))
+            _REAL.clear()
+            _REAL.update({"_at": stamp, "map": found if isinstance(
+                found, dict) else {}})
+        return _REAL["map"]
+    except (OSError, ValueError):
+        return {}
+
+
 def put(db, rows: list[list]) -> set:
     """Files ``[path, size, mtime, sound, timing]`` in; the songs
     touched. What is new or changed of kind is an event."""
@@ -561,6 +583,11 @@ def put(db, rows: list[list]) -> set:
         clean = cleaned_titles(_config_dir()).get(key)
         if clean and clean != title:
             title = clean
+            key = key_of(artist, title)
+        # v1.0.365: a spelling of a song that has its real name (C.24)
+        real_name = real_names(_config_dir()).get(key)
+        if real_name:
+            artist, title = real_name
             key = key_of(artist, title)
         # v1.0.239: an orchestra version, and a name looked over as turned
         band = band_key(key)

@@ -4,6 +4,7 @@ address), all kinds together - KaraFun first, then USDB (K.15), carnival
 from __future__ import annotations
 
 import inspect
+import time
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ if str(ROOT) not in sys.path:
 def test_one_count_per_address_with_the_order(tmp_path) -> None:
     from modules import download_route as dr
 
-    now = 1_800_000_000.0
+    now = time.mktime((2027, 1, 15, 2, 30, 0, 0, 0, -1))
     assert dr.YOUTUBE_A_DAY == 450
     assert dr.youtube_room(tmp_path, "1.2.3.4", "karafun", now) == 450
     assert dr.youtube_room(tmp_path, "1.2.3.4", "usdb", now) == 350
@@ -33,7 +34,7 @@ def test_one_count_per_address_with_the_order(tmp_path) -> None:
     assert dr.used_today(tmp_path, "1.2.3.4", now + 86400) == 0
 
 
-def test_a_full_address_counts_as_refused(tmp_path) -> None:
+def test_a_full_address_gets_no_more(tmp_path) -> None:
     from modules import download_route as dr
 
     now = 1_800_000_000.0
@@ -41,7 +42,6 @@ def test_a_full_address_counts_as_refused(tmp_path) -> None:
     assert "1.2.3.4" not in dr.full_ips(tmp_path, now)
     assert dr.youtube_take(tmp_path, "karafun", "1.2.3.4", now)
     assert "1.2.3.4" in dr.full_ips(tmp_path, now)
-    assert "1.2.3.4" in dr.blocked(tmp_path, dr.YOUTUBE, now)
     assert not dr.youtube_take(tmp_path, "karafun", "1.2.3.4", now)
 
 
@@ -64,7 +64,8 @@ def test_own_address_asked_once_an_hour() -> None:
 def test_every_download_counts() -> None:
     from modules import download_route as dr
 
-    source = inspect.getsource(dr.elsewhere)
+    source = inspect.getsource(dr._Away).replace("self.config_dir",
+                                                 "config_dir")
     assert "full_ips(config_dir)" in source and "youtube_used(" in source
     try:
         from private import karafun_download as kd
@@ -74,9 +75,9 @@ def test_every_download_counts() -> None:
         return
     assert 'youtube_take(config_dir, "karafun"' in inspect.getsource(
         kd.round_once)
-    assert 'youtube_take(config_dir, "carnaval")' in inspect.getsource(
+    assert 'youtube_take(config_dir, "carnaval",' in inspect.getsource(
         carnaval_youtube.run)
-    assert 'youtube_take(config_dir, "other")' in inspect.getsource(
+    assert 'youtube_take(config_dir, "other",' in inspect.getsource(
         nl_karaoke.run)
-    assert 'youtube_take(config_dir, "usdb")' in inspect.getsource(
+    assert 'config_dir, "usdb", cancelled=cancelled)' in inspect.getsource(
         usdb_download.run)

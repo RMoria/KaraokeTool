@@ -26,6 +26,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -451,11 +452,20 @@ _LEVEL_LINE = ("WARNING", "ERROR", "CRITICAL")
 def _forward(process: subprocess.Popen, say: Callable[[str], None],
              heard: list | None = None,
              clock: Callable[[], float] = time.monotonic) -> None:
+    stacks = None
     for line in process.stdout or ():
         text = line.rstrip()
         if heard is not None:
             heard[0] = clock()
-        if text:
+        # v1.0.344 (the owner, 28 December: strange lines in Pav's log): the
+        # stacks of a round that hangs go into a file of their own
+        if text == t("log_round_stacks"):
+            stacks = _stacks_file()
+            if stacks is not None:
+                logger.warning(t("log_round_stacks_in"), stacks)
+        if text and stacks is not None:
+            _add_line(stacks, text)
+        elif text:
             say(text)
             if text.startswith(_LEVEL_LINE) or \
                     any(mark in text for mark in _ERROR_LINE):
@@ -464,7 +474,58 @@ def _forward(process: subprocess.Popen, say: Callable[[str], None],
                 logger.debug(t("log_round_line"), text[:500])
 
 
+#: v1.0.344: where every thread of a hanging round was.
+STACKS_FILE, STACKS_MOST = "hung_rounds.log", 500_000
+
+
+def _stacks_file() -> Path | None:
+    """Beside the log this process writes; begun anew when it got long."""
+    for handler in logging.getLogger().handlers + logger.handlers:
+        where = getattr(handler, "baseFilename", "")
+        if where:
+            path = Path(where).with_name(STACKS_FILE)
+            try:
+                if path.is_file() and path.stat().st_size > STACKS_MOST:
+                    path.unlink()
+            except OSError:
+                pass
+            _add_line(path, time.strftime("== %Y-%m-%d %H:%M:%S"))
+            return path
+    return None
+
+
+def _add_line(path: Path, text: str) -> None:
+    try:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+    except OSError:
+        pass
+
+
+def _was_at(here: Path) -> str:
+    """What the script of a round last said it was doing."""
+    from . import helper_script
+
+    try:
+        return str(json.loads(helper_script.phase_path(here).read_text(
+            encoding="utf-8")).get("text") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def timed(line: str) -> str:
+    """v1.0.352 (the owner, 29 December: the time before every message, not
+    before some): a line of a round with the time and the lane, as the
+    helper's own."""
+    if re.match(r"\d\d:\d\d|\d{4}-\d\d-\d\d", line):
+        return line
+    lane = os.environ.get("KT_LANE", "")
+    return " ".join(part for part in (
+        time.strftime("%H:%M:%S"), f"[{lane}]" if lane else "", line) if part)
+
+
 def _say_line(line: str) -> None:
+    line = timed(line)
     if sys.stdout is not None:
         try:
             print(line, flush=True)
@@ -639,6 +700,9 @@ def run_round(job: dict, queue_root: Path, stop: Callable[[], bool],
         else:
             logger.warning(t("log_round_stalled"), job.get("label", ""),
                            minutes)
+            at = _was_at(here)
+            if at:
+                logger.warning(t("log_round_was_at"), at)
             why = t("err_round_stalled").format(minutes=minutes)
         return {"failed": why, "release": True, "too_long": True,
                 "stalled": stalled}

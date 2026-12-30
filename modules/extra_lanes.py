@@ -44,7 +44,7 @@ CARD_BUSY = 40.0
 MIN_FREE_MB = 2500.0
 LOW_FREE_MB = 1200.0
 #: Kinds of rounds known to leave the processor waiting.
-LIGHT_DEFAULT = frozenset({"cdg:finish", "cdg:read", "vid:finish",
+LIGHT_DEFAULT = frozenset({"names", "cdg:finish", "cdg:read", "vid:finish",
                            # v1.0.292 (16 December: Pav's main lane was kept
                            # for C.16, the listing of the storage waited
                            # and the program listed it itself - the window
@@ -135,28 +135,13 @@ def decide(samples: Sequence[dict], extras: int, light_waiting: int,
     return 0
 
 
-def light_waiting(jobs_folder: Path, light: set[str],
-                  most: int = 400, accept=None) -> int:
-    """How many light rounds wait in the queue (at most ``most`` read);
-    v1.0.113: only those ``accept(job)`` lets this computer take (4
-    November: Pav kept three extra lanes waiting for rounds meant for
-    other computers)."""
-    count = 0
-    try:
-        for number, path in enumerate(Path(jobs_folder).glob("*.json")):
-            if number >= most:
-                break
-            try:
-                job = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            job = job.get("job", job) if isinstance(job, dict) else {}
-            if str(job.get("class") or job.get("kind") or "") in light \
-                    and (accept is None or accept(job)):
-                count += 1
-    except OSError:
-        return 0
-    return count
+def light_waiting(jobs, light: set[str], accept=None) -> int:
+    """How many light rounds are in ``jobs`` (what waits); v1.0.113: only
+    those ``accept(job)`` lets this computer take (4 November: Pav kept
+    three extra lanes waiting for rounds meant for other computers)."""
+    return sum(1 for job in jobs if isinstance(job, dict) and
+               str(job.get("class") or job.get("kind") or "") in light and
+               (accept is None or accept(job)))
 
 
 def taker(workers: Path, host: str):
@@ -257,33 +242,3 @@ def net_lane(samples: Sequence[dict], extras: int, waiting: int,
         return False
     cards = [float(s["gpu"]) for s in recent if s.get("gpu") is not None]
     return not (cards and statistics.mean(cards) >= CARD_BUSY)
-
-
-def claimed_by(claimed: Path, host: str, classes=ONE_AT_A_TIME,
-               but: str = "") -> bool:
-    """v1.0.278 (14 December: Pav did two lyrics rounds at once - both
-    extra lanes claimed before either said so in its status): a round of
-    ``classes`` claimed by a lane of ``host`` (not ``but``), by the
-    claims themselves."""
-    try:
-        owners = list(Path(claimed).glob("*.owner"))
-    except OSError:
-        return False
-    for path in owners:
-        try:
-            owner = path.read_text(encoding="utf-8").strip()
-        except OSError:
-            continue
-        lane = owner.split()[0] if owner else ""
-        if not lane.lower().startswith(host.lower() + "-") or \
-                (but and lane.lower() == but.lower()):
-            continue
-        try:
-            job = json.loads(path.with_suffix(".json").read_text(
-                encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        job = job.get("job", job) if isinstance(job, dict) else {}
-        if str(job.get("class") or job.get("kind") or "") in classes:
-            return True
-    return False

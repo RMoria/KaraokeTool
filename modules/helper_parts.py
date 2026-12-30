@@ -156,6 +156,14 @@ def check(shares=None, **_given) -> dict:
             except Exception as exc:  # noqa: BLE001 - said in the table
                 parts[name] = {"ok": False,
                                "why": clean(f"{type(exc).__name__}: {exc}")}
+        # v1.0.344: the forced aligner was never tried here
+        from . import helper_health, word_alignment
+
+        trouble = helper_health.probe_aligner() \
+            if word_alignment.is_available() else None
+        parts["whisperx"] = {"ok": None, "why": t("m17_not_installed")} \
+            if not word_alignment.is_available() else \
+            {"ok": trouble is None, "why": clean(trouble)}
         for name, (folder, module) in SIDES.items():
             try:
                 parts[name] = _side(name, folder, module, work)

@@ -11,7 +11,9 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +30,29 @@ logger = logging.getLogger(__name__)
 #: purely a whitelist extension.
 SUPPORTED_EXTENSIONS: tuple[str, ...] = (".wav", ".mp3", ".m4a", ".flac",
                                         ".ogg", ".aac")
+
+
+#: Signs that belong to a name: "98°".
+_NAME_SIGNS = "\u00b0\u00a9\u00ae\u2122"
+_HASHTAGS = re.compile(r"(?<=[^\s\u2013\u2014-])(?:\s+#(?:[^\W\d]\w*)?)+\s*$")
+
+
+def without_pictures(text: str) -> str:
+    """v1.0.353 (the owner: "take things like a banana picture out of the titles and
+    artists"): a name without pictures, notes and the hashtags behind it;
+    a backtick typed for an apostrophe is one. A name of nothing else
+    stays."""
+    name = str(text or "")
+    out = "".join(
+        "" if ch not in _NAME_SIGNS and (
+            unicodedata.category(ch) == "So" or
+            "\U0001f3fb" <= ch <= "\U0001f3ff" or
+            ch in "\u200d\ufe0e\ufe0f\u20e3") else ch for ch in name)
+    out = re.sub(r"(?<=\w)[`\u00b4](?=\w)", "'", out)
+    if out != name:
+        out = re.sub(r"\s+", " ", out)
+    out = _HASHTAGS.sub("", out).strip()
+    return out if re.search(r"\w", out) else name.strip()
 
 
 def safe_name(text: str) -> str:

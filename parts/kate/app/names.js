@@ -14,6 +14,12 @@ export function nameKey(artist, title) {
     return `${plain(artist)}|${plain(title)}`;
 }
 
+/** The key of one of its versions: with the singer of the record
+ *  (``voice`` 1), him softly (2) or without (0). */
+export function versionKey(song) {
+    return nameKey(song.artist, song.title) + ['', '|sung', '|soft'][Number(song.voice) || 0];
+}
+
 /** The song a file is, by its name: "Artist - Title.mp4"; without what
  *  makers put behind it. */
 export function songOfFile(name) {

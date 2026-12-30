@@ -22,6 +22,8 @@ NAS='@NAS@'
 NAS_USER='@NAS_USER@'
 DATA='@DATA@'
 STORE='@STORE@'
+# what the program signs the files of Kate's site with (the open half)
+KATE_KEY='@KATE_KEY@'
 PHP_MIN=81
 
 KEEP=/usr/local/share/kt_relay
@@ -83,6 +85,8 @@ if [ "$MODE" = apply ] && [ -f "$HERE/index.php" ]; then
     if [ -f "$HERE/kate/index.php" ]; then
         command rm -rf "$KEEP/kate"
         cp -rp "$HERE/kate" "$KEEP/kate"
+        # what the program made before this moment is older than these files
+        date +%s > "$KEEP/kate_site.number"
     fi
     chmod 700 "$SELF"
     chmod 600 "$KEEP/config.php" 2>/dev/null
@@ -360,6 +364,110 @@ exit 0"
         fi
     else
         ok "@relay_sh_68@"
+    fi
+    # v1.0.342: a new version of the site puts itself in (the owner: "niet
+    # voor iedere Kate update opnieuw iets doen op de server"). The program
+    # leaves it at the site, signed; root's job looks at the signature and
+    # the files, puts them in, and puts the old ones back when Kate does
+    # not answer after that.
+    UPDATER=/usr/local/sbin/kt_kate_site.sh
+    if [ "$(echo "$IBAY" | tr 'A-Z' 'a-z')" = primary ]; then KATE_PAGE="$WEBSUB"; else KATE_PAGE="$IBAY/$WEBSUB"; fi
+    WANT_UPDATER="#!/bin/bash
+# KaraokeTool: puts a new version of Kate's site in (made by kt_server_setup.sh)
+WEB='$WEB'
+KEEP='$KEEP'
+KATE_DB='$KATE_DB'
+PHPCMD='$PHPCMD'
+URL='https://localhost/$KATE_PAGE'
+$(cat <<'EOS'
+export PATH=/sbin/e-smith:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+[ -e "$KATE_DB/site.tgz" ] || exit 0
+exec 9>/run/kt_kate_site.lock
+flock -n 9 || exit 0
+W="$(mktemp -d /root/.kt_kate.XXXXXX)" || exit 1
+trap 'command rm -rf "$W"' EXIT
+# the web user's folder is read and written as the web user: what it points
+# to can never be a file of root
+as_www="runuser -u www --"
+say() {
+    printf '%s\n' "$1" | $as_www tee "$KATE_DB/site_said" >/dev/null
+    echo "$(date '+%F %T') Kate: $1" >> /var/log/kt_relay_setup.log
+}
+$as_www head -c 30000000 "$KATE_DB/site.tgz" > "$W/site.tgz"
+$as_www head -c 4096 "$KATE_DB/site.sig" > "$W/site.sig"
+$as_www rm -f "$KATE_DB/site.tgz" "$KATE_DB/site.sig"
+if ! openssl dgst -sha256 -verify "$KEEP/kate_site.pem" -signature "$W/site.sig" "$W/site.tgz" >/dev/null 2>&1; then
+    say "no signature"; exit 1
+fi
+mkdir "$W/new" "$W/old"
+if ! tar -xzf "$W/site.tgz" -C "$W/new" --no-same-owner --no-same-permissions 2>/dev/null ||
+        [ -n "$(find "$W/new" ! -type f ! -type d)" ] || [ ! -f "$W/new/kate/index.php" ] || [ ! -f "$W/new/index.php" ]; then
+    say "no files"; exit 1
+fi
+NUMBER="$(tr -dc 0-9 < "$W/new/number" | head -c 12)"
+if [ "${NUMBER:-0}" -le "$(cat "$KEEP/kate_site.number" 2>/dev/null || echo 0)" ]; then
+    say "no newer"; exit 1
+fi
+while read -r file; do
+    if ! "$PHPCMD" -l "$file" >/dev/null 2>&1; then say "no php"; exit 1; fi
+done < <(find "$W/new" -name '*.php')
+cp -rp "$KEEP/kate" "$KEEP/index.php" "$W/old/"
+put() {
+    command rm -rf "$KEEP/kate" "$WEB/kate.new" "$WEB/kate.old"
+    cp -r "$1/kate" "$KEEP/kate"
+    cp "$1/index.php" "$KEEP/index.php"
+    cp -r "$1/kate" "$WEB/kate.new"
+    cp "$1/index.php" "$WEB/index.new"
+    chown -R admin:www "$WEB/kate.new" "$WEB/index.new"
+    find "$WEB/kate.new" -type d -exec chmod 2750 {} +
+    find "$WEB/kate.new" -type f -exec chmod 0640 {} +
+    chmod 0640 "$WEB/index.new"
+    [ -d "$WEB/kate" ] && mv "$WEB/kate" "$WEB/kate.old"
+    mv "$WEB/kate.new" "$WEB/kate"
+    mv -f "$WEB/index.new" "$WEB/index.php"
+    command rm -rf "$WEB/kate.old"
+}
+answers() {
+    # a slow server with other work gets its time
+    for _ in 1 2 3 4; do
+        sleep 5
+        if curl -sk --max-time 60 "$URL/kate/index.php?a=me" | grep -q 'not coupled'; then
+            case "$(curl -sk --max-time 60 -o /dev/null -w '%{http_code}' "$URL/index.php")" in 200|404) return 0 ;; esac
+        fi
+    done
+    return 1
+}
+put "$W/new"
+if answers; then
+    echo "$NUMBER" > "$KEEP/kate_site.number"
+    say "ok"
+else
+    put "$W/old"
+    say "no answer"
+fi
+EOS
+)"
+    WANT_UPDATER_CRON="MAILTO=\"\"
+*/2 * * * * root $UPDATER"
+    if [ -z "$KATE_KEY" ]; then
+        bad "@relay_sh_69@"
+    elif [ "$(cat "$UPDATER" 2>/dev/null)" != "$WANT_UPDATER" ] || \
+            [ "$(cat "$KEEP/kate_site.pem" 2>/dev/null)" != "$KATE_KEY" ] || \
+            [ "$(cat /etc/cron.d/kt_kate_site 2>/dev/null)" != "$WANT_UPDATER_CRON" ] || \
+            [ "$(runuser -u www -- cat "$KATE_DB/updater" 2>/dev/null)" != "$(printf '%s' "$KATE_KEY" | sha256sum | cut -c1-16)" ]; then
+        if may; then
+            printf '%s\n' "$KATE_KEY" > "$KEEP/kate_site.pem"
+            printf '%s\n' "$WANT_UPDATER" > "$UPDATER"
+            chmod 700 "$UPDATER"
+            printf '%s\n' "$WANT_UPDATER_CRON" > /etc/cron.d/kt_kate_site
+            chmod 644 /etc/cron.d/kt_kate_site
+            printf '%s' "$KATE_KEY" | sha256sum | cut -c1-16 | runuser -u www -- tee "$KATE_DB/updater" >/dev/null
+            fix "@relay_sh_70@"
+        else
+            bad "@relay_sh_71@"
+        fi
+    else
+        ok "@relay_sh_72@"
     fi
 fi
 if [ "$CHANGED_IBAY" = 1 ]; then

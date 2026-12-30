@@ -202,12 +202,12 @@ def test_the_report_of_e32_with_statistics() -> None:
     songs, kept = _trial_set()
     heard = kept[songs[0]["name"]]
     lines = [" ".join(w[0] for w in line)
-             for line in s.lines_of(heard["whisper"])]
+             for line in s.lines_of(heard["whisper"], heard)]
     for song in songs[:6]:
         row = kept[song["name"]]
         row["llm"] = {"q35-9b": {way: [
             " ".join(w[0] for w in line)
-            for line in s.lines_of(row["whisper"])] for way in tr.ASKED}}
+            for line in s.lines_of(row["whisper"], row)] for way in tr.ASKED}}
     text = tr.report_text(songs, kept, ["q35-9b", "q35-35b"])
     assert "vote_chance" in text and "drop<" in text and "doubt<" in text
     assert "whisper + parakeet" in text and " .. " in text

@@ -30,7 +30,7 @@ from pathlib import Path
 
 FOLDER = "site_pace"
 #: The seconds between two questions of a location, at least and at most.
-LEAST_S = {"qqmusic": 3.0, "lrclib": 0.5}
+LEAST_S = {"qqmusic": 3.0, "lrclib": 0.5, "musicbrainz": 1.5}
 LEAST_OTHER_S = 1.0
 MOST_S = 60.0
 REFUSED = (403, 429, 500, 502, 503, 504)
@@ -91,9 +91,15 @@ def _change(site: str, work, sleep=time.sleep):
             try:
                 os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
                 break
-            except FileExistsError:
-                if time.time() - lock.stat().st_mtime > 4 * _LOCK_S or \
-                        time.monotonic() > until:
+            except (FileExistsError, PermissionError):
+                # v1.0.356 (29 December: three sat on one seat): the other
+                # let go just now - its file is gone, or Windows still has
+                # it - and that is no reason to go on without it
+                try:
+                    old = time.time() - lock.stat().st_mtime
+                except OSError:
+                    old = 0.0
+                if old > 4 * _LOCK_S or time.monotonic() > until:
                     break                       # left by one that died
                 sleep(0.05)
     except OSError:
@@ -103,7 +109,14 @@ def _change(site: str, work, sleep=time.sleep):
         answer = work(data)
         spare = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         spare.write_text(json.dumps(data), encoding="utf-8")
-        spare.replace(path)
+        for more in (True, True, True, False):
+            try:
+                spare.replace(path)
+                break
+            except PermissionError:         # one that looks has it open
+                if not more:
+                    raise
+                sleep(0.1)
         return answer
     except OSError:
         return None
@@ -112,6 +125,116 @@ def _change(site: str, work, sleep=time.sleep):
             lock.unlink()
         except OSError:
             pass
+
+
+# -- one at a time (v1.0.353) -----------------------------------------------
+#
+# The owner, 29 December: "when several helpers at one location try qqmusic a
+# timeout comes: only one that looks for lyrics per location". Ten lanes of
+# seven computers did then: per computer there was a limit, not per location.
+
+#: The one seat of this location (a file the pace's :func:`states` skips).
+SEAT = "places/seat"
+#: The rounds that sit on it; a sitter that says nothing this long is gone.
+SEAT_CLASSES = frozenset({"lyrics"})
+SEAT_S = 240.0
+SEAT_BEAT_S = 60.0
+#: After a round it is kept this long for the next one of that computer.
+SEAT_KEPT_S = 20.0
+_SEEN: dict = {}
+
+
+def _me() -> tuple[str, str]:
+    import socket
+
+    host = socket.gethostname() or "pc"
+    return host, f"{host}:{os.getpid()}"
+
+
+def _open(data: dict, now: float) -> bool:
+    host, who = _me()
+    return float(data.get("until") or 0) < now or data.get("who") == who or \
+        bool(data.get("kept") and data.get("host") == host)
+
+
+def seat_free(root: Path | None = None, now: float | None = None) -> bool:
+    """May a computer here begin on a round that asks the sites (looked at
+    once in a few seconds)?"""
+    now = time.time() if now is None else now
+    path = (Path(root) / FOLDER if root is not None else folder()) / \
+        f"{SEAT}.json"
+    seen = _SEEN.get(str(path))
+    if seen is None or not 0 <= now - seen[0] < 3.0:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        seen = _SEEN[str(path)] = (now, data if isinstance(data, dict)
+                                   else {})
+    return _open(seen[1], now)
+
+
+class Seat:
+    """``with Seat() as mine``: the sites are for this process alone while
+    it lasts; ``mine`` False: another has them. Within it a second one is
+    the same seat."""
+
+    held = 0
+
+    def __enter__(self) -> bool:
+        import threading
+
+        if Seat.held:
+            Seat.held += 1
+            self.mine = True
+            return True
+        for _attempt in range(5):
+            sat = self._sit()
+            if sat is not None:
+                break
+            time.sleep(0.5)
+        # (not to be written: nobody knows who sits there, so not this one)
+        self.mine = bool(sat)
+        if self.mine:
+            Seat.held = 1
+            self._over = threading.Event()
+
+            def beat(over=self._over) -> None:
+                while not over.wait(SEAT_BEAT_S):
+                    self._sit()
+
+            threading.Thread(target=beat, daemon=True,
+                             name="site_seat").start()
+        return self.mine
+
+    @staticmethod
+    def _sit():
+        host, who = _me()
+
+        def work(data: dict) -> bool:
+            now = time.time()
+            if not _open(data, now):
+                return False
+            data.clear()
+            data.update(host=host, who=who, until=now + SEAT_S)
+            return True
+
+        return _change(SEAT, work)
+
+    def __exit__(self, *_error) -> None:
+        if not self.mine:
+            return
+        Seat.held -= 1
+        if Seat.held:
+            return
+        self._over.set()
+        _host, who = _me()
+
+        def work(data: dict) -> None:
+            if data.get("who") == who:
+                data.update(kept=True, until=time.time() + SEAT_KEPT_S)
+
+        _change(SEAT, work)
 
 
 def least(site: str) -> float:

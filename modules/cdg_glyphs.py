@@ -282,6 +282,8 @@ _INSTRUCTION = re.compile(
 #: A word at the start of a line that says how the rest is done.
 _INSTRUCTION_WORD = re.compile(r"(?i)^\W*(?:speak|spoken|talk|rap|whisper)"
                                r"\w*\W*:\W*$|^\((?:spoken|speak|talk)\)$")
+#: Marks alone before a line: a count-in's arrows, a dash.
+_LEAD_MARK = re.compile(r"^[-\u2013\u2014>\u00bb\u25ba\u25b6\u2192]+$")
 #: Words that are no words of the song (sung, but ad-libs).
 ADLIBS = frozenset("oh ooh oooh ohh ah aah ahh yeah yeh yea hey ho la na "
                    "da do doo ba woo whoa wo uh huh mm mmm hmm ay ayy "
@@ -303,6 +305,12 @@ def _mark_line(line: dict, small: bool) -> None:
         return
     if words and _INSTRUCTION_WORD.match(words[0]["text"]):
         words[0]["kind"] = "instruction"
+    for word in words[:-1]:
+        # v1.0.353 (the owner, of twenty discs: "> > >" and "-" before a
+        # line are no use): the maker's marks that lead a line in
+        if not _LEAD_MARK.match(str(word["text"])):
+            break
+        word["kind"] = "instruction"
     stripped = text.strip()
     if small or (stripped.startswith("(") and stripped.endswith(")")):
         line["kind"] = "backing"

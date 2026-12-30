@@ -96,6 +96,7 @@ def test_new_discs_are_found_and_asked_for(tmp_path) -> None:
     (discs / "cdg_text" / "Old - One.json").write_text("{}")
     (discs / "New - Two.cdg").write_bytes(b"x")
     assert [d.name for d in cdg_watch.new_discs(discs)] == ["New - Two.cdg"]
+    cdg_watch.take_asked()              # (what an earlier test asked)
     cdg_watch.ask()
     cdg_watch.ask()
     assert cdg_watch.take_asked() == ["C.3"] and cdg_watch.take_asked() == []

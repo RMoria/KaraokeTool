@@ -232,14 +232,15 @@ def write_runner(name: str, body: str) -> Path:
 
 
 def run_runner(name: str, body: str, deps: str, args: Sequence[str],
-               out: Path, timeout: float) -> dict:
+               out: Path, timeout: float, env: dict | None = None) -> dict:
     """The runner in a process of its own: what it wrote to ``out``, or
     ``{"failed": the last line it said}``."""
     from . import proc
 
     result = proc.run([sys.executable, str(write_runner(name, body)), deps]
                       + [str(a) for a in args] + [str(out)],
-                      timeout=timeout, check=False)
+                      timeout=timeout, check=False,
+                      **({"env": env} if env is not None else {}))
     if result.returncode != 0 or not Path(out).exists():
         tail = (result.stderr or result.stdout or "").strip().splitlines()
         # v1.0.321 (24 December: mixed-nl "failed" with a mere warning of

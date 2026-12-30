@@ -13,6 +13,10 @@ words nobody heard -, does all songs anew, learns the lag of every listener from
 timed (``config/timing_lags.json``), says in
 ``nakijken/timing/e33.md`` how near the times lie, per level, and puts the
 lines into the ``.timing.json`` of the songs already in ``carnaval_read``.
+
+v1.0.361: a line begins where the voice sets in (:mod:`modules.voice_sound`,
+measured beside the others), and the lines are those of the lyrics also when
+nobody timed them.
 """
 from __future__ import annotations
 
@@ -26,7 +30,7 @@ import time
 from pathlib import Path
 from typing import Sequence
 
-from . import song_timing
+from . import song_timing, voice_sound
 from .translations import t
 
 logger = logging.getLogger(__name__)
@@ -34,10 +38,12 @@ logger = logging.getLogger(__name__)
 CODE = "E.33"
 LAGS_FILE = "timing_lags.json"
 #: One more when the way of timing changes: every song anew.
-RULES = 1
+RULES = 3
 #: A source of lines whose words lie on this share of ours says where our
 #: lines begin.
 LINES_FIT = 0.6
+#: A lyrics sheet has so many lines, of so many words on average at most.
+SHEET_LINES, SHEET_LONG = 4, 12
 #: A lag is learned from at least so many words, in so many songs.
 LAG_WORDS, LAG_SONGS = 200, 10
 #: ... and only of songs of which so much lies on the other's times.
@@ -61,9 +67,13 @@ TRIES, PORTION = 2, 40
 
 def heard_of(data: dict) -> dict[str, list]:
     """``{listener: [[word, start, ...], ...]}`` of a song heard."""
+    from .carnaval_listen import LATER
+
+    # (Qwen gives no times: its words are spread over what it was given)
     found = {"whisper": data.get("whisper"),
              "murmel": data.get("murmel_words"),
-             **(data.get("others") or {})}
+             **{name: rows for name, rows in
+                (data.get("others") or {}).items() if name not in LATER}}
     return {name: rows for name, rows in found.items() if rows}
 
 
@@ -176,8 +186,73 @@ def in_lines(words: Sequence[str], begins: Sequence[int]
             zip(marks, marks[1:] + [len(words)])]
 
 
-def divided(words: Sequence[str], starts: Sequence[float | None]
-            ) -> list[list[str]]:
+def sheet(mp3: Path) -> list[list[list[str]]]:
+    """v1.0.361 (29 December: of 2,027 songs with lyrics 1,435 were divided
+    by guess, the lines of the sheet itself were not looked at): the lyrics
+    there are of a song, each as lines of words - the owner's own first."""
+    from . import lyrics_fetch
+    from .carnaval_listen import plain_line, text_place
+
+    out = []
+    try:
+        own = text_place(mp3).read_text(encoding="utf-8-sig").splitlines()
+        if own and plain_line(own[0]) == plain_line(Path(mp3).stem):
+            own = own[1:]
+        out.append(own)
+    except (OSError, UnicodeDecodeError):
+        pass
+    artist, _, title = Path(mp3).stem.partition(" - ")
+    found = lyrics_fetch.load_cached(artist, title) if title else None
+    if found is not None:
+        out += [found.lines, *(found.versions or {}).values()]
+    out.append(_heard_sheet(Path(mp3).stem))
+    out = [[line.split() for line in map(str, lines) if line.strip()]
+           for lines in out]
+    return [lines for lines in out if len(lines) >= SHEET_LINES and
+            sum(map(len, lines)) <= SHEET_LONG * len(lines)]
+
+
+def _heard_sheet(stem: str) -> list[str]:
+    """The lines of the lyrics C.21 found for a song by what was heard."""
+    from . import carnaval_lyrics_heard, lyrics_fetch, song_store
+
+    root = Path(__file__).resolve().parents[1]
+    place = carnaval_lyrics_heard.found_path(root)
+    try:
+        entry = _found_by_ear(root, place.stat().st_mtime).get(stem)
+    except OSError:
+        return []
+    if not isinstance(entry, dict) or not entry.get("title"):
+        return []
+    if entry.get("key"):
+        text = song_store.lyrics_get(entry["key"], entry["source"])
+        return text.splitlines() if text else []
+    found = lyrics_fetch.load_cached(entry["artist"], entry["title"])
+    return list(found.lines) if found is not None else []
+
+
+@functools.lru_cache(maxsize=1)
+def _found_by_ear(root: Path, _changed_at: float) -> dict:
+    from . import carnaval_lyrics_heard
+
+    return carnaval_lyrics_heard.load_found(root)
+
+
+def by_sheet(words: Sequence[str], sheets: Sequence) -> list[int]:
+    """Where the lines of the sheet that fits best begin; [] when none
+    does."""
+    best, begins = LINES_FIT, []
+    for lines in sheets:
+        _rows, firsts, _pieces, share = on_ours(words, [
+            {"start": 0.0, "words": [(word, 0.0, []) for word in line]}
+            for line in lines])
+        if share > best and len(firsts) >= SHEET_LINES:
+            best, begins = share, [at for at, _start in firsts]
+    return begins
+
+
+def divided(words: Sequence[str], starts: Sequence[float | None],
+            others: dict | None = None) -> list[list[str]]:
     from . import sure_words
 
     full = song_timing.filled(words, starts)
@@ -185,17 +260,21 @@ def divided(words: Sequence[str], starts: Sequence[float | None]
         return [list(words)]
     return [[str(item[0]) for item in line] for line in
             sure_words.lines_of([[word, start] for word, start in
-                                 zip(words, full) if str(word).strip()])]
+                                 zip(words, full) if str(word).strip()],
+                                others)]
 
 
 # -- one song ------------------------------------------------------------
 
-def stamp(data: dict, learned: dict) -> str:
-    """Changes when the words, what was heard or a lag did."""
+def stamp(data: dict, learned: dict, rule=None, sheets=()) -> str:
+    """Changes when the words, what was heard, a lag, the rule of the voice
+    or the lines of the lyrics did."""
     return f"{RULES}:" + hashlib.sha1(json.dumps(
         [data.get("scored"), sorted(aligned_of(data)), [row[0] for row in data.get("words") or []],
          sorted((name, [round(x, 2) for x in pair])
-                for name, pair in learned.items())],
+                for name, pair in learned.items()),
+         [list(rule), bool(data.get("loud"))] if rule else 0,
+         [[len(line) for line in lines] for lines in sheets]],
         ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
 
 
@@ -227,8 +306,10 @@ def laid_on(data: dict) -> tuple[list[str], dict[str, list]]:
     return words, out
 
 
-def time_song(data: dict, before: Sequence[dict], learned: dict) -> dict:
-    """:func:`modules.song_timing.timed` of a song heard."""
+def time_song(data: dict, before: Sequence[dict], learned: dict,
+              sheets: Sequence = (), rule=None) -> dict:
+    """:func:`modules.song_timing.timed` of a song heard, its lines on the
+    voice (``rule``) but for those somebody timed exactly."""
     words, starts = laid_on(data)
     if not words:
         return {}
@@ -242,24 +323,61 @@ def time_song(data: dict, before: Sequence[dict], learned: dict) -> dict:
                        "words": rows if item["whole"] else []})
         if share >= best and len(firsts) > 1:
             begins, best = [at for at, _start in firsts], share
+    begins = begins or by_sheet(words, sheets)
     lines = in_lines(words, begins) if begins else divided(
         words, song_timing.by_listeners(starts, [False] * len(words),
-                                        learned))
-    return song_timing.timed(lines, starts, others, learned,
+                                        learned),
+        {**(data.get("others") or {}), "murmel": data.get("murmel_words")})
+    made = song_timing.timed(lines, starts, others, learned,
                              aligned_of(data))
+    if made and rule:
+        exact = {name for name in made["from"] if name in EXACT}
+        voice_sound.on_voice(
+            made["lines"], voice_sound.unpacked(data.get("loud")), rule,
+            set(range(len(made["lines"]))) if exact else set())
+    return made
 
 
-def give(mp3: Path, data: dict, learned: dict) -> bool:
+#: Who times a word to the note: his beginnings stay.
+EXACT = ("usdb", "lrclib")
+
+
+#: A line of so many words of which no listener heard one is not sung in
+#: this recording (or sung through each other).
+UNSUNG_WORDS = 3
+
+
+def unsung(lines: Sequence[dict], starts: dict[str, list]) -> list[int]:
+    """v1.0.344 (after karaokifex, that leaves out the lines a video cut):
+    the numbers of the lines nobody heard a word of, where two listeners
+    or more heard the song. Told in ``e33.csv``; nothing is left out yet."""
+    if sum(any(one is not None for one in row)
+           for row in starts.values()) < 2:
+        return []
+    out, at = [], 0
+    for number, line in enumerate(lines):
+        size = len(line.get("words") or [])
+        if size >= UNSUNG_WORDS and not any(
+                row[n] is not None for row in starts.values()
+                for n in range(at, min(at + size, len(row)))):
+            out.append(number)
+        at += size
+    return out
+
+
+def give(mp3: Path, data: dict, learned: dict, rule=None) -> bool:
     """The times into a song's record, when something changed; what was
     heard stays as it is."""
-    now = stamp(data, learned)
+    sheets = sheet(mp3) if data.get("lyrics") else []
+    now = stamp(data, learned, rule, sheets)
     if data.get("timed_as") == now:
         return False
-    made = time_song(data, timed_before(mp3), learned)
+    made = time_song(data, timed_before(mp3), learned, sheets, rule)
     data["timed_as"] = now
     data["lines"] = made.get("lines") or []
     data["timed_from"] = made.get("from") or {}
     data["placed"] = made.get("placed") or 0.0
+    data["unsung"] = unsung(data["lines"], laid_on(data)[1])
     return True
 
 
@@ -313,14 +431,14 @@ def learn(songs: Sequence[tuple[dict, Sequence[dict]]], learned: dict
 
 LEVELS = {"line": "e33_line", "word": "e33_word",
           "syllable": "e33_syllable"}
-WAYS = {"before": "e33_before", "now": "e33_now"}
+WAYS = {"before": "e33_before", "now": "e33_now", "voice": "e33_voice"}
 #: Whose times a song has, as the report says it.
 SOURCES = {"listeners": "e33_by_listeners", "usdb": "e33_by_usdb",
            "lrclib": "e33_by_lrclib", "lrclib_lines": "e33_by_lrclib_lines"}
 
 
-def held_against(data: dict, before: Sequence[dict], learned: dict
-                 ) -> dict[str, dict[str, tuple[list, list]]]:
+def held_against(data: dict, before: Sequence[dict], learned: dict,
+                 rule=None) -> dict[str, dict[str, tuple[list, list]]]:
     """A song somebody timed per word, timed without him: per way (as
     before 1.0.337, by the listeners) and level ``(ours, his)``."""
     item = next((x for x in before if x["whole"]), None)
@@ -346,6 +464,9 @@ def held_against(data: dict, before: Sequence[dict], learned: dict
     old = [next((row[at] for row in starts.values()
                  if row[at] is not None), None) for at in range(len(words))]
     his = dict((at, song_timing.moved(fitted, start)) for at, start in rows)
+    # v1.0.361: and the beginnings of its lines on the voice
+    loud = voice_sound.unpacked(data.get("loud")) if rule else b""
+    sounds = voice_sound.stretches(loud, rule.level) if loud else []
     out: dict = {way: {level: ([], []) for level in LEVELS}
                  for way in WAYS}
     for at, moment in his.items():
@@ -355,6 +476,10 @@ def held_against(data: dict, before: Sequence[dict], learned: dict
             if old[at] is not None and value is not None:
                 out[way][level][0].append(value)
                 out[way][level][1].append(moment)
+        if sounds and level == "line" and old[at] is not None:
+            out["voice"][level][0].append(voice_sound.begin(
+                now[at]["start"], sounds, rule))
+            out["voice"][level][1].append(moment)
     for at, parts in pieces.items():
         mine = now[at]["syllables"]
         if len(mine) != len(parts) or old[at] is None:
@@ -474,11 +599,19 @@ def run_round(job: dict, queue, stop) -> dict:
                 return {"cancelled": True}
             rows = lay(voice, payload["lines"], payload["near"],
                        str(payload.get("language") or "nl"))
+            loud = voice_sound.packed(voice_sound.loudness(voice))
         except disk.NotEnoughRoom as exc:
             return {"failed": str(exc), "release": True, "no_room": True}
         except Exception as exc:  # noqa: BLE001 - one song, said back
             return {"failed": f"{type(exc).__name__}: {exc}"[:200]}
-    return {"laid": rows, "seconds": round(time.monotonic() - began, 1)}
+    return {"laid": rows, "loud": loud,
+            "seconds": round(time.monotonic() - began, 1)}
+
+
+def whole_laid(laid: dict) -> bool:
+    """v1.0.344: laid by both aligners (on one computer WhisperX did not
+    load: its songs came back with one, and go once more)."""
+    return bool(laid) and set(song_timing.ALIGNERS) <= set(laid)
 
 
 def to_lay(songs: Sequence[tuple[Path, Path]], cancelled) -> list[tuple]:
@@ -490,10 +623,13 @@ def to_lay(songs: Sequence[tuple[Path, Path]], cancelled) -> list[tuple]:
             break
         data = _read(path)
         if not data or not data.get("words") or not mp3.is_file() or \
-                aligned_of(data) or \
                 int(data.get("lay_tries") or 0) >= TRIES:
             continue
         whole = data.get("timed_from") or {}
+        # v1.0.361: one to measure by whose voice was not kept once more
+        if whole_laid(aligned_of(data)) and (
+                data.get("loud") or not {"usdb", "lrclib"} & set(whole)):
+            continue
         if "usdb" in whole or "lrclib" in whole:
             first.append((path, mp3))
         elif data.get("lyrics"):
@@ -519,7 +655,7 @@ def _changed(path: Path, change) -> dict | None:
 
 
 def _lay_all(context, songs: list[tuple[Path, Path]], learned: dict,
-             cancelled) -> int:
+             cancelled, rule=None) -> int:
     """The rounds on the helpers; how many songs were laid."""
     from . import __version__, carnaval_listen, proc, test_board, work_queue
 
@@ -584,8 +720,13 @@ def _lay_all(context, songs: list[tuple[Path, Path]], learned: dict,
 
         def change(data: dict) -> bool:
             if result.get("laid"):
-                data["laid"] = dict(result["laid"], of=payload["of"])
-                give(mp3, data, learned)
+                before = aligned_of(data)
+                data["laid"] = dict(before, **result["laid"],
+                                    of=payload["of"])
+                data["loud"] = result.get("loud") or data.get("loud") or ""
+                if not whole_laid(result["laid"]) or not data["loud"]:
+                    data["lay_tries"] = int(data.get("lay_tries") or 0) + 1
+                give(mp3, data, learned, rule)
             elif result.get("no_room"):
                 return False
             else:
@@ -607,8 +748,8 @@ def _lay_all(context, songs: list[tuple[Path, Path]], learned: dict,
     return given["laid"]
 
 
-def _time_all(songs: list[tuple[Path, Path]], learned: dict, cancelled
-              ) -> int:
+def _time_all(songs: list[tuple[Path, Path]], learned: dict, cancelled,
+              rule=None) -> int:
     """Every song its times by what is known now; how many changed."""
     from . import test_board
 
@@ -616,7 +757,8 @@ def _time_all(songs: list[tuple[Path, Path]], learned: dict, cancelled
     for number, (path, mp3) in enumerate(songs):
         if cancelled():
             break
-        data = _changed(path, lambda found: give(mp3, found, learned))
+        data = _changed(path, lambda found: give(mp3, found, learned,
+                                                rule))
         if data:
             new += 1
             beside(mp3, data)
@@ -624,6 +766,74 @@ def _time_all(songs: list[tuple[Path, Path]], learned: dict, cancelled
             test_board.running(CODE, done=number, total=len(songs),
                                phase=t("e33_phase_time"))
     return new
+
+
+VOICE_REPORT = "stem.md"
+#: So many voices the computer of the storage looks at in one task.
+LOUD_PORTION = 150
+
+
+def _loud_all(context, songs: list[tuple[Path, Path]], cancelled) -> int:
+    """How loud the voices kept with the songs are, once, on the computer
+    they lie on: 150 at a time."""
+    from . import carnaval_listen, storage_host
+
+    wanted = {}
+    for path, mp3 in songs:
+        data = _read(path)
+        if data and data.get("words") and "loud" not in data:
+            wanted[path.stem] = (path, carnaval_listen.voice_place(mp3))
+    names, count = sorted(wanted), 0
+    for at in range(0, len(names), LOUD_PORTION):
+        if cancelled():
+            break
+        part = names[at:at + LOUD_PORTION]
+        got = storage_host.ask(
+            context, "voice_loud", {"files": {
+                name: str(wanted[name][1]) for name in part}}, cancelled,
+            CODE, keep_free=False)
+        found = (got.get("result") or got).get("loud") \
+            if isinstance(got, dict) else None
+        if not isinstance(found, dict):
+            break                       # another time
+        for name in part:
+            _changed(wanted[name][0], lambda data: data.update(
+                loud=found.get(name) or "") or True)
+            count += bool(found.get(name))
+    logger.info(t("log_e33_loud"), count, len(names))
+    return count
+
+
+def learn_voice(config: Path, songs: list[tuple[Path, Path]], learned: dict,
+                cancelled):
+    """The rule by which a line goes to where the voice sets in, from the
+    songs somebody else timed per word; what it brought is in ``e33.md``.
+    ``None``: no better than without."""
+    rows = []
+    for data, before in _measured(songs, learned, cancelled)[0]:
+        loud = voice_sound.unpacked(data.get("loud"))
+        found = held_against(data, before, learned) if loud else {}
+        if found:
+            ours, his = found["now"]["line"]
+            if ours:
+                rows.append((loud, list(zip(ours, his))))
+    if cancelled():
+        return voice_sound.rule_of(config)
+    found = voice_sound.learn(rows)
+    try:
+        (config / voice_sound.RULE_FILE).write_text(
+            json.dumps(found, indent=1), encoding="utf-8")
+        place = config.parent / "nakijken" / "timing"
+        if found.get("lines"):
+            (place / VOICE_REPORT).write_text(t(
+                "e33_voice_used" if found["rule"] else "e33_voice_not").format(
+                songs=found["songs"], lines=found["lines"],
+                before=f"{found['before']:.1%}",
+                after=f"{found['after']:.1%}", rule=found["tried"]) + "\n",
+                encoding="utf-8")
+    except OSError as exc:
+        logger.warning(t("log_report_write_failed"), exc)
+    return voice_sound.rule_of(config)
 
 
 def _measured(songs: list[tuple[Path, Path]], learned: dict, cancelled,
@@ -644,11 +854,11 @@ def _measured(songs: list[tuple[Path, Path]], learned: dict, cancelled,
     return sample, laid
 
 
-def _totals(sample: list, learned: dict) -> tuple[dict, int]:
+def _totals(sample: list, learned: dict, rule=None) -> tuple[dict, int]:
     totals: dict = {}
     count = 0
     for data, before in sample:
-        rows = held_against(data, before, learned)
+        rows = held_against(data, before, learned, rule)
         count += bool(rows)
         for way, levels in rows.items():
             for level, (ours, his) in levels.items():
@@ -698,18 +908,22 @@ def run(context, report, cancelled) -> str:
                 {"lags": {name: list(row[:2])
                           for name, row in found.items()}}, indent=1),
                 encoding="utf-8")
-        _time_all(songs, learned, cancelled)
-        write_report(place, songs, found, learned, cancelled)
-        if not cancelled():
-            _lay_all(context, songs, learned, cancelled)
-        text = write_report(place, songs, found, learned, cancelled)
+        _loud_all(context, songs, cancelled)
+        rule = learn_voice(config, songs, learned, cancelled)
+        _time_all(songs, learned, cancelled, rule)
+        write_report(place, songs, found, learned, cancelled, rule)
+        if not cancelled() and _lay_all(context, songs, learned, cancelled,
+                                        rule):
+            rule = learn_voice(config, songs, learned, cancelled)
+            _time_all(songs, learned, cancelled, rule)
+        text = write_report(place, songs, found, learned, cancelled, rule)
     finally:
         test_board.done(CODE)
     return text
 
 
 def write_report(place: Path, songs: list, found: dict, learned: dict,
-                 cancelled) -> str:
+                 cancelled, rule=None) -> str:
     """``e33.csv`` (per song) and ``e33.md``."""
     counts = {"songs": 0, "timed": 0, "laid": 0}
     names: dict[str, int] = {}
@@ -717,7 +931,7 @@ def write_report(place: Path, songs: list, found: dict, learned: dict,
               newline="") as sheet:
         writer = csv.writer(sheet, delimiter=";")
         writer.writerow(["song", "lines", "words", "placed", "timed_by",
-                         "fits", "aligned"])
+                         "fits", "aligned", "unsung_lines"])
         for path, _mp3 in songs:
             if cancelled():
                 break
@@ -735,7 +949,8 @@ def write_report(place: Path, songs: list, found: dict, learned: dict,
                              len(data["words"]), data.get("placed"),
                              " + ".join(source),
                              max(source.values(), default=""),
-                             "yes" if laid else ""])
+                             "yes" if laid else "",
+                             len(data.get("unsung") or ()) or ""])
     sample, laid_too = _measured(songs, learned, cancelled)
     lines = [t("e33_title"), "", t("e33_counts").format(**counts), ""]
     lines += [f"- {t(SOURCES[name])}: {number}" for name, number in
@@ -747,9 +962,11 @@ def write_report(place: Path, songs: list, found: dict, learned: dict,
                   for name, row in sorted(found.items())]
     for head, rows in (("e33_measured", sample), ("e33_measured_laid",
                                                   laid_too)):
-        totals, count = _totals(rows, learned)
+        totals, count = _totals(rows, learned, rule)
         if totals:
             lines += ["", t(head).format(songs=count), "", *_table(totals)]
+    if (place / VOICE_REPORT).is_file():
+        lines += ["", (place / VOICE_REPORT).read_text(encoding="utf-8")]
     text = "\n".join(lines) + "\n"
     (place / "e33.md").write_text(text, encoding="utf-8")
     return text

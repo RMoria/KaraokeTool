@@ -18,9 +18,9 @@ def test_batches_of_words_towards_two_hours(tmp_path) -> None:
 def test_a_forced_computer(tmp_path) -> None:
     from modules import llm_cpu
 
-    assert llm_cpu.forced_host(tmp_path) == ""
+    assert llm_cpu.forced_hosts(tmp_path) == []
     (tmp_path / llm_cpu.FORCED).write_text(json.dumps({"host": "Probook"}))
-    assert llm_cpu.forced_host(tmp_path) == "Probook"
+    assert llm_cpu.forced_hosts(tmp_path) == ["Probook"]
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools" / "llm_host.py").write_text("x")
     job = llm_cpu.batch_job(tmp_path, {"folder": "f"}, "Probook", 700)

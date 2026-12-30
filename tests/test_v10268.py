@@ -24,7 +24,7 @@ def test_a_file_written_anew_asks_only_its_new_words(tmp_path,
 
     script = _script()
     asked = []
-    monkeypatch.setattr(script, "ask", lambda messages, most=4, lower=True:
+    monkeypatch.setattr(script, "ask", lambda messages, most=4, lower=True, **_k:
                         asked.append(messages) or ("man", 0.1))
     opened = tmp_path / "open" / "cd_a.json"
     opened.parent.mkdir()
@@ -113,7 +113,7 @@ def test_the_model_on_the_processor_goes_to_free_computers(tmp_path) -> None:
 
 def test_a_batch_stops_after_its_time(tmp_path, monkeypatch) -> None:
     script = _script()
-    monkeypatch.setattr(script, "ask", lambda messages, most=4, lower=True:
+    monkeypatch.setattr(script, "ask", lambda messages, most=4, lower=True, **_k:
                         ("man", 0.1))
     (tmp_path / "open").mkdir()
     for n in range(3):

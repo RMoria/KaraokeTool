@@ -85,7 +85,7 @@ def test_the_answers_are_judged_per_way_and_kind(monkeypatch) -> None:
 def test_the_neutral_question_says_no_source(monkeypatch) -> None:
     script = _script()
     asked = []
-    monkeypatch.setattr(script, "ask", lambda messages, most=4, lower=True:
+    monkeypatch.setattr(script, "ask", lambda messages, most=4, lower=True, **_k:
                         asked.append(messages) or ("man", 0.1))
     got = script.neutral_choice({"id": "001", "line_marked":
                                  "my [[maI]] is here",

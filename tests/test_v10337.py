@@ -333,7 +333,7 @@ def test_e33_from_the_songs_to_the_report(monkeypatch, tmp_path) -> None:
     asked = []
     monkeypatch.setattr(heard_timing, "songs_of", lambda context: songs)
     monkeypatch.setattr(heard_timing, "_lay_all",
-                        lambda context, found, learned, cancelled:
+                        lambda context, found, learned, cancelled, *_rule:
                         asked.extend(heard_timing.to_lay(found, cancelled)))
     text = heard_timing.run(SimpleNamespace(paths=SimpleNamespace(
         root=tmp_path, config_dir=tmp_path / "config")), None,

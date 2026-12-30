@@ -620,6 +620,32 @@ itself.
 | 1.0.68 | **Karaoke CDs straight into videos (C.4).** The picture of the disc drawn into a video in our colours (singer colours for a duet), on a background of choice, with our own intro and smooth letters - no text read, no project; chosen in the test panel (some discs or all). The reader of the discs reads smoothed letters (fewer reading errors); tests that were interrupted go on in the order they ran. |
 | 1.0.69 | **Install after the own round, the program's memory, a meter for new rounds.** "Update after current..." (or a command file): the program finishes its own round, installs the newest zip and starts again, with the tests going on; it logs its own memory, shows where it sits when it grows and takes no rounds of its own when it holds too much; the first finished round of a new kind sets the expected time for every computer; helpers through the web site stay visible in the program. |
 | 1.0.70 | **Memory measured on Windows, CD tests in portions.** The memory watch logs the program's memory from the start (and how much of it Python's own objects hold); C.2/C.3/C.4 never put more than a portion of rounds out at once; the start installs the text reader; lyrics of a disc are looked up without "(Remix)", "(Clean Version)" and the like, and clean discs are spelled as the lyrics. |
+| 1.0.367 | **C.26: the voice, the karaoke version and one with soft singing of every song that came with its singer; three choices in Kate 1.4.0, every song as loud; fixed outros off too.** |
+| 1.0.366 | **C.25: the fixed intros of producers recognised and cut off; K.14 with fixed playlists and closed channels.** |
+| 1.0.365 | **C.24: one song, one name - the real one, for the files and everything that goes by them.** |
+| 1.0.364 | **C.23: Qwen3-ASR hears the loose songs on the card of the storage; C.16 off the card, C.16C on more computers.** |
+| 1.0.363 | **E.36: Qwen3's aligner beside MMS and WhisperX, per language.** |
+| 1.0.362 | **E.25 hears only what is new; the window no longer waits for the lyrics; the forecast reckons once.** |
+| 1.0.361 | **What subtitle makers do: lines on the sound of the voice, broken where a sentence may break; Qwen3-ASR tried.** |
+| 1.0.360 | **Kate: songs by kind - film and series, live, Christmas, the Top 2000 ...** |
+| 1.0.359 | **Christmas, Standards and the like: the lyrics of the song read, not of another by that title.** |
+| 1.0.358 | **Every kind of YouTube download through the web helpers too, the day kept per location; a better upload when the sound is low.** |
+| 1.0.357 | **K.7 fetches only songs that have lyrics; C.15 looks that list up first.** |
+| 1.0.356 | **One seat for the lyrics sites, also when two reach for it at once.** |
+| 1.0.355 | **The songs of a list from YouTube, every night (K.7); the lyrics sites asked at once; Pav's small tasks before the large model.** |
+| 1.0.354 | **Every computer kept at work by C.22; C.12 with the right CDs first; medleys with the lyrics of their own songs.** |
+| 1.0.353 | **"Unreadable" CDs readable: a frame beside the text is no outline; C.15 goes on where it was, one that looks for lyrics per location; medleys and children's songs by the words read.** |
+| 1.0.352 | **Heavy network traffic to the storage's computer first; the line read in one go; clear messages of the helpers; no "?" inside proven words.** |
+| 1.0.351 | **Downloads compared with the checksum of their source; C.16 loads no model for a few words; the language told over the whole song; the lyrics the truth in C.22.** |
+| 1.0.350 | **C.22: every word still open read by the own reader and OpenOCR 2; what they read alike is proven.** |
+| 1.0.349 | **Harder words for the readers of E.34 and the own reader (E.35): words of videos while they are sung.** |
+| 1.0.348 | **PaddleOCR-VL reads along in E.34 again, on the computers that run the language model.** |
+| 1.0.347 | **Words read in pieces are whole words, letters always misread are mended, and better lessons for the own reader.** |
+| 1.0.346 | **The helpers know the rounds of E.34 and E.35.** |
+| 1.0.345 | **The new text readers (E.34, E.35) go before the long tests.** |
+| 1.0.344 | **New text readers tried (E.34), a reader taught on our own discs and videos (E.35), a word heard twice as proof, WhisperX really tried on every helper, Kate 1.2.0 with a choice of sound output.** |
+| 1.0.343 | **Kate's database of before knows the karaoke versions C.19 made.** |
+| 1.0.342 | **Kate: karaoke or with the singer; her site renews itself; lyrics for the songs between two tests, and those kept under a name of before.** |
 | 1.0.341 | **Kate is a program for Windows of her own; her database in the server's MariaDB; ready videos on a network folder or another disk.** |
 | 1.0.340 | **Nonsense of the language model seen and asked again; the store's index beside the program; the word most listeners heard.** |
 | 1.0.339 | **Kate, the karaoke player (web site, database on the server); K.1's rounds in portions.** |

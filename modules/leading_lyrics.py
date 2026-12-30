@@ -34,6 +34,7 @@ WORDS_LEAST = 30
 #: taken.
 ALIKE = 50.0
 _BLANKED = re.compile(r"\*|[A-Za-z]-+\W*$")
+_MARKS = " .,!?;:\"()"
 STATE = "leading_lyrics.json"
 #: Songs taken, and names looked at, at every look.
 MOST, LOOK_MOST = 1000, 8000
@@ -127,6 +128,68 @@ def of_song(artist: str, title: str, words: Sequence[dict]):
     return None
 
 
+def _around(plains: Sequence[str], at: int) -> list[str]:
+    return [plains[at + step] if 0 <= at + step < len(plains) else ""
+            for step in (-2, -1, 1, 2)]
+
+
+def uncensor(words: Sequence[dict], texts: Sequence[Sequence[str]]) -> int:
+    """v1.0.353 (the owner, 29 December: "**** are censored words; where
+    they stand somewhere, just use them"): a word the disc blanked is the
+    word any site has between the same words; how many it filled."""
+    blanked = [number for number, word in enumerate(words)
+               if re.fullmatch(r"[\w']*\*[\w*']*",
+                               str(word.get("text") or "").strip(_MARKS))]
+    if not blanked:
+        return 0
+    mine = ["*" if "*" in str(word.get("text") or "") else
+            _plain(word.get("text", "")) for word in words]
+    sites = []
+    for lines in texts:
+        theirs = [word for line in lines for word in str(line).split()
+                  if _plain(word)]
+        sites.append((theirs, [_plain(word) for word in theirs]))
+    filled = 0
+    for number in blanked:
+        core = str(words[number]["text"]).strip(_MARKS)
+        letters = re.compile("".join(
+            r"[\w']+" if part[0] == "*" else re.escape(part)
+            for part in re.findall(r"\*+|[^*]+", core)), re.IGNORECASE)
+        beside, votes = _around(mine, number), {}
+        for theirs, plains in sites:
+            for at, lyric in enumerate(theirs):
+                bare = lyric.strip(_MARKS)
+                if _BLANKED.search(lyric) or not letters.fullmatch(bare):
+                    continue
+                same = sum(bool(one) and one == other for one, other in
+                           zip(beside, _around(plains, at)))
+                if same >= 3 or same == 2 and len(bare) == len(core):
+                    votes[bare.lower()] = votes.get(bare.lower(), 0) + same
+        if votes:
+            best = max(votes, key=lambda word: votes[word])
+            _put(words[number], best)
+            filled += 1
+    return filled
+
+
+def _all_texts(artist: str, title: str) -> list:
+    """The text of every site for the song, by either order of the name."""
+    from . import lyrics_fetch
+
+    out = []
+    for one, other in ((artist, title), (title, artist)):
+        found = lyrics_fetch.load_cached(one, other) if other else None
+        if found is not None:
+            out += [found.lines, *found.versions.values()]
+    return out
+
+
+def _fill_blanked(words: Sequence[dict], names) -> int:
+    if not any("*" in str(word.get("text") or "") for word in words):
+        return 0
+    return uncensor(words, _all_texts(*names))
+
+
 def settle_disc(song: dict, numbers: dict, disc: Path) -> int:
     """A disc put right by its leading lyrics (v1.0.328, the owner: one at
     100 % too; a video at 100 % stays as its screen says)."""
@@ -137,9 +200,8 @@ def settle_disc(song: dict, numbers: dict, disc: Path) -> int:
              for word in line.get("words") or []
              if word.get("kind") != "instruction"]
     found = of_song(*cdg_truth.search_names(Path(disc)), words)
-    if found is None:
-        return 0
-    settled = settle(words, found.lines)
+    settled = 0 if found is None else settle(words, found.lines)
+    settled += _fill_blanked(words, cdg_truth.search_names(Path(disc)))
     if settled:
         numbers["sites_words"] = settled
         # the lyrics may have come after the disc was last held against any
@@ -151,11 +213,12 @@ def settle_video(lines: Sequence[dict], numbers: dict, key: str) -> int:
     """A video not at 100 % put right by its leading lyrics."""
     from . import lyrics_fetch
 
-    if numbers.get("complete") == "yes":
-        return 0
     words = [word for line in lines for word in line.get("words") or []]
-    found = of_song(*lyrics_fetch.clean_title(Path(key).stem), words)
-    settled = 0 if found is None else settle(words, found.lines)
+    names = lyrics_fetch.clean_title(Path(key).stem)
+    settled = _fill_blanked(words, names)
+    if numbers.get("complete") != "yes":
+        found = of_song(*names, words)
+        settled += 0 if found is None else settle(words, found.lines)
     if settled:
         numbers["sites_words"] = settled
     return settled

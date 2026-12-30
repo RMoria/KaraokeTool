@@ -204,7 +204,8 @@ if errorlevel 1 (
 rem v1.0.150 (E.13): PARSeq, built otherwise than rapid; v1.0.152 the standard reader
 rem v1.0.152: Windows' own reader (v1.0.150) went again: it read 16 of 173 words
 "%VENV%\Scripts\python.exe" -m pip show winocr >nul 2>nul && "%VENV%\Scripts\python.exe" -m pip uninstall -y winocr >nul 2>nul
-"%VENV%\Scripts\python.exe" -c "import onnxtr" >nul 2>nul || %TEE% "%VENV%\Scripts\python.exe" -m pip install "onnxtr[cpu]" || call :say Note: PARSeq could not be installed; this computer takes no E.13 rounds.
+rem v1.0.344 (28 December: a fresh install took onnxtr 0.10 with huggingface-hub 2, and WhisperX and transformers no longer loaded): with a hub they can use
+"%VENV%\Scripts\python.exe" -c "import onnxtr; from importlib.metadata import version as v; raise SystemExit(v('huggingface-hub') >= '1')" >nul 2>nul || %TEE% "%VENV%\Scripts\python.exe" -m pip install "onnxtr[cpu]" "huggingface-hub<1.0" || call :say Note: PARSeq could not be installed; this computer takes no E.13 rounds.
 rem a failed install is a note, not an error of the start
 cmd /c exit 0
 

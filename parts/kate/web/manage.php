@@ -25,7 +25,7 @@ function kate_tr(string $key): string
             'missed' => 'Vergeefs gezocht', 'asked' => 'gevraagd', 'sung' => 'gezongen', 'exists' => 'Die naam bestaat al.',
             'delete' => 'Klant verwijderen', 'delete_ask' => 'Klant met al zijn afspelers verwijderen?',
             'bad_image' => 'Geen bruikbare afbeelding (hoogstens 8 MB).', 'media_away' => 'De opslag met de muziek is niet bereikbaar.',
-            'state_new' => 'nieuw', 'state_approved' => 'wacht op KaraokeTool', 'state_making' => 'wordt gemaakt',
+            'wish_karaoke' => 'karaoke', 'wish_sung' => 'met zang', 'state_new' => 'nieuw', 'state_approved' => 'wacht op KaraokeTool', 'state_making' => 'wordt gemaakt',
             'state_done' => 'klaar', 'state_refused' => 'afgewezen', 'old' => 'was', 'now' => 'wordt'],
         'en' => ['title' => 'Kate: customers', 'back' => 'Back to the management', 'songs' => 'songs in the database',
             'new' => 'New customer', 'name' => 'Name', 'make' => 'Make', 'may' => 'May play',
@@ -40,7 +40,7 @@ function kate_tr(string $key): string
             'missed' => 'Looked for in vain', 'asked' => 'asked', 'sung' => 'sung', 'exists' => 'That name is there already.',
             'delete' => 'Remove customer', 'delete_ask' => 'Remove the customer with all his players?',
             'bad_image' => 'No usable picture (at most 8 MB).', 'media_away' => 'The storage with the music cannot be reached.',
-            'state_new' => 'new', 'state_approved' => 'waits for KaraokeTool', 'state_making' => 'being made',
+            'wish_karaoke' => 'karaoke', 'wish_sung' => 'with singer', 'state_new' => 'new', 'state_approved' => 'waits for KaraokeTool', 'state_making' => 'being made',
             'state_done' => 'ready', 'state_refused' => 'refused', 'old' => 'was', 'now' => 'becomes']];
     if (is_string(kate_notes()[$key] ?? null)) {
         return kate_notes()[$key];
@@ -264,7 +264,8 @@ function kate_manage_work(): void
         WHERE r.changed > ? ORDER BY r.state='new' DESC, r.id DESC LIMIT 60", [time() - 86400 * 60]);
     foreach ($rows as $row) {
         echo '<tr><td>' . kate_h($row['artist'] . ' - ' . $row['title']) . ($row['link'] !== '' ? ' <a href="' . kate_h($row['link'])
-            . '" rel="noreferrer">link</a>' : '') . '</td><td>' . (int) $row['votes'] . '&times;</td><td>' . kate_h($row['who']) . '</td><td>'
+            . '" rel="noreferrer">link</a>' : '')
+            . ($row['wish'] !== '' ? ' <span class="small">(' . $t('wish_' . $row['wish']) . ')</span>' : '') . '</td><td>' . (int) $row['votes'] . '&times;</td><td>' . kate_h($row['who']) . '</td><td>'
             . $t('state_' . $row['state']) . '</td><td>' . ($row['state'] === 'new' ? kate_button('request_yes', (int) $row['id'], kate_tr('yes'))
             . ' ' . kate_button('request_no', (int) $row['id'], kate_tr('no')) : '') . '</td></tr>';
     }

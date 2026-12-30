@@ -45,38 +45,38 @@ Function .onInit
     StrCpy $INSTDIR "$LOCALAPPDATA\Kate\program"
 FunctionEnd
 
-; The program is closed when its file can be written; it gets half a minute.
-!macro CLOSED un
-Function ${un}Closed
+; What was there is put aside: that works only when nothing of it is in use
+; any more - Kate herself, and the parts of her that take a moment longer to
+; end (on a busy computer some files stayed behind). A minute for that.
+!macro ASIDE un
+Function ${un}Aside
+    again:
     StrCpy $0 0
-    ${DoWhile} $0 < 60
-        ${IfNot} ${FileExists} "$INSTDIR\Kate.exe"
+    ${DoWhile} $0 < 120
+        RMDir /r "$LOCALAPPDATA\Kate\program.old"
+        ${IfNot} ${FileExists} "$LOCALAPPDATA\Kate\program\*.*"
             Return
         ${EndIf}
         ClearErrors
-        FileOpen $2 "$INSTDIR\Kate.exe" a
+        Rename "$LOCALAPPDATA\Kate\program" "$LOCALAPPDATA\Kate\program.old"
         ${IfNot} ${Errors}
-            FileClose $2
+            RMDir /r "$LOCALAPPDATA\Kate\program.old"
             Return
         ${EndIf}
         Sleep 500
         IntOp $0 $0 + 1
     ${Loop}
     ${IfNot} ${Silent}
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(BUSY)" IDCANCEL stop
-        Call ${un}Closed
-        Return
-        stop:
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(BUSY)" IDRETRY again
     ${EndIf}
     Abort
 FunctionEnd
 !macroend
-!insertmacro CLOSED ""
-!insertmacro CLOSED "un."
+!insertmacro ASIDE ""
+!insertmacro ASIDE "un."
 
 Section "Kate"
-    Call Closed
-    RMDir /r "$INSTDIR"
+    Call Aside
     SetOutPath "$INSTDIR"
     File /r "${FROM}/*"
     WriteUninstaller "$INSTDIR\Uninstall Kate.exe"
@@ -110,7 +110,7 @@ Section "Uninstall"
     ${If} "$INSTDIR" != "$LOCALAPPDATA\Kate\program"
         Abort
     ${EndIf}
-    Call un.Closed
+    SetOutPath "$TEMP"
     ; the site hears that this player is gone
     ExecWait '"$INSTDIR\Kate.exe" --leave'
     ; the stock on a disk somebody chose: only the folder Kate made there,
@@ -131,7 +131,7 @@ Section "Uninstall"
     ${EndIf}
     Delete "$SMPROGRAMS\Kate.lnk"
     Delete "$DESKTOP\Kate.lnk"
-    RMDir /r "$LOCALAPPDATA\Kate\program"
+    Call un.Aside
     RMDir /r "$LOCALAPPDATA\Kate\data"
     RMDir "$LOCALAPPDATA\Kate"
     DeleteRegKey HKCU "${UNINST}"

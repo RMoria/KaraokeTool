@@ -455,7 +455,15 @@ def capabilities(say, problems: dict | None = None) -> set[str]:
             from modules import word_alignment
 
             if word_alignment.is_available():
-                have.add("whisperx")
+                # v1.0.344 (28 December: 164 rounds came back without
+                # what WhisperX lays - it was there, but did not load):
+                # really tried
+                trouble = helper_health.probe_aligner()
+                if trouble is None:
+                    have.add("whisperx")
+                else:
+                    say("helper_part_broken", {
+                        "part": "WhisperX", "problem": trouble})
         else:
             problems["demucs"] = problem
             say("helper_no_torch", {"problem": problem})
@@ -891,6 +899,8 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
         except Exception:  # noqa: BLE001 - a look, never the helper
             pass
     os.environ["KT_WHISPER_LANES"] = "1"
+    os.environ["KT_LANE"] = lane
+    work_queue.FROM_LINE["on"] = True
     # v1.0.224: where this helper's own key and share are (the task that
     # gives it the login of the shares, modules.storage_login.set_login)
     os.environ["KT_HELPER_HOME"] = str(ROOT.parent)
@@ -1045,15 +1055,10 @@ def run_lane(queue_dir: Path, lane: str, share: str = "",
         # v1.0.99: an extra lane takes light rounds only - v1.0.207 (the
         # owner, 3 December: a task for this computer at once, by the
         # first lane that is free): and a round meant for this computer
-        if light is not None and work_queue.job_class(job) in \
-                extra_lanes.ONE_AT_A_TIME:
-            # v1.0.267: one such round a computer, on an extra lane too
-            if extra_lanes.busy_with(Path(queue.root) / "workers",
-                                     _host_name(), but=worker) or \
-                    extra_lanes.claimed_by(Path(queue.root) / "claimed",
-                                           _host_name(), but=worker):
-                return False
-        elif light is not None and work_queue.job_class(job) not in light \
+        # v1.0.353: nor does it matter for a round that waits for the lyrics
+        # sites (one a location: the queue sees to that)
+        if light is not None and work_queue.job_class(job) not in \
+                light | extra_lanes.ONE_AT_A_TIME \
                 and not work_queue.meant_for(job, worker):
             return False
         moment = stop_before.read(home)
@@ -3161,6 +3166,8 @@ def _grower(queue_dir: Path):
         state["last"] = now
         found, state["before"] = load_watch.sample(state["before"])
         state["samples"] = (state["samples"] + [found])[-extra_lanes.WINDOW:]
+        from modules import site_pace
+
         light = extra_lanes.light_from_logs(HOME / "logs")
         # v1.0.100 (Pav, 31 October: rounds of E.9 of 6-9 GB stopped
         # abruptly beside four extra lanes): while a lane of this computer
@@ -3180,16 +3187,18 @@ def _grower(queue_dir: Path):
             return 1 if waits and not extras else \
                 -1 if extras > (1 if waits else 0) else 0
         taker = extra_lanes.taker(Path(queue_dir) / "workers", _host_name())
-        waiting = extra_lanes.light_waiting(Path(queue_dir) / "jobs", light,
-                                            accept=taker)
+        # v1.0.352: the line read once (800 files a minute before, over
+        # wifi as well)
+        line = [queue._waiting_job(path, moment)
+                for path, moment in queue.waiting_files()]
+        waiting = extra_lanes.light_waiting(line, light, accept=taker)
         wanted = extra_lanes.decide(state["samples"], extras, waiting,
                                     os.cpu_count() or 1)
         # v1.0.267: one lane for the rounds that wait for the sites
-        net = extra_lanes.light_waiting(Path(queue_dir) / "jobs",
-                                        set(extra_lanes.ONE_AT_A_TIME),
+        net = extra_lanes.light_waiting(line, set(extra_lanes.ONE_AT_A_TIME),
                                         accept=taker)
-        busy = extra_lanes.busy_with(Path(queue_dir) / "workers",
-                                     _host_name())
+        busy = not site_pace.seat_free(Path(queue_dir)) or \
+            extra_lanes.busy_with(Path(queue_dir) / "workers", _host_name())
         if wanted <= 0 and extra_lanes.net_lane(state["samples"], extras,
                                                 net, busy):
             return 1

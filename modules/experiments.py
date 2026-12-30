@@ -128,9 +128,15 @@ def actions() -> tuple:
         # v1.0.293: the carnival songs' lyrics by what was heard
         TestAction("C.21", "c21_name", "c21_hint",
                    True, _lyrics_heard, on_request=True),
+        # v1.0.364: Qwen hears the loose songs, on the storage
+        TestAction("C.23", "c23_name", "c23_hint",
+                   True, _qwen_listen, on_request=True),
         # v1.0.284: the songs without text on the screen, listened to
         TestAction("C.20", "c20_name", "c20_hint",
                    True, _listen_rest, on_request=True),
+        # v1.0.350: the open words read by the own reader and OpenOCR 2
+        TestAction("C.22", "c22_name", "c22_hint",
+                   True, _two_readers, on_request=True),
         # v1.0.282: the OCR proof
         TestAction("E.24", "e24_name", "e24_hint",
                    True, _ocr_proof, on_request=True),
@@ -157,6 +163,23 @@ def actions() -> tuple:
         # v1.0.337: the songs heard timed per line, word and syllable
         TestAction("E.33", "e33_name", "e33_hint",
                    True, _heard_timing, on_request=True),
+        # v1.0.344: new text readers, and the program's own
+        TestAction("E.34", "e34_name", "e34_hint",
+                   True, _word_set, on_request=True),
+        TestAction("E.35", "e35_name", "e35_hint",
+                   True, _own_reader, on_request=True),
+        # v1.0.365: one song, one name
+        TestAction("C.24", "c24_name", "c24_hint",
+                   True, _song_names, on_request=True),
+        # v1.0.366: the intros of producers off the loose songs
+        TestAction("C.25", "c25_name", "c25_hint",
+                   True, _intros, on_request=True),
+        # v1.0.367: the versions to sing along with
+        TestAction("C.26", "c26_name", "c26_hint",
+                   True, _sing_along, on_request=True),
+        # v1.0.363: another aligner beside the two
+        TestAction("E.36", "e36_name", "e36_hint",
+                   True, _aligner_trial, on_request=True),
     ) + _private()
 
 
@@ -262,6 +285,54 @@ def _heard_timing(context, report, cancelled) -> str:
     from . import heard_timing
 
     return heard_timing.run(context, report, cancelled)
+
+
+def _word_set(context, report, cancelled) -> str:
+    from . import word_set
+
+    return word_set.run(context, report, cancelled)
+
+
+def _two_readers(context, report, cancelled) -> str:
+    from . import two_readers
+
+    return two_readers.run(context, report, cancelled)
+
+
+def _own_reader(context, report, cancelled) -> str:
+    from . import own_reader
+
+    return own_reader.run(context, report, cancelled)
+
+
+def _qwen_listen(context, report, cancelled) -> str:
+    from . import qwen_listen
+
+    return qwen_listen.run(context, report, cancelled)
+
+
+def _song_names(context, report, cancelled) -> str:
+    from . import song_names
+
+    return song_names.run(context, report, cancelled)
+
+
+def _intros(context, report, cancelled) -> str:
+    from . import intros
+
+    return intros.run(context, report, cancelled)
+
+
+def _sing_along(context, report, cancelled) -> str:
+    from . import sing_along
+
+    return sing_along.run(context, report, cancelled)
+
+
+def _aligner_trial(context, report, cancelled) -> str:
+    from . import aligner_trial
+
+    return aligner_trial.run(context, report, cancelled)
 
 
 def _sure_trial(context, report, cancelled) -> str:

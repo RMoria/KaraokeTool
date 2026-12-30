@@ -34,7 +34,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from modules import filesystem, work_queue
+from modules import filesystem, round_order, site_pace, work_queue
 from modules.translations import t
 
 logger = logging.getLogger(__name__)
@@ -645,6 +645,11 @@ def _registered_long_ago(data: dict, queue) -> bool:
     return time.time() - moment > queue.LOST_WEB_S
 
 
+#: v1.0.352: a round that reads videos waits this long for the computers
+#: at home.
+WEB_LAST_S = 3 * work_queue.NET_WAIT_S
+
+
 class RelayQueue(work_queue.Queue):
     """:class:`modules.work_queue.Queue` on a folder of the helper's own
     that holds what the relay has: the waiting rounds are fetched before
@@ -1237,10 +1242,16 @@ class Publisher:
         # verkeer"): the rounds with the least to send per second of work
         # first, and only as many as the web helpers can take soon; the
         # rest stays for the helpers at home
+        # v1.0.353: the lyrics sites by one at a time: one such round there
+        self._site_round = any(
+            work_queue.job_class(work_queue._read_json(path)) in
+            site_pace.SEAT_CLASSES for jid in remote_jobs | set(claims)
+            for path in (q.jobs / f"{jid}.json", q.claimed / f"{jid}.json")
+            if path.exists()) if out is not None and not paused else True
         room = self.room(len(remote_jobs - set(claims)),
                          len(waiting_here - remote_jobs - set(claims)),
                          self.idle_home()) if out is not None and \
-            not paused else 0
+            not paused else -1
         for job in self.choose(waiting_here - remote_jobs - set(claims),
                                room, self.web_can()):
             self.send(job, out)
@@ -1417,13 +1428,21 @@ class Publisher:
         """The rounds for the relay: lightest to send per second of work
         first, ``room`` at most; v1.0.127: only rounds a web helper there
         can do (``can``)."""
-        if room <= 0:
+        if room < 0:
             return []
         found = []
         try:
             speeds = self.queue.read_speeds()
         except OSError:
             speeds = {}
+        # v1.0.358: a task for one computer goes there when it is a web
+        # helper at work, and then before every round - those for the
+        # Ninkears waited 44 minutes behind the rounds of a test
+        try:
+            there = {work_queue.host_of(str(status.get("worker"))).lower()
+                     for status in self.live(self.client.workers())}
+        except RelayError:
+            there = set()
         sizes = self.state.setdefault("sizes", {})
         weighed = 0
         for jid in sorted(candidates):
@@ -1432,8 +1451,15 @@ class Publisher:
                 continue
             if can is not None and not set(job.get("needs") or ()) <= can:
                 continue
+            # v1.0.352 (the owner: much network traffic to the web helpers
+            # last)
+            if not job.get("for") and round_order.heavy(job) and \
+                    time.time() - work_queue._mtime(
+                        self.queue.jobs / f"{jid}.json") < WEB_LAST_S:
+                continue
             if job.get("for"):
-                found.append((float("inf"), jid, job))
+                if str(job["for"]).lower() in there:
+                    found.append((0.0, jid, job))
                 continue
             if str(job.get("id")) not in sizes:
                 if weighed >= self.WEIGH_PER_LOOK:
@@ -1444,8 +1470,17 @@ class Publisher:
         # same line as the helpers at home - the run that began first
         # first (as work_queue.weight_order), within it the lightest to
         # send
-        found.sort(key=lambda item: (_seq(item[2]), item[0], item[1]))
-        return [job for _w, _j, job in found[:room]]
+        found.sort(key=lambda item: (not item[2].get("for"), _seq(item[2]),
+                                  item[0], item[1]))
+        own = sum(1 for item in found if item[2].get("for"))
+        out, had = [], getattr(self, "_site_round", False)
+        for _w, _j, job in found:
+            if work_queue.job_class(job) in site_pace.SEAT_CLASSES:
+                if had:
+                    continue
+                had = True
+            out.append(job)
+        return out[:max(room, own)]
 
     #: v1.0.90: a web helper missing this long has left its round.
     ORPHAN_S = 180.0
@@ -1738,6 +1773,8 @@ def away(config: dict | None) -> bool:
 #: v1.0.294: a round of the publisher that takes longer is left for a
 #: new one; and how often the log says it is still at work.
 STUCK_S = 10 * 60.0
+#: v1.0.342: so many times without an answer before it is said.
+AWAY_AFTER = 3
 ALIVE_S = 30 * 60.0
 WATCH_S = 60.0
 
@@ -1762,7 +1799,7 @@ def start_publisher(queue: work_queue.Queue, config: dict,
             "generation": 0, "said": time.monotonic()}
 
     def keep(generation: int) -> None:
-        said_away = False
+        said_away, missed = False, 0
         while beat["generation"] == generation:
             if _STATE.get("off"):
                 # v1.0.75: switched off in the settings - no traffic
@@ -1775,7 +1812,7 @@ def start_publisher(queue: work_queue.Queue, config: dict,
                     return              # a newer one took over meanwhile
                 if said_away:
                     logger.info(t("log_relay_back"))
-                said_away = False
+                said_away, missed = False, 0
                 if any(counts.values()):
                     logger.info(t("log_relay_synced"), counts["sent"],
                                 counts["claimed"], counts["answers"],
@@ -1783,9 +1820,15 @@ def start_publisher(queue: work_queue.Queue, config: dict,
                 if counts.get("direct"):
                     logger.info(t("log_relay_direct"), counts["direct"])
             except Exception as exc:  # noqa: BLE001 - never the program
-                if not said_away:
+                # v1.0.342 (the owner, 28 December: the site is on a slow
+                # server that now and then has other work): one slow answer
+                # is not away, some in a row are
+                missed += 1
+                if missed == AWAY_AFTER:
                     logger.warning(t("log_relay_away"), str(exc)[:200])
-                said_away = True
+                    said_away = True
+                elif not said_away:
+                    logger.debug(t("log_relay_away"), str(exc)[:200])
             beat["ended"] = time.monotonic()
             if beat["ended"] - beat["said"] >= ALIVE_S:
                 beat["said"] = beat["ended"]
@@ -1992,7 +2035,9 @@ def server_script(raw: dict) -> str:
               "MADE": time.strftime("%Y-%m-%d %H:%M"),
               "IBAY": server["ibay"], "WEBSUB": str(server["web"]).strip("/"),
               "MOUNT": str(server["mount"]).rstrip("/"), "NAS": server["nas"],
-              "NAS_USER": server["nas_user"], "DATA": data, "STORE": store}
+              "NAS_USER": server["nas_user"], "DATA": data, "STORE": store,
+              # v1.0.342: the half of the key Kate's site is signed with
+              "KATE_KEY": str(raw.get("kate_key") or "").strip()}
     text = SCRIPT_TEMPLATE.read_text(encoding="utf-8")
     for key, value in values.items():
         text = text.replace(f"@{key}@", _shell(value))

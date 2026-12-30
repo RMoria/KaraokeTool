@@ -88,7 +88,9 @@ def clean_part(text: str) -> str:
 def clean_name(stem: str) -> tuple[str, str]:
     """``(artist, title)`` of a file name; the artist ``""`` when the
     name has none."""
-    stem = str(stem)
+    from .filesystem import without_pictures
+
+    stem = without_pictures(stem)
     for _ in range(2):
         stem = _LEAD.sub("", stem)
     if "_" in stem and " " not in stem:

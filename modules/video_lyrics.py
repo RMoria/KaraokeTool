@@ -332,6 +332,9 @@ class Rapid3Ocr:
         except ImportError as exc:
             raise OcrUnavailable(t("err_video_ocr_missing")) from exc
         self._engine = RapidOCR(params=params or None)
+        # v1.0.344: "the text detection result is empty", hundreds of lines
+        # a day per helper: a picture without text is no warning
+        logging.getLogger("RapidOCR").setLevel(logging.ERROR)
 
     def __call__(self, image: np.ndarray) -> list[Reading]:
         found = self._engine(np.ascontiguousarray(image[..., ::-1]))

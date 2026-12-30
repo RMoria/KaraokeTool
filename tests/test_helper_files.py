@@ -40,6 +40,10 @@ PROGRAM_ONLY = {
         "kept_answers", "keep_for_analysis", "SLIM_KINDS",
         "REPLAY_UNMARKED", "_has_files", "analysis_file", "Trial",
         "is_new_test"},
+    # v1.0.342: the program's own thread to the web site, and the files
+    # for the server
+    "parts/relay/__init__.py": {
+        "start_publisher", "AWAY_AFTER", "server_script", "server_files"},
 }
 
 

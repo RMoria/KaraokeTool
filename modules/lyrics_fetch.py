@@ -155,7 +155,9 @@ def clean_title(raw: str) -> tuple[str, str]:
     """(artist, title) of what a file or a tag calls a song: the brackets
     that say "(Official Video)" and the like go; "Artist - Title" is split;
     without a dash the artist is empty."""
-    text = str(raw or "").strip().strip('"')
+    from .filesystem import without_pictures
+
+    text = without_pictures(raw).strip('"')
     for _ in range(3):
         before = text
         text = _NOISE.sub("", text)
@@ -905,7 +907,8 @@ def search_by_text(text: str, fetch: Fetch | None = None,
     paced = fetch is None
     if paced:
         # v1.0.328: Genius at the pace of this location
-        wait = site_pace.turn("genius")
+        with site_pace.Seat() as mine:
+            wait = site_pace.turn("genius") if mine else None
         if wait is None:
             return []
         time.sleep(wait)
@@ -1323,6 +1326,11 @@ def performer(artist: str) -> str:
     return ""
 
 
+#: v1.0.352: told of a site that is waited for longer than this (s).
+WAITS: list = []
+WAIT_SAID_S = 10.0
+
+
 def fetch_reference(artist: str, title: str, **kwargs) -> Reference | None:
     """:func:`fetch_one`; v1.0.95: when no site had the song, the other
     ways to ask for it (:func:`search_variants`), the first that gives
@@ -1581,22 +1589,56 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
                 return None
     # v1.0.328: the real sites at the pace of this location
     paced = fetch is None
-    fetch = fetch or http_fetch
+    if paced:
+        # v1.0.353: by one at a time there; the others go on with what is
+        # kept (C.15 asks what is missing later)
+        with site_pace.Seat() as mine:
+            return _ask(artist, title, kept, sources, found, asked, failed,
+                        http_fetch, True, cache, pause, say) if mine else \
+                load_cached(artist, title, cache)
+    return _ask(artist, title, kept, sources, found, asked, failed, fetch,
+                False, cache, pause, say)
+
+
+def _beside(work: Callable[[str], None], names) -> None:
+    """``work`` for every name at once; the first that falls over says so."""
+    wrong: list[BaseException] = []
+
+    def run(name: str) -> None:
+        try:
+            work(name)
+        except BaseException as exc:  # noqa: BLE001 - said by the caller
+            wrong.append(exc)
+
+    lanes = [threading.Thread(target=run, args=(name,), daemon=True)
+             for name in names]
+    for lane in lanes:
+        lane.start()
+    for lane in lanes:
+        lane.join()
+    if wrong:
+        raise wrong[0]
+
+
+def _ask(artist: str, title: str, kept: Box, sources, found: dict,
+         asked: list, failed: dict, fetch: Fetch, paced: bool, cache: Path,
+         pause, say) -> Reference | None:
+    """:func:`fetch_one`: the sites that were not asked yet."""
     extra: dict[str, str] = {}
     slow = slow_sites(health_place(cache))
     seen: dict[str, tuple[str, float]] = {}
-    for name in sources:
+    def one(name: str) -> None:
         if name in asked or name in failed:
-            continue
+            return
         finder = finder_for(name)
         if finder is None:
             # v1.0.46: a site of the private parts while they are away -
             # not asked, so it is asked when they are back
-            continue
+            return
         if name in slow:
             # v1.0.267: it hung here lately - not asked now, so later
             say(t("log_lyrics_site_slow").format(site=name))
-            continue
+            return
         if paced:
             wait = site_pace.turn(name)
             if wait is None:
@@ -1605,7 +1647,10 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
                     name)) - NOTHING_DAYS * 86400
                 say(t("log_lyrics_site_rests").format(
                     site=name, how=site_pace.said(name)))
-                continue
+                return
+            if wait >= WAIT_SAID_S:
+                for tell in WAITS:
+                    tell(name, wait)
             pause(wait)
         asked.append(name)
 
@@ -1629,7 +1674,7 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
                     site_pace.note(name, True)
                 seen[name] = ("empty", time.monotonic() - began)
                 say(t("log_lyrics_no_page").format(site=name))
-                continue
+                return
             lines = clean_text(parse_lyrics(name, raw), artist, title)
             if sum(1 for line in lines if line) < MIN_LINES:
                 lines = []
@@ -1641,7 +1686,7 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
             if paced:
                 site_pace.note(name, False)
             say(t("log_lyrics_site_failed").format(site=name, error=exc))
-            continue
+            return
         except (FetchError, OSError, ValueError) as exc:
             seen[name] = ("failed", time.monotonic() - began)
             # v1.0.327 (the owner: more sites; 51,156 songs had one): an
@@ -1654,7 +1699,7 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
                     logger.info(t("log_lyrics_site_rests").format(
                         site=name, how=site_pace.said(name)))
             say(t("log_lyrics_site_failed").format(site=name, error=exc))
-            continue
+            return
         seen[name] = ("found" if lines else "empty",
                       time.monotonic() - began)
         if paced:
@@ -1668,6 +1713,19 @@ def fetch_one(artist: str, title: str, *, fetch: Fetch | None = None,
                 site=name, lines=sum(1 for line in lines if line)))
         else:
             say(t("log_lyrics_empty").format(site=name))
+
+    # v1.0.355: every site for itself, all at once - one after the other the
+    # one that looks for a location took 36 seconds a song
+    if paced:
+        _beside(one, sources)
+        found = {name: found[name] for name in [
+            *(name for name in found if name not in sources),
+            *(name for name in sources if name in found)]}
+        asked.sort(key=lambda name: list(sources).index(name)
+                   if name in sources else -1)
+    else:
+        for name in sources:
+            one(name)
     _note_health(health_place(cache), seen)
     reference = consensus(found, artist, title)
     try:

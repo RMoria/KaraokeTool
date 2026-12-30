@@ -40,13 +40,3 @@ def test_c16_counts_no_extra_lanes() -> None:
         {"worker": "Pav-mixed", "state": "waiting"},
         {"worker": "Pav-extra1", "state": "working"}])
     assert llm_trial._pav_busy(queue, "Pav") == 0
-
-
-def test_a_lyrics_round_claimed_by_another_lane(tmp_path) -> None:
-    from modules import extra_lanes
-
-    (tmp_path / "a.owner").write_text("Pav-extra1 tok")
-    (tmp_path / "a.json").write_text(json.dumps({"class": "lyrics"}))
-    assert extra_lanes.claimed_by(tmp_path, "Pav")
-    assert not extra_lanes.claimed_by(tmp_path, "Pav", but="Pav-extra1")
-    assert not extra_lanes.claimed_by(tmp_path, "Dell")

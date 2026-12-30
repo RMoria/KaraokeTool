@@ -81,6 +81,14 @@ def main(argv: list[str]) -> int:
         pass
     job = json.loads(Path(job_file).read_text(encoding="utf-8"))
     _watch_dump(stop_file)
+    if {"whisper", "whisperx", "murmel"} & set(job.get("needs") or ()):
+        # v1.0.351: one model file a round is compared with its source
+        try:
+            from modules import checked_fetch, whisper
+
+            checked_fetch.look(whisper.hub_cache_dir())
+        except Exception as exc:  # noqa: BLE001 - never the round
+            print(f"checked_fetch: {type(exc).__name__}", flush=True)
     began = time.monotonic()
     try:
         from modules import queue_jobs, work_queue

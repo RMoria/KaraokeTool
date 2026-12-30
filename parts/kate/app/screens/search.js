@@ -52,10 +52,10 @@ function named(song, typed) {
 }
 
 export class Search {
-    /** ``rows``: [id, artist, title, lang, pop, also] of every song. */
+    /** ``rows``: [id, artist, title, lang, pop, also, way, cats] of every song. */
     constructor(rows) {
-        this.songs = rows.map(([id, artist, title, lang, pop, also]) => ({
-            id, artist, title, lang, pop, nart: plain(artist), ntit: plain(title), also: plain(also || '')}));
+        this.songs = rows.map(([id, artist, title, lang, pop, also, way, cats]) => ({
+            id, artist, title, lang, pop, way: way || 0, cats: cats || 0, nart: plain(artist), ntit: plain(title), also: plain(also || '')}));
         this.words = new Map();             // word -> [song numbers]
         this.songs.forEach((song, number) => {
             const every = new Set();
@@ -146,11 +146,11 @@ export class Search {
         return [...out].sort((a, b) => a[1][0] - b[1][0]).slice(0, 40);
     }
 
-    find(typed, lang = '', most = 40) {
+    find(typed, lang = '', cat = 0, most = 40) {
         const text = plain(typed).slice(0, 80);
-        const wanted = (song) => !lang || song.lang === lang;
+        const wanted = (song) => (!lang || song.lang === lang) && (!cat || (song.cats & cat) !== 0);
         if (text.length < 2) {
-            return {hits: [], maybe: [], popular: text ? [] : this.popular(lang, 20)};
+            return {hits: [], maybe: [], popular: text ? [] : this.popular(wanted, cat ? 60 : 20)};
         }
         const every = text.split(' ').slice(0, 8);
         const chosen = every.filter((word) => !SMALL.has(word));
@@ -171,7 +171,7 @@ export class Search {
         const hits = [...left].map((number) => this.songs[number]).filter(wanted)
             .sort((a, b) => worth(b) - worth(a) || b.pop - a.pop || (a.nart + a.ntit < b.nart + b.ntit ? -1 : 1)).slice(0, most);
         const maybe = hits.length < 4 && text.length >= 3 ? this.maybe(words, text, wanted, new Set(hits.map((song) => song.id))) : [];
-        return {hits, maybe, popular: hits.length || maybe.length ? [] : this.popular(lang, 4)};
+        return {hits, maybe, popular: hits.length || maybe.length ? [] : this.popular(wanted, 4)};
     }
 
     maybe(words, typed, wanted, not, most = 4) {
@@ -217,8 +217,8 @@ export class Search {
         return out;
     }
 
-    popular(lang, most) {
-        return this.songs.filter((song) => song.pop > 0 && (!lang || song.lang === lang))
+    popular(wanted, most) {
+        return this.songs.filter((song) => song.pop > 0 && wanted(song))
             .sort((a, b) => b.pop - a.pop).slice(0, most);
     }
 }

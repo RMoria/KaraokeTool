@@ -131,7 +131,7 @@ def test_a_song_goes_to_the_model_in_numbered_pieces(monkeypatch) -> None:
         llm_host.song_text({"lines": lines})
 
 
-def test_c15_leaves_the_carnival_songs_to_c18(tmp_path) -> None:
+def test_c15_leaves_the_songs_of_c18_to_it(tmp_path) -> None:
     from modules import library, lyrics_missing, song_db
 
     config = tmp_path / "config"
@@ -229,7 +229,7 @@ def test_a_lyrics_round_shows_it_lives(monkeypatch, capsys, tmp_path
     cdg_survey.run_lyrics_round(
         {"payload": {"songs": [["k", "A", "B"], ["l", "C", "D"]]}},
         SimpleNamespace(root=tmp_path), lambda: False)
-    assert "song 2/2" in capsys.readouterr().out
+    assert "C - D" in capsys.readouterr().out
 
 
 def test_e25_asks_no_times_per_word(tmp_path, monkeypatch) -> None:

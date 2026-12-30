@@ -315,6 +315,11 @@ def probe_main(python: str | None = None) -> str | None:
     return _try(MAIN_CHECK, python)
 
 
+def probe_aligner(python: str | None = None) -> str | None:
+    """v1.0.344: WhisperX loads, with the transformers under it."""
+    return _try("import whisperx.alignment\nprint('ok')\n", python)
+
+
 def probe_ocr(python: str | None = None) -> str | None:
     """The text reader starts."""
     return _try(OCR_CHECK, python)

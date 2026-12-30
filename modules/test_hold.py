@@ -90,6 +90,21 @@ def free_after(config_dir: Path, done: str) -> list[str]:
     return freed
 
 
+def free_one(config_dir: Path, name: str) -> bool:
+    """v1.0.364: ``name`` held no more; was it?"""
+    path = Path(config_dir) / HELD
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+        if name not in found:
+            return False
+        found.pop(name)
+        path.write_text(json.dumps(found, ensure_ascii=False, indent=1),
+                        encoding="utf-8")
+    except (OSError, ValueError, TypeError):
+        return False
+    return True
+
+
 def without_held(config_dir: Path, codes) -> list[str]:
     """``codes`` without the held ones (said in the log)."""
     hold = held(config_dir)

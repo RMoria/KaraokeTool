@@ -10,7 +10,7 @@ const NL = {
     singer: 'Wie zingt?', undo: 'Laatste stap terug', drag: 'Sleep naar een andere plek', approve: 'Goedkeuren', more: 'Meer', remove: 'Weghalen',
     here_yes: 'Staat klaar', here_busy: 'Wordt gehaald', here_wait: 'Nog te halen', here_no: 'Kan niet gehaald worden', queue_empty: 'De wachtrij is leeg.',
     sing_now: 'Nu zingen', to_top: 'Bovenaan', one_up: 'Een omhoog', one_down: 'Een omlaag', to_bottom: 'Onderaan', hold: 'Even overslaan', hold_off: 'Weer meedoen',
-    rename: 'Naam wijzigen', tab_requests: 'Aanvragen', tab_evening: 'Avond', tab_cache: 'Voorraad', tab_windows: 'Indeling', fetching: 'Wordt gehaald...',
+    rename: 'Naam wijzigen', karaoke: 'Karaoke', sung: 'Met zang', soft: 'Met zachte zang', sung_only: 'Alleen met zang', any_way: 'Geen voorkeur', wish: 'Muziek', to_karaoke: 'Naar karaoke', to_sung: 'Naar met zang', to_soft: 'Naar met zachte zang', tab_requests: 'Aanvragen', tab_evening: 'Avond', tab_sound: 'Geluid', tab_cache: 'Voorraad', tab_windows: 'Indeling', fetching: 'Wordt gehaald...',
     have_made: 'Laten maken', have_made_note: 'KaraokeTool maakt dit liedje met voorrang', refuse: 'Afwijzen', no_requests: 'Geen aanvragen.',
     request_lyrics: 'Songtekst erbij', request_lyrics_hint: 'De songtekst, een regel per zin (mag leeg blijven)', state_new: 'nieuw',
     state_approved: 'wacht op KaraokeTool', state_making: 'wordt gemaakt', state_done: 'klaar om te zingen', state_refused: 'afgewezen',
@@ -36,6 +36,11 @@ const NL = {
     folder_choose: 'Map kiezen...', folder_leave: 'Niet meer gebruiken', folder_none: 'Geen map gekozen.', folder_looking: 'Er wordt in de map gekeken...',
     folder_away: 'De map is nu niet te bereiken. Kate speelt door met wat hier staat.', folder_there: '{videos} video\'s in de map.',
     folder_stock: 'Ook hier de voorraad bewaren (in de submap Kate-voorraad)', folder_readonly: 'In deze map mag niet geschreven worden: de voorraad blijft op deze computer.',
+    output: 'Geluid uit', output_windows: 'Wat Windows gebruikt', output_away: 'staat uit', output_gone: '{name} is weg; het geluid gaat via Windows verder.',
+    late: 'Zoveel later komt het geluid aan bij: {name}', late_less: '0,1 seconde minder', late_more: '0,1 seconde meer',
+    late_note: 'Tekst en beeld wachten zo lang op het geluid. Testen: het zangscherm licht elke seconde op; zet − of + tot de tik en de flits samenvallen.',
+    beat: 'Testen', beat_stop: 'Stop de test', beat_busy: 'Testen kan als er geen liedje op staat.', opt_even: 'Elk liedje even hard laten klinken',
+    look_now: 'Nieuwe versie?', look_newest: 'Dit is de nieuwste Kate.',
     renew: 'Kate {version} is er: bijwerken', renew_ask: 'Kate {version} ophalen en meteen starten? Dat duurt een paar minuten.', renew_later: 'Dat kan niet terwijl er een liedje speelt.',
     renew_wrong: 'De nieuwe versie kwam niet goed binnen. Later nog een keer.', renewing: 'Nieuwe versie ophalen:', player_name: 'Naam van deze computer',
     player_name_hint: 'Bijvoorbeeld: laptop zaal', couple: 'Koppelen', wrong_code: 'Die code klopt niet of is al gebruikt.', too_often: 'Even wachten, dat ging te vaak.',
@@ -44,6 +49,9 @@ const NL = {
     lyrics_sent: 'Bewaard. Voor andere klanten pas na goedkeuring.', screen_next: 'Aan de beurt', screen_after: 'Straks', screen_empty: 'Wie zingt er?', screen_join: 'Zing mee! Code',
     your_name: 'Je naam', sing_this: 'Zing dit', in_queue: 'Je staat in de wachtrij.', closed: 'Er kunnen nu geen liedjes bij.', waits_yes: 'wacht op goedkeuring',
     nearly: 'Je bent zo aan de beurt!', evening_over: 'Deze avond is voorbij, of de code klopt niet. Scan de code op het scherm.', all: 'Alles',
+    all_kinds: 'Alle soorten', kind_film: 'Film en series', kind_musical: 'Musicals', kind_top2000: 'Top 2000', kind_nl1000: 'NL Top 1000',
+    kind_carnival: 'Carnaval en feest', kind_christmas: 'Kerst en Sinterklaas', kind_children: 'Kinderen', kind_duet: 'Duet en feat.', kind_medley: 'Medleys', kind_live: 'Live',
+    kind_acoustic: 'Akoestisch', kind_folk: 'Traditioneel', kind_gospel: 'Gospel',
 };
 const EN = {
     screen: 'Screen', songs: 'Songs', queue: 'Queue', rest: 'More', play: 'Play', pause: 'Pause', again: 'From the start', next: 'Next',
@@ -55,7 +63,7 @@ const EN = {
     singer: 'Who sings?', undo: 'Last step back', drag: 'Drag to another place', approve: 'Approve', more: 'More', remove: 'Remove',
     here_yes: 'Ready', here_busy: 'Being fetched', here_wait: 'To be fetched', here_no: 'Cannot be fetched', queue_empty: 'The queue is empty.',
     sing_now: 'Sing now', to_top: 'To the top', one_up: 'One up', one_down: 'One down', to_bottom: 'To the bottom', hold: 'Skip for now', hold_off: 'Back in',
-    rename: 'Change the name', tab_requests: 'Requests', tab_evening: 'Evening', tab_cache: 'Songs here', tab_windows: 'Layout', fetching: 'Being fetched...',
+    rename: 'Change the name', karaoke: 'Karaoke', sung: 'With singer', soft: 'With soft singer', sung_only: 'Only with singer', any_way: 'No preference', wish: 'Music', to_karaoke: 'To karaoke', to_sung: 'To with singer', to_soft: 'To with soft singer', tab_requests: 'Requests', tab_evening: 'Evening', tab_sound: 'Sound', tab_cache: 'Songs here', tab_windows: 'Layout', fetching: 'Being fetched...',
     have_made: 'Have it made', have_made_note: 'KaraokeTool makes this song first', refuse: 'Refuse', no_requests: 'No requests.',
     request_lyrics: 'Add the lyrics', request_lyrics_hint: 'The lyrics, a line each (may stay empty)', state_new: 'new',
     state_approved: 'waits for KaraokeTool', state_making: 'being made', state_done: 'ready to sing', state_refused: 'refused',
@@ -81,6 +89,11 @@ const EN = {
     folder_choose: 'Choose folder...', folder_leave: 'Use no longer', folder_none: 'No folder chosen.', folder_looking: 'Looking in the folder...',
     folder_away: 'The folder cannot be reached now. Kate plays on with what is here.', folder_there: '{videos} videos in the folder.',
     folder_stock: 'Keep the stock here too (in the folder Kate-voorraad)', folder_readonly: 'This folder cannot be written: the stock stays on this computer.',
+    output: 'Sound comes out of', output_windows: 'What Windows uses', output_away: 'switched off', output_gone: '{name} went away; the sound goes on through Windows.',
+    late: 'The sound arrives this much later at: {name}', late_less: '0.1 second less', late_more: '0.1 second more',
+    late_note: 'Lyrics and picture wait this long for the sound. To test: the singers\' screen lights up every second; press − or + until the tick and the flash come together.',
+    beat: 'Test', beat_stop: 'Stop the test', beat_busy: 'Testing is possible when no song is on.', opt_even: 'Make every song sound as loud',
+    look_now: 'New version?', look_newest: 'This is the newest Kate.',
     renew: 'Kate {version} is there: update', renew_ask: 'Fetch Kate {version} and start it at once? That takes a few minutes.', renew_later: 'Not while a song plays.',
     renew_wrong: 'The new version did not come over well. Again later.', renewing: 'Fetching the new version:', player_name: 'Name of this computer',
     player_name_hint: 'For instance: laptop hall', couple: 'Couple', wrong_code: 'That code is wrong or was used already.', too_often: 'Wait a moment, that was too often.',
@@ -89,12 +102,22 @@ const EN = {
     lyrics_sent: 'Kept. For other customers after approval.', screen_next: 'Up now', screen_after: 'Next', screen_empty: 'Who sings?', screen_join: 'Join in! Code',
     your_name: 'Your name', sing_this: 'Sing this', in_queue: 'You are in the queue.', closed: 'No songs can be added now.', waits_yes: 'waits for approval',
     nearly: 'You are up soon!', evening_over: 'This evening is over, or the code is wrong. Scan the code on the screen.', all: 'All',
+    all_kinds: 'All kinds', kind_film: 'Film and series', kind_musical: 'Musicals', kind_top2000: 'Top 2000', kind_nl1000: 'NL Top 1000',
+    kind_carnival: 'Carnival and party', kind_christmas: 'Christmas', kind_children: 'Children', kind_duet: 'Duet and feat.', kind_medley: 'Medleys', kind_live: 'Live',
+    kind_acoustic: 'Acoustic', kind_folk: 'Traditional', kind_gospel: 'Gospel',
 };
 
 const TEXTS = (navigator.language || 'nl').toLowerCase().startsWith('nl') ? NL : EN;
 
 export function t(key) {
     return TEXTS[key] ?? key;
+}
+
+/** The kinds of songs: a bit of ``cats`` (parts/kate/categories.json) and
+ *  its name. */
+export function kinds() {
+    return [[0, t('all_kinds')], ...[[1, 'film'], [2, 'musical'], [2048, 'top2000'], [4096, 'nl1000'], [64, 'carnival'], [16, 'christmas'], [32, 'children'],
+        [128, 'duet'], [256, 'medley'], [4, 'live'], [8, 'acoustic'], [512, 'folk'], [1024, 'gospel']].map(([bit, name]) => [bit, t('kind_' + name)])];
 }
 
 export function languages() {

@@ -1,14 +1,14 @@
 // Kate: the window of who runs the evening - it plays here or works
 // another player from afar.
 
-import {Refused, ask, dialog, el, kept, minutes, say} from './tools.js';
+import {Refused, ask, dialog, el, kept, minutes, say, voicesOf, wishField, VOICES} from './tools.js';
 import {Engine, Remote} from './engine.js';
 import {drawer} from './store.js';
 import {Painter, follow} from './draw.js';
 import {Layout} from './layout.js';
 import {Search} from './search.js';
 import {editLyrics} from './editor.js';
-import {languages, t} from './texts.js';
+import {kinds, languages, t} from './texts.js';
 
 const page = document.getElementById('kate');
 const program = window.program;
@@ -93,11 +93,15 @@ function searchPanel() {
         kept.set('lang', code);
         looking(false);
     }}, name)));
+    parts.kinds = el('div.langs', {}, kinds().map(([bit, name]) => el('button.chip', {'data-kind': bit, onclick: () => {
+        kind = bit;
+        looking(false);
+    }}, name)));
     parts.found = el('div.songs');
-    return panel('search', t('songs'), el('div.bar', {}, parts.typed), parts.langs, parts.found);
+    return panel('search', t('songs'), el('div.bar', {}, parts.typed), parts.langs, parts.kinds, parts.found);
 }
 
-let asking = 0, waiting = 0;
+let asking = 0, waiting = 0, kind = 0;
 
 /** What fits while somebody types: the songs known here at once, or the
  *  site when they are not here yet. */
@@ -107,14 +111,17 @@ async function looking(done) {
     for (const chip of parts.langs.children) {
         chip.classList.toggle('on', chip.dataset.lang === lang);
     }
+    for (const chip of parts.kinds.children) {
+        chip.classList.toggle('on', Number(chip.dataset.kind) === kind);
+    }
     const turn = ++asking;
     clearTimeout(waiting);
     let found = null;
     if (search) {
-        found = search.find(typed, lang);
+        found = search.find(typed, lang, kind);
     } else {
         try {
-            found = await ask('search', {q: typed, lang});
+            found = await ask('search', {q: typed, lang, ...(kind ? {cat: kind} : {})});
         } catch {
             found = {hits: [], maybe: [], popular: []};
         }
@@ -126,15 +133,16 @@ async function looking(done) {
     parts.found.replaceChildren(
         ...found.hits.map(songRow),
         ...(found.maybe.length ? [el('h3', {}, t('did_you_mean')), ...found.maybe.map(songRow)] : []),
-        ...(found.popular.length ? [el('h3', {}, typed.trim() ? t('nothing_popular') : t('popular')), ...found.popular.map(songRow)] : []),
+        ...(found.popular.length ? [el('h3', {}, typed.trim() ? t('nothing_popular') : kind ? kinds().find(([bit]) => bit === kind)[1] : t('popular')), ...found.popular.map(songRow)] : []),
         ...(nothing || (typed && found.hits.length < 4) ? [el('button.ask', {onclick: () => request(typed)}, t('ask_song'))] : []));
-    if (nothing) {
+    if (nothing && !kind) {
         waiting = setTimeout(() => engine.missed(typed), done ? 0 : 2500);
     }
 }
 
 function songRow(song) {
-    return el('div.song', {ondblclick: () => singer(song, 'end')}, el('div.name', {}, el('b', {}, song.title), el('span', {}, song.artist)),
+    return el('div.song', {ondblclick: () => singer(song, 'end')}, el('div.name', {}, el('b', {}, song.title), el('span', {}, song.artist),
+        song.way ? el('span.sung', {}, song.way === 2 ? t('sung_only') : voicesOf(song).map((voice) => t(VOICES[voice])).join(' / ')) : null),
         button('↥', t('add_next'), () => singer(song, 'next')), button('+', t('add'), () => singer(song, 'end'), '.main'));
 }
 
@@ -145,11 +153,17 @@ function singer(song, at) {
         box.close();
         name = name.trim();
         name && kept.set('singers', [name, ...names.filter((other) => other !== name)].slice(0, 60));
-        send({do: 'add', song: {id: song.id, artist: song.artist, title: song.title, lang: song.lang}, singer: name, at});
+        send({do: 'add', song: {id: song.id, artist: song.artist, title: song.title, lang: song.lang, way: song.way}, voice, singer: name, at});
         parts.typed.select();
     };
+    // with the singer of the record too: karaoke unless somebody says so
+    let [voice] = voicesOf(song);
+    const ways = voicesOf(song).length < 2 ? null : el('div.chips', {}, voicesOf(song).map((one) => el('button.chip' + (one ? '' : '.on'), {onclick: (event) => {
+        voice = one;
+        [...event.target.parentNode.children].forEach((one) => one.classList.toggle('on', one === event.target));
+    }}, t(VOICES[one]))));
     const field = el('input', {placeholder: t('singer'), maxLength: 40, onkeydown: (event) => event.key === 'Enter' && add(field.value)});
-    const box = dialog(`${song.artist} – ${song.title}`, el('div.bar', {}, field, el('button.main', {onclick: () => add(field.value)}, t('add'))),
+    const box = dialog(`${song.artist} – ${song.title}`, ways || '', el('div.bar', {}, field, el('button.main', {onclick: () => add(field.value)}, t('add'))),
         el('div.chips', {}, names.map((name) => el('button.chip', {onclick: () => add(name)}, name))));
     field.focus();
 }
@@ -174,7 +188,8 @@ function showQueue() {
         const share = engine.remote ? 0 : engine.store.share(entry.song);
         const row = el('div.entry' + (entry.approve ? '.approve' : '') + (entry.hold ? '.hold' : ''), {'data-qid': entry.qid},
             el('span.grip', {title: t('drag'), onpointerdown: (event) => drag(event, entry, place)}, '⠿'),
-            el('div.name', {}, el('b', {}, entry.singer || '–'), el('span', {}, `${entry.song.title} – ${entry.song.artist}`)),
+            el('div.name', {}, el('b', {}, entry.singer || '–'), el('span', {}, `${entry.song.title} – ${entry.song.artist}`),
+                entry.song.voice ? el('span.sung', {}, t(VOICES[Number(entry.song.voice)])) : null),
             el('span.here.' + how, {title: t('here_' + how)}, share ? `${Math.round(share * 100)}%` : HERE[how]));
         if (entry.approve) {
             row.append(button('✓', t('approve'), () => send({do: 'approve', qid: entry.qid}), '.main'));
@@ -192,6 +207,7 @@ function entryMenu(entry, place) {
     const box = dialog(entry.song.title, el('div.menu', {}, act(t('sing_now'), {do: 'now'}), act(t('to_top'), {do: 'move', to: 0}),
         act(t('one_up'), {do: 'move', to: place - 1}), act(t('one_down'), {do: 'move', to: place + 1}),
         act(t('to_bottom'), {do: 'move', to: 9999}), act(entry.hold ? t('hold_off') : t('hold'), {do: 'hold'}),
+        ...voicesOf(entry.song).filter((voice) => voice !== Number(entry.song.voice || 0)).map((voice) => act(t('to_' + VOICES[voice]), {do: 'voice', voice})),
         el('button', {onclick: () => { box.close(); editLyrics(entry.song, () => send({do: 'refresh', song: entry.song})); }}, t('lyrics_better'))),
         el('div.bar', {}, field, el('button', {onclick: () => { box.close(); send({do: 'singer', qid: entry.qid, singer: field.value}); }}, t('rename'))));
 }
@@ -231,14 +247,14 @@ function drag(event, entry, place) {
 
 function morePanel() {
     parts.more = el('div.more');
-    parts.tabs = ['requests', 'evening', 'cache', 'windows'].map((name) => el('button.tab', {'data-tab': name, onclick: () => tab(name)}, t('tab_' + name)));
+    parts.tabs = ['requests', 'evening', 'sound', 'cache', 'windows'].map((name) => el('button.tab', {'data-tab': name, onclick: () => tab(name)}, t('tab_' + name)));
     return panel('more', t('rest'), el('nav.tabs', {}, parts.tabs), parts.more);
 }
 
 function tab(name) {
     parts.tab = name;
     parts.tabs.forEach((one) => one.classList.toggle('on', one.dataset.tab === name));
-    ({requests: showRequests, evening: showEvening, cache: showCache, windows: showWindows})[name]();
+    ({requests: showRequests, evening: showEvening, sound: showSound, cache: showCache, windows: showWindows})[name]();
 }
 
 async function showRequests() {
@@ -247,7 +263,7 @@ async function showRequests() {
     try {
         const {requests} = await ask('requests');
         list.replaceChildren(...requests.map((row) => el('div.entry', {}, el('div.name', {}, el('b', {}, row.title), el('span', {}, row.artist)),
-            el('span.small', {}, `${row.votes}× · ${t('state_' + row.state)}`),
+            el('span.small', {}, `${row.votes}×${row.wish ? ' · ' + t(row.wish) : ''} · ${t('state_' + row.state)}`),
             ...(row.state === 'new' ? [button(t('have_made'), t('have_made_note'), () => decide(row, 'approved'), '.main'),
                 button(t('lyrics'), t('request_lyrics'), () => requestLyrics(row)), button('✕', t('refuse'), () => decide(row, 'refused'))] : []))));
         requests.length || list.append(el('p.small', {}, t('no_requests')));
@@ -275,18 +291,18 @@ function requestLyrics(row) {
 
 function request(typed) {
     const [artist, title] = [el('input', {placeholder: t('artist'), maxLength: 100}), el('input', {value: typed, placeholder: t('title'), maxLength: 120})];
-    const link = el('input', {placeholder: t('link_hint'), maxLength: 200});
+    const link = el('input', {placeholder: t('link_hint'), maxLength: 200}), wish = wishField(t);
     const box = dialog(t('ask_song'), el('form', {onsubmit: async (event) => {
         event.preventDefault();
         try {
-            await ask('request', {}, {artist: artist.value, title: title.value, link: link.value});
+            await ask('request', {}, {artist: artist.value, title: title.value, link: link.value, wish: wish.value});
             box.close();
             say(t('asked'));
             parts.tab === 'requests' && showRequests();
         } catch (wrong) {
             say(wrong.code === 400 ? t('artist_and_title') : t('no_site'), true);
         }
-    }}, el('label', {}, t('artist'), artist), el('label', {}, t('title'), title), el('label', {}, 'YouTube', link),
+    }}, el('label', {}, t('artist'), artist), el('label', {}, t('title'), title), el('label', {}, t('wish'), wish), el('label', {}, 'YouTube', link),
         el('footer', {}, el('button.main', {}, t('ask')))));
 }
 
@@ -306,7 +322,7 @@ function showEvening() {
         el('div.bar', {}, el('button', {onclick: () => sure(t('new_evening_ask'), () => send({do: 'evening'}).then(showEvening))}, t('new_evening')),
             el('button', {onclick: () => sure(t('clear_ask'), () => send({do: 'clear'}))}, t('clear_queue')),
             engine.remote ? null : el('button', {onclick: history}, t('history'))),
-        el('p.small', {}, me.customer.name, ' · ', me.player.name, engine.remote ? ` → ${engine.name || ''}` : '', ` · Kate ${about.version}`),
+        el('p.small', {}, me.customer.name, ' · ', me.player.name, engine.remote ? ` → ${engine.name || ''}` : '', ` · Kate ${about.version} `, el('button', {onclick: () => look(true)}, t('look_now'))),
         el('div.bar', {}, el('button', {onclick: () => { kept.set('mode', null); location.reload(); }}, t('other_way')),
             el('button', {onclick: () => sure(t('leave_ask'), async () => {
                 await ask('leave', {}, {}).catch(() => {});
@@ -328,6 +344,26 @@ function history() {
     const url = URL.createObjectURL(new Blob([lines.join('\r\n')], {type: 'text/csv'}));
     el('a', {href: url, download: 'kate_gezongen.csv'}).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/** Where the sound comes out, and how much later it gets there. */
+function showSound() {
+    const out = engine.remote ? engine.state.output : engine.summary().output;
+    if (!out) {
+        parts.more.replaceChildren(el('p.small', {}, t('no_site')));
+        return;
+    }
+    const change = (command) => send(command).then(() => setTimeout(() => parts.tab === 'sound' && showSound(), engine.remote ? 1500 : 50));
+    const names = out.wanted && !out.list.includes(out.wanted) ? [...out.list, out.wanted] : out.list;
+    const pick = el('select', {onchange: () => change({do: 'output', name: pick.value})}, el('option', {value: ''}, t('output_windows')),
+        ...names.map((name) => el('option', {value: name}, out.list.includes(name) ? name : `${name} (${t('output_away')})`)));
+    pick.value = out.wanted;
+    const idle = engine.state.phase === 'idle';
+    parts.more.replaceChildren(el('label', {}, t('output'), pick), el('p', {}, t('late').replace('{name}', out.now || t('output_windows'))),
+        el('div.bar.late', {}, button('−', t('late_less'), () => change({do: 'late', by: -0.1})), el('b', {}, `${out.late > 0 ? '+' : ''}${out.late.toFixed(1)} s`),
+            button('+', t('late_more'), () => change({do: 'late', by: 0.1})),
+            el('button', {disabled: !idle && !out.beat, onclick: () => change({do: 'beat'})}, t(out.beat ? 'beat_stop' : 'beat'))),
+        el('p.small', {}, t(idle || out.beat ? 'late_note' : 'beat_busy')), option('even', t('opt_even'), 'tick'));
 }
 
 function showCache() {
@@ -484,9 +520,27 @@ async function songs() {
 
 /** A newer Kate on the site: said, and put in when somebody asks for it -
  *  never while there is singing. */
-async function look() {
-    newer = await program.look().catch(() => newer);
-    show(false);
+async function look(asked = false) {
+    const found = await program.look().catch(() => ({failed: true}));
+    newer = found.version ? found : found.failed ? newer : null;
+    clearTimeout(looks.wait);
+    // a slow server: once more after 1, 5 and 15 minutes, then as usual
+    looks.failed = found.failed ? looks.failed + 1 : 0;
+    looks.wait = setTimeout(look, (found.failed && [1, 5, 15][looks.failed - 1] || 360) * 60000);
+    if (asked) {
+        say(found.failed ? t('no_site') : newer ? t('renew').replace('{version}', newer.version) : t('look_newest'), found.failed);
+    }
+    engine ? show(false) : showNewer();
+}
+
+const looks = {wait: 0, failed: 0};
+
+/** Also before somebody chose what this computer does. */
+function showNewer() {
+    const card = page.querySelector('.card');
+    if (newer && card && !card.querySelector('.renew')) {
+        card.append(el('button.renew', {onclick: renew}, t('renew').replace('{version}', newer.version)));
+    }
 }
 
 function renew() {
@@ -530,7 +584,8 @@ async function news() {
 async function run() {
     const mode = kept.get('mode');
     if (mode === null) {
-        choose();
+        await choose();
+        look();
         return;
     }
     engine = mode === 'play' ? new Engine(me) : new Remote(me, Number(mode));
@@ -552,7 +607,6 @@ async function run() {
     show();
     requestAnimationFrame(loop);
     look();
-    setInterval(look, 6 * 3600000);
     program.onRenewing((share) => say(`${t('renewing')} ${Math.round(share * 100)}%`));
 }
 

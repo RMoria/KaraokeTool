@@ -70,7 +70,7 @@ def test_k6_takes_only_lines_with_a_word_other_than_the_lyrics(tmp_path):
 
 
 def test_k7_chooses_the_original_and_reads_its_list(tmp_path) -> None:
-    kd = pytest.importorskip("private.karafun_download")
+    kd = pytest.importorskip("private.karafun_download.wanted_songs")
     videos = [
         {"id": "a", "title": "Hold Me Now (Karaoke Version)", "channel": "X"},
         {"id": "b", "title": "Thompson Twins - Hold Me Now (Live)",
@@ -80,20 +80,21 @@ def test_k7_chooses_the_original_and_reads_its_list(tmp_path) -> None:
          "channel": "ThompsonTwinsVEVO"}]
     assert kd.choose_original(videos, "Thompson Twins", "Hold Me Now")["id"] \
         == "c"
-    (tmp_path / kd.ORIGINALS_WANTED).write_text(
-        "# a list\nThompson Twins - Hold Me Now\nnothing here\n",
+    (tmp_path / kd.WANTED).write_text(
+        "# a list\nThompson Twins - Hold Me Now\nnothing here\n"
+        "Band - Song | abc\n",
         encoding="utf-8")
-    assert kd.originals_wanted(tmp_path) == [("Thompson Twins",
-                                              "Hold Me Now")]
+    assert kd.wanted(tmp_path) == [("Thompson Twins", "Hold Me Now", ""),
+                                   ("Band", "Song", "abc")]
     made = []
 
-    def run(command):
+    def run(command, timeout=0):
         made.append(command)
-        (tmp_path / "out" / "Song.m4a").parent.mkdir(exist_ok=True)
-        (tmp_path / "out" / "Song.m4a").write_bytes(b"a")
+        (tmp_path / "out" / "Song.mp3").parent.mkdir(exist_ok=True)
+        (tmp_path / "out" / "Song.mp3").write_bytes(b"a")
 
     found = kd.fetch_audio("yt-dlp", "c", tmp_path / "out", "Song",
                            tmp_path / "archive.txt", run=run)
-    assert found == tmp_path / "out" / "Song.m4a"
+    assert found == (tmp_path / "out" / "Song.mp3", False, 0)
     assert "--download-archive" in made[0] and \
         str(tmp_path / "archive.txt") in made[0]

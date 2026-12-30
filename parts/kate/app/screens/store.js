@@ -2,7 +2,7 @@
 // keeps the files (depot.js); a song goes by its names here, because the
 // site's numbers change when its database is made anew.
 
-import {nameKey} from './names.js';
+import {versionKey as keyOf} from './names.js';
 
 /** A small drawer in the window's own database. */
 export const drawer = {
@@ -32,8 +32,7 @@ export const drawer = {
     },
 };
 
-const keyOf = (song) => nameKey(song.artist, song.title);
-const short = ({id, artist, title}) => ({id, artist, title});
+const short = ({id, artist, title, voice}) => ({id, artist, title, voice: Number(voice || 0)});
 
 export class Store {
     constructor(changed) {

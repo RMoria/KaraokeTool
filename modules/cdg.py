@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import itertools
 import logging
 import re
 import shutil
@@ -108,6 +109,36 @@ def _palette_load(data: list[int], palette: np.ndarray, base: int) -> None:
                              b & 15)
 
 
+#: v1.0.353: no line of letters is this high; it is more than one.
+TALL = 48
+
+
+def _band(shown: np.ndarray, background: int, row: int) -> tuple[int, int]:
+    """The first and last row of the text that ``row`` lies in."""
+    text_rows = (shown != background).any(axis=1)
+    top = bottom = row
+    while top > 0 and text_rows[top - 1]:
+        top -= 1
+    while bottom < HEIGHT - 1 and text_rows[bottom + 1]:
+        bottom += 1
+    return top, bottom
+
+
+def _as_seen(palette: np.ndarray, background: int) -> np.ndarray | None:
+    """v1.0.353: the colours with every one that looks like the background
+    as the background (``None``: there is none) - discs of KB lay their
+    lines on black tiles upon a black screen, and four lines were taken for
+    one. Only for a band too high for one line (:data:`TALL`): on other
+    discs the edge of the letters looks like the background until they are
+    sung."""
+    same = (palette == palette[background]).all(axis=1)
+    if same.sum() < 2:
+        return None
+    table = np.arange(16, dtype=np.uint8)
+    table[same] = background
+    return table
+
+
 def read(data: bytes, redraw: bool = False) -> Reading:
     """One pass over the packets of a ``.cdg`` file. v1.0.96: ``redraw``
     takes the same letters drawn again in another colour as singing too
@@ -122,6 +153,7 @@ def read(data: bytes, redraw: bool = False) -> Reading:
     order: list[Line] = []
     intro: list = []
     clears: list[float] = []
+    seen: np.ndarray | None = None
     count = len(data) // PACKET
     for number in range(count):
         packet = data[number * PACKET:(number + 1) * PACKET]
@@ -143,11 +175,13 @@ def read(data: bytes, redraw: bool = False) -> Reading:
                               background))
             screen[:] = values[0] & 15
             background = values[0] & 15
+            seen = _as_seen(palette, background)
             epoch += 1
             if not clears or moment - clears[-1] > 0.5:
                 clears.append(moment)
         elif instruction in (30, 31):              # colour table
             _palette_load(values, palette, 0 if instruction == 30 else 8)
+            seen = _as_seen(palette, background)
         elif instruction in (6, 38):               # tile, tile XOR
             colour0, colour1 = values[0] & 15, values[1] & 15
             y, x = (values[2] & 31) * 12, (values[3] & 63) * 6
@@ -185,19 +219,18 @@ def read(data: bytes, redraw: bool = False) -> Reading:
                         or (region[touched] == background).any():
                     epoch[y:y + 12] += 1          # drawing, not singing
                     continue
-            text_rows = (screen != background).any(axis=1)
-            rows = [y + r for r in range(12) if touched[r].any()]
-            top = bottom = rows[0]
-            while top > 0 and text_rows[top - 1]:
-                top -= 1
-            while bottom < HEIGHT - 1 and text_rows[bottom + 1]:
-                bottom += 1
-            mask = screen[top:bottom + 1] != background
+            shown = screen
+            row = y + int(np.nonzero(touched.any(axis=1))[0][0])
+            top, bottom = _band(shown, background, row)
+            if seen is not None and bottom - top >= TALL:
+                shown = seen[screen]
+                top, bottom = _band(shown, background, row)
+            mask = shown[top:bottom + 1] != background
             key = (hashlib.md5(mask.tobytes()).hexdigest(), top,
                    int(epoch[top]))
             line = found.get(key)
             if line is None:
-                first = screen[top:bottom + 1].copy()
+                first = shown[top:bottom + 1].copy()
                 low, high = max(y, top), min(y + 12, bottom + 1)
                 first[low - top:high - top, x:x + 6] = \
                     before[low - y:high - y]
@@ -208,7 +241,7 @@ def read(data: bytes, redraw: bool = False) -> Reading:
                 order.append(line)
             for column in np.nonzero(touched.any(axis=0))[0]:
                 line.columns.setdefault(int(x + column), moment)
-            line.last_index = screen[top:bottom + 1].copy()
+            line.last_index = shown[top:bottom + 1].copy()
     lines = [line for line in order if len(line.columns) >= MIN_COLUMNS]
     if lines:
         first = min(line.start for line in lines)
@@ -219,29 +252,139 @@ def read(data: bytes, redraw: bool = False) -> Reading:
 
 # -- colours --------------------------------------------------------------
 
+def _touching(one: np.ndarray, other: np.ndarray) -> np.ndarray:
+    """Where ``one`` lies against ``other``."""
+    near = np.zeros_like(other)
+    near[1:] |= other[:-1]
+    near[:-1] |= other[1:]
+    near[:, 1:] |= other[:, :-1]
+    near[:, :-1] |= other[:, 1:]
+    return one & near
+
+
 def _outline(index: np.ndarray, background: int) -> int | None:
     """The colour that edges the letters: the one that touches the
-    background most. ``None`` for letters of one colour."""
+    background most. ``None`` for letters of one colour. v1.0.353: it lies
+    against another colour too - on 1,162 discs, most of THM's, the white
+    line of a frame beside the words was taken for it, so the letters kept
+    their black edge and nobody could read them."""
+    text = index != background
+    values = [value for value in np.unique(index[text])
+              if _touching(index == value, text & (index != value)).any()]
+    if len(values) < 2:
+        return None
+    return int(max(values, key=lambda value: (
+        _touching(index == value, ~text).sum() /
+        max(1, (index == value).sum()))))
+
+
+#: v1.0.353: letters within an edge: no more of them than this share lies
+#: against the background (where the wipe stands: the second), and at
+#: least this share of the edge does (DK's thick one: 0.22).
+WITHIN, AROUND = (0.03, 0.06), 0.15
+
+
+def _enclosed(index: np.ndarray, background: int) -> np.ndarray | None:
+    """The letters of one word, when one colour lies all around them, or
+    two in a word half sung (else ``None``)."""
     text = index != background
     values = np.unique(index[text])
     if len(values) < 2:
         return None
-    near = np.zeros_like(text)
-    near[1:] |= ~text[:-1]
-    near[:-1] |= ~text[1:]
-    near[:, 1:] |= ~text[:, :-1]
-    near[:, :-1] |= ~text[:, 1:]
-    return int(max(values, key=lambda value: (
-        ((index == value) & near).sum() / max(1, (index == value).sum()))))
+    edges = [value for value in values
+             if _touching(index == value, ~text).sum() >=
+             AROUND * (index == value).sum()]
+    for number, most in enumerate(WITHIN, 1):
+        for some in itertools.combinations(edges, number):
+            inner = text & ~np.isin(index, some)
+            if inner.any() and \
+                    _touching(inner, ~text).sum() <= most * inner.sum():
+                return inner
+    return None
+
+
+#: v1.0.353: a figure beside a line of a duet (a man, a woman): this wide,
+#: and this many times as high as the letters.
+FIGURE_WIDE, FIGURE_HIGH = (7, 24), 1.25
+#: ... and the stripe of a frame lies this far from the words.
+STRIPE_GAP = 12
+
+
+def _beside(index: np.ndarray, background: int, parts: list) -> set[int]:
+    """Which parts of a line are no letters (the owner, of twenty discs:
+    the figure before the line of a duet spoilt it): the figures in front,
+    in colours the text has not, and the stripe of a frame at an end."""
+    if len(parts) < 3:
+        return set()
+    text = index != background
+    heights = [int(np.flatnonzero(text[:, part].any(axis=1)).size)
+               for part in parts]
+    out: set[int] = set()
+    outlined = _outline(index, background) is not None
+    for number in (0, len(parts) - 1):
+        part = parts[number]
+        gap = parts[1][0] - part[-1] if number == 0 else \
+            part[0] - parts[-2][-1]
+        if len(part) <= 2 and gap >= STRIPE_GAP and outlined:
+            out.add(number)
+    left = [number for number in range(len(parts)) if number not in out]
+    for step, number in enumerate(left[:2]):
+        part, rest = parts[number], left[step + 1:]
+        if len(rest) < 2 or \
+                not FIGURE_WIDE[0] <= len(part) <= FIGURE_WIDE[1] or \
+                heights[number] < FIGURE_HIGH * np.percentile(
+                    [heights[other] for other in rest], 35):
+            break
+        mine = set(np.unique(index[:, part]).tolist()) - {background}
+        after = index[:, np.concatenate([parts[other] for other in rest])]
+        if len(mine) < 2:
+            break
+        # (two figures: the second is one itself)
+        shared = np.isin(after, list(mine)).sum()
+        if shared > 0.25 * (after != background).sum():
+            break
+        out.add(number)
+    return out
 
 
 def fill(index: np.ndarray, background: int) -> np.ndarray:
-    """The letters without their outline, as a mask."""
+    """The letters without their outline, as a mask, word by word: on discs
+    of DK the edge of what waits is the letter of what is sung."""
+    out = _fill_line(index, background)
+    used = np.flatnonzero((index != background).any(axis=0))
+    parts = np.split(used, np.flatnonzero(np.diff(used) > 1) + 1)
+    beside = _beside(index, background, parts)
+    for number, part in enumerate(parts):
+        if number in beside:
+            out[:, part] = False
+        elif len(part) > 2:
+            where = slice(int(part[0]), int(part[-1]) + 1)
+            word = np.pad(index[:, where], 1, constant_values=background)
+            inner = _enclosed(word, background)
+            if inner is not None:
+                out[:, where] = inner[1:-1, 1:-1]
+    return out
+
+
+def _fill_line(index: np.ndarray, background: int) -> np.ndarray:
+    """The letters without their outline, as a mask; what has no outline
+    beside letters that have one is no letter (a frame). What is sung may
+    have an outline of its own."""
     text = index != background
     edge = _outline(index, background)
     if edge is None:
         return text
-    return text & (index != edge)
+    out = text & (index != edge)
+    apart = np.zeros_like(out)
+    for value in np.unique(index[out]):
+        if not _touching(index == value, index == edge).any():
+            apart |= index == value
+    if apart.any():
+        out &= ~apart
+        rest = np.where(apart, index, background)
+        if _outline(rest, background) is not None:
+            out |= _fill_line(rest, background)
+    return out
 
 
 def waiting_colour(line: Line) -> tuple[int, int, int] | None:
@@ -493,7 +636,10 @@ def has_parseq() -> bool:
 
 
 #: Raised when the reading changes, so what was kept is read again.
-READER_VERSION = "4"   # v1.0.75: outline marks, title screen, legend glyphs
+READER_VERSION = "5"   # v1.0.353: a frame is no outline (_outline, _as_seen)
+#: v1.0.353: a reading of these is as good, but for the discs of
+#: :func:`modules.cdg_text.read_again`.
+STILL_GOOD = ("4",)
 
 
 def reader():

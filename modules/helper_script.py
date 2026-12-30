@@ -103,6 +103,9 @@ def run(context, report, cancelled) -> str:
                                          "card": bool(asked.get("card")),
                                          "data": asked.get("data")},
                               host, Path(str(asked["script"])).name, CODE)
+    # v1.0.351 (29 December: a script of E.17 filled Pav's memory, and the
+    # language model's scripts were left alone there for six hours too)
+    job["class"] = "storage:e17"
     # v1.0.290 (the owner, 16 December: Roformer on Dell's processor
     # "zonder andere banen"): "alone": that computer takes nothing else on
     # any lane while the script waits or runs
@@ -120,6 +123,11 @@ def run(context, report, cancelled) -> str:
         if queue is not None:
             queue.alone("")
     found = download_route._result(answer) if answer else {}
+    # v1.0.363 (29 December: a script that hung twice came back as "code
+    # None" without a word of why)
+    failed = (answer.get("result") or {}).get("failed")
+    if failed and not found:
+        found = {"code": -1, "failed": str(failed)[:500]}
     place = root / "nakijken" / "scripts"
     place.mkdir(parents=True, exist_ok=True)
     out = place / (Path(str(asked["script"])).stem + ".out.json")

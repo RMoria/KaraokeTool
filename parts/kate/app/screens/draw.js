@@ -120,6 +120,12 @@ export class Painter {
         const look = view.look || {};
         this.colours = {before: look.before || '#ffffff', vocal: look.vocal || '#3cb043', after: look.after || '#9e9e9e', back: look.back || '#0a0a0e'};
         this.family = this.font(look.font);
+        if (view.phase === 'beat') {
+            pen.fillStyle = view.lit ? '#ffffff' : '#101018';
+            pen.fillRect(0, 0, wide, high);
+            this.line(view.note, wide / 2, high / 2, high * 0.16, wide * 0.8, this.colours.vocal);
+            return;
+        }
         const own = view.phase !== 'song' || view.kind !== 'video';
         pen.fillStyle = own ? this.colours.back : '#000';
         pen.fillRect(0, 0, wide, high);

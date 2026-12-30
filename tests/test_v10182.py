@@ -34,11 +34,11 @@ def test_c12_takes_the_discs_read_by_an_old_reader(tmp_path,
     for name in ("A - B.cdg", "C - D.cdg", "C - D.mp3"):
         (read / name).write_bytes(b"x")
     monkeypatch.setattr(cdg_text, "is_kept", lambda folder, disc, reader:
-                        disc.name == "A - B.cdg" and
+                        folder == read and disc.name == "A - B.cdg" and
                         reader == cdg.READER_VERSION)
-    old = cdg_reread.old_readings(read, tmp_path / "karaokecd")
+    old = cdg_reread.old_readings(read)
     assert [disc.name for disc in old] == ["C - D.cdg"]
-    assert cdg_reread.old_readings(tmp_path / "none", tmp_path) == []
+    assert cdg_reread.old_readings(tmp_path / "none") == []
 
 
 def test_c12_is_a_test_of_its_own_process() -> None:

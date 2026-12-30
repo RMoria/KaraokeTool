@@ -31,6 +31,7 @@ the same choice at least :data:`LEARN_LEAST` times and in
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
 import time
@@ -94,7 +95,9 @@ RULES_FILE = Path(__file__).resolve().parents[1] / "config" / \
     "learned_rules.json"
 #: Open discs gone over again with the rules, once a day this many.
 RULES_DONE = "_rules_done.json"
-RULES_A_DAY = 500
+RULES_A_DAY = 3000
+#: One more: every open disc is looked at anew (v1.0.347: words in pieces).
+RULES_VERSION = 2
 #: ... and in at least this share of their answers: the program does it.
 LEARN_SHARE = 0.99
 #: The answers are counted again after this long (s).
@@ -266,10 +269,35 @@ def scan(tools_folder: str, kinds=("cd", "video")) -> dict:
     if CD in out:
         had = set(out[CD])
         more = [name for name in rule_names(place) if name not in had]
-        out[CD] += more
+        more += [name for name in _once_more(place)
+                 if name not in had and name not in more]
+        out[CD] += [name for name in more if name not in out[CD]]
         if more:
             out["by_rules"] = len(more)
     return out
+
+
+#: v1.0.347: discs to be gone over once more, also complete ones (a list of
+#: names; it goes once they were).
+ONCE_MORE = "_once_more.json"
+
+
+def _once_more(tools_folder: Path, most: int = 3000) -> list[str]:
+    path = home(tools_folder) / ONCE_MORE
+    try:
+        since = path.stat().st_mtime
+        names = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    done = settled_ledger(tools_folder)
+    left = [str(name) for name in names
+            if float(done.get(_file_name(CD, str(name))) or 0.0) < since]
+    if not left:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    return left[:most]
 
 
 def mark_settled(tools_folder: Path, kind: str, names,
@@ -376,12 +404,26 @@ def cd_offered(line: dict, word: dict) -> list[str]:
     return offered
 
 
+def _more(word: dict, offered: list) -> dict:
+    """``{"more": [...]}``: what the readers of C.22 read besides (apart
+    from ``offered``: the learned rules know the words by that list)."""
+    had = {_plain(one) for one in offered}
+    out = []
+    for one in word.get("readers") or ():
+        if _plain(str(one)) not in had:
+            had.add(_plain(str(one)))
+            out.append(str(one))
+    return {"more": out} if out else {}
+
+
 def proven(word: dict) -> bool:
     """v1.0.145: a disc's word that stands without lyrics: chosen by the
     reviewers or learned, or read alike by the text reader (``second``) -
     a word list alone is no proof (v1.0.125)."""
     confirmed = str(word.get("confirmed") or "")
-    return confirmed in ("lyrics", "sound", "learned") or \
+    # v1.0.347: the gate too - two votes, one of them a reader of the disc
+    return confirmed in ("lyrics", "sound", "learned", "heard",
+                         "reader_gate", "two_readers") or \
         confirmed.startswith("task") or bool(word.get("second"))
 
 
@@ -405,7 +447,8 @@ def cd_open(song: dict, has_lyrics: bool) -> list:
             words.append({"id": cd_word_id(line, word),
                           "line": _marked(line, word),
                           "read": str(word.get("text", "")),
-                          "offered": offered, "why": why})
+                          "offered": offered, "why": why,
+                          **_more(word, offered)})
     return words
 
 
@@ -487,6 +530,12 @@ def known_words() -> frozenset:
     return _KNOWN[0]
 
 
+def seen_so(word: dict, choice: str) -> bool:
+    """v1.0.350: did one of the two readers of C.22 read this too?"""
+    return bool(_plain(choice)) and _plain(choice) in {
+        _plain(str(one)) for one in word.get("readers") or ()}
+
+
 def reader_gate(line: dict, word: dict, answer: dict | None = None) -> str:
     """v1.0.264 (E.23, the owner's "4 meteen bouwen": the word list and the
     second reader as the gate, the language model one vote more): the
@@ -497,13 +546,27 @@ def reader_gate(line: dict, word: dict, answer: dict | None = None) -> str:
       a reader apart from the letters agree on a real word;
     * the second reader's word when the language model chose it too and
       it is not what the letters read (two votes, one of them a reader of
-      the disc itself)."""
+      the disc itself).
+
+    v1.0.347: the second reader's word in pieces ("lig ht") is the whole
+    word; and the letters mended (:func:`modules.whole_words.sure`)."""
+    from . import whole_words
+
     read = _plain(str(word.get("text", "")))
-    reader = _plain(_reader_word(line, word))
+    said = _reader_word(line, word)
+    reader = _plain(said)
     if not reader or reader == read:
         return ""
     lyric = _plain(str(word.get("differs") or ""))
     known = known_words()
+    if known:
+        mended = whole_words.sure(str(word.get("text", "")), said, lyric)
+        if mended:
+            return mended
+    if " " in reader and whole_words.known(reader):
+        reader = reader.replace(" ", "")
+        if reader == read:
+            return "" if lyric else str(word.get("text", ""))
     if lyric and reader == lyric and known and read not in known and \
             lyric in known:
         return str(word.get("differs"))
@@ -551,11 +614,111 @@ def _cd_lyrics(song: dict) -> int:
     return settled
 
 
+def _pieces_joined(song: dict) -> int:
+    """v1.0.347: what the rules and the reviewers settled with a word in
+    pieces ("I n"; 6,200 words of 22,470 discs) written whole."""
+    from .whole_words import whole
+
+    joined = 0
+    for line in song.get("lines") or []:
+        for word in line.get("words") or []:
+            text = str(word.get("text") or "")
+            if " " not in text or word.get("confirmed") not in (
+                    "learned", "task", "task_read", "reader_gate"):
+                continue
+            one = whole(text)
+            if one != text:
+                word["text"] = one
+                word["syllables"] = [{"text": one, "start": word.get("start"),
+                                      "end": word.get("end")}]
+                joined += 1
+    return joined
+
+
+def _bare(text: str) -> str:
+    """``text`` without accents."""
+    import unicodedata
+
+    return "".join(ch for ch in unicodedata.normalize("NFD", text)
+                   if not unicodedata.combining(ch))
+
+
+def _sites_mended(song: dict) -> int:
+    """v1.0.347: a word proven by "another site" that had nothing there
+    ("whllte" beside the lyrics' "white"; :func:`modules.text_check.alike`)
+    is the lyrics' word when the second reader read that too, and open
+    again when it is no word."""
+    import difflib
+
+    from . import whole_words
+
+    mended = 0
+    if not known_words():
+        return 0
+    for line in song.get("lines") or []:
+        for word in line.get("words") or []:
+            right = _plain(str(word.get("other_site") or ""))
+            text = _plain(str(word.get("text") or ""))
+            if not right or right == text or \
+                    word.get("confirmed") != "lyrics":
+                continue
+            if _bare(right) == _bare(text):         # (only its accents)
+                continue
+            reader = whole_words.marked(whole_words.joined(
+                _reader_word(line, word)), str(word.get("text") or ""))
+            if _plain(reader) == right:
+                word.update(read=word.get("text", ""), text=reader,
+                            filled="lyrics")
+                word["syllables"] = [{"text": reader,
+                                      "start": word.get("start"),
+                                      "end": word.get("end")}]
+            elif _plain(reader) != text and not whole_words.known(text) \
+                    and whole_words.known(right) and \
+                    difflib.SequenceMatcher(None, text, right).ratio() > 0.5:
+                word.pop("confirmed")
+                word["differs"] = str(word["other_site"])
+            else:
+                continue
+            word.pop("other_site")
+            mended += 1
+    return mended
+
+
+def _marks_gone(lines) -> int:
+    """v1.0.352 (29 December: "nothi?n'" and "Agai?n" stood proven, for the
+    same letters were chosen): a proven word keeps no "?" inside; the one
+    nobody can tell is open again."""
+    from . import whole_words
+
+    if not known_words():
+        return 0
+    done = 0
+    for line in lines or []:
+        for word in line.get("words") or []:
+            text = str(word.get("text") or "")
+            if not word.get("confirmed") or \
+                    not whole_words.marked_inside(text):
+                continue
+            new = whole_words.unmarked(text, (
+                word.get("differs"), word.get("short_of"), word.get("read"),
+                word.get("other_site"), _reader_word(line, word)))
+            if new:
+                word["text"] = new
+                if "syllables" in word:
+                    word["syllables"] = [{"text": new,
+                                          "start": word.get("start"),
+                                          "end": word.get("end")}]
+            else:
+                word.pop("confirmed")
+            done += 1
+    return done
+
+
 def _cd_answers(song: dict, found: dict, rules: dict | None) -> int:
-    from . import cdg_glyphs
+    from . import cdg_glyphs, whole_words
 
     given = found.get("answers") or {}
-    settled = 0
+    settled = _pieces_joined(song) + _sites_mended(song)
     for line in song.get("lines") or []:
         for word in line.get("words") or []:
             if cdg_glyphs.counts_as_read(word):
@@ -591,15 +754,16 @@ def _cd_answers(song: dict, found: dict, rules: dict | None) -> int:
                 word.get("differs"), word.get("short_of"),
                 _reader_word(line, word)) if other}
             choice = str(answer.get("choice") or "").strip()
-            both = both_read(line, word, choice)
+            seen = seen_so(word, choice)
+            both = seen or both_read(line, word, choice)
             if not both and not agreed(answer, rules, cd_offered(line, word)):
                 continue
             # v1.0.261: a word none of the readers gave (the language
             # model's own correction) only when two answers chose it
-            if not choice or (_plain(choice) not in offered and
+            if not choice or (_plain(choice) not in offered and not seen and
                               int(answer.get("votes") or 1) < OWN_WORD_LEAST):
                 continue
-            text = choice
+            text = whole_words.whole(choice)
             if _plain(text) != _plain(str(word.get("text", ""))):
                 word["read"] = word.get("text", "")
                 word["text"] = text
@@ -611,13 +775,28 @@ def _cd_answers(song: dict, found: dict, rules: dict | None) -> int:
             for key in ("differs", "short_of", "ocr_differs", "why"):
                 word.pop(key, None)
             settled += 1
-    return settled
+    return settled + _marks_gone(song.get("lines"))
 
 
 # -- KaraFun videos ------------------------------------------------------------
 
-def video_word_id(line: dict, index: int) -> str:
-    return f"{float(line.get('appear') or 0.0):.2f}:{index}"
+def video_ids(lines) -> list[list[str]]:
+    """The ids of the words of every line. v1.0.350 (29 December: both
+    readers sure of "there's Christmas" where "as long" stood): lines that
+    come on the screen together had the same ids, so an answer could go to
+    the other line; the first keeps them, the others have their height
+    too."""
+    out, had = [], set()
+    for line in lines or []:
+        start = f"{float(line.get('appear') or 0.0):.2f}"
+        place = ""
+        if start in had:
+            box = line.get("box") or [0, len(out)]
+            place = f"@{int(box[1])}"
+        had.add(start)
+        out.append([f"{start}:{index}{place}"
+                    for index in range(len(line.get("words") or []))])
+    return out
 
 
 def video_offered(word: dict) -> list[str]:
@@ -632,19 +811,20 @@ def video_open(lines: list) -> list:
     """The open words of a finished video (its ``lines`` as
     :func:`modules.video_check.check` gives them)."""
     words = []
-    for line in lines or []:
+    for line, ids in zip(lines or [], video_ids(lines)):
         row = line.get("words") or []
         for index, word in enumerate(row):
             if word.get("confirmed"):
                 continue
             offered = video_offered(word)
             words.append({
-                "id": video_word_id(line, index),
+                "id": ids[index],
                 "line": " ".join(
                     f"[[{w.get('text', '')}]]" if n == index
                     else str(w.get("text", "")) for n, w in enumerate(row)),
                 "read": str(word.get("text", "")), "offered": offered,
-                "why": "differs" if word.get("differs") else "unconfirmed"})
+                "why": "differs" if word.get("differs") else "unconfirmed",
+                **_more(word, offered)})
     return words
 
 
@@ -665,13 +845,15 @@ def video_settle(lines: list, given: dict, rules: dict | None = None,
 
 def _video_answers(lines: list, given: dict, rules: dict | None) -> int:
     settled = 0
-    for line in lines or []:
+    for line, ids in zip(lines or [], video_ids(lines)):
         for index, word in enumerate(line.get("words") or []):
             if word.get("confirmed"):
                 continue
-            answer = (given or {}).get(video_word_id(line, index))
+            answer = (given or {}).get(ids[index])
             choice = str((answer or {}).get("choice") or "").strip()
-            if choice and not agreed(answer, rules, video_offered(word)):
+            seen = seen_so(word, choice)
+            if choice and not seen and \
+                    not agreed(answer, rules, video_offered(word)):
                 continue
             if not choice:
                 learned_choice = (rules or {}).get(
@@ -683,7 +865,7 @@ def _video_answers(lines: list, given: dict, rules: dict | None) -> int:
             offered = {_plain(other) for other in (
                 word.get("text"), word.get("differs"), word.get("read"))
                 if other}
-            if _plain(choice) not in offered and \
+            if _plain(choice) not in offered and not seen and \
                     int(answer.get("votes") or 1) < OWN_WORD_LEAST:
                 continue
             if _plain(choice) != _plain(str(word.get("text", ""))):
@@ -692,7 +874,7 @@ def _video_answers(lines: list, given: dict, rules: dict | None) -> int:
             word["confirmed"] = "task"
             word.pop("differs", None)
             settled += 1
-    return settled
+    return settled + _marks_gone(lines)
 
 
 # -- v1.0.135: what the answers taught ----------------------------------------
@@ -704,7 +886,9 @@ def rule_key(offered) -> str:
 
 def _settle(word: dict, choice: str, offered: list) -> bool:
     """``word`` set to the offered word ``choice`` (plain) by a rule."""
-    text = next((str(o) for o in offered if _plain(o) == choice), "")
+    from .whole_words import whole
+
+    text = whole(next((str(o) for o in offered if _plain(o) == choice), ""))
     if not text:
         return False
     if _plain(text) != _plain(str(word.get("text", ""))):
@@ -809,12 +993,16 @@ def rules_of(pairs: dict, least: int = LEARN_LEAST,
 def letters_of(offered) -> str:
     """Where the first two offered words differ, as one key ("" when they
     do not)."""
-    import difflib
-
     words = [_plain(str(word)) for word in list(offered)[:2]]
     if len(words) < 2 or not all(words) or words[0] == words[1]:
         return ""
-    one, two = words
+    return _letters(*words)
+
+
+@functools.lru_cache(maxsize=200_000)
+def _letters(one: str, two: str) -> str:
+    import difflib
+
     return ";".join(f"{one[i:j]}>{two[x:y]}" for tag, i, j, x, y in
                     difflib.SequenceMatcher(None, one, two, autojunk=False)
                     .get_opcodes() if tag != "equal")
@@ -841,7 +1029,9 @@ def letter_rules(pairs: dict) -> dict:
     """Letters taken for others -> which of the two offered words is
     right (0, 1)."""
     tally: dict = {}
-    for key, votes in pairs.items():
+    for number, (key, votes) in enumerate(pairs.items()):
+        if number % 500 == 499:
+            time.sleep(0.002)           # (the window goes first)
         offered = key.split("|")
         letters = letters_of(offered)
         if not letters:
@@ -890,6 +1080,27 @@ def _rules_here() -> Rules:
         return Rules()
 
 
+def _pieces_settle(words: list, model_file: Path) -> bool:
+    """Would :func:`reader_gate` settle one of these open words now: the
+    letters mended are the second reader's word, or the language model
+    said the word that one has in pieces?"""
+    from . import whole_words
+
+    pieces = {}
+    for word in words:
+        read, *others = [str(o) for o in word.get("offered") or [""]]
+        if any(whole_words.sure(read, other) for other in others):
+            return True
+        for other in others:
+            if " " in _plain(other) and whole_words.known(other):
+                pieces[str(word.get("id"))] = _plain(other).replace(" ", "")
+    if not pieces:
+        return False
+    given = (_one_answer(model_file) or {}).get("answers") or {}
+    return any(_plain(str((given.get(key) or {}).get("choice") or "")) ==
+               whole for key, whole in pieces.items())
+
+
 def rule_names(tools_folder: Path, most: int = RULES_A_DAY) -> list[str]:
     """v1.0.326: discs whose open words the rules settle now though no new
     answer came, once a day at most ``most`` (on the computer of the
@@ -903,11 +1114,13 @@ def rule_names(tools_folder: Path, most: int = RULES_A_DAY) -> list[str]:
     if not isinstance(kept, dict):
         kept = {}
     today = time.strftime("%Y-%m-%d")
-    if kept.get("day") == today:
+    fresh = kept.get("rules") != RULES_VERSION
+    if kept.get("day") == today and not fresh:
         return []
-    rules, done = learned(tools_folder), dict(kept.get("done") or {})
+    rules = learned(tools_folder)
+    done = {} if fresh else dict(kept.get("done") or {})
     names: list[str] = []
-    if rules:
+    if rules or known_words():
         for file_name, at in sorted(_times(base / OPEN, f"{CD}_").items()):
             if len(names) >= most:
                 break
@@ -921,11 +1134,15 @@ def rule_names(tools_folder: Path, most: int = RULES_A_DAY) -> list[str]:
             done[file_name] = round(at)
             if data.get("name") and any(
                     rules.get(rule_key(word.get("offered") or []))
-                    for word in data.get("words") or []):
+                    for word in data.get("words") or []) or \
+                    data.get("name") and _pieces_settle(
+                        data.get("words") or [],
+                        base / LLM_ANSWERS / file_name):
                 names.append(str(data["name"]))
     try:
         spare = path.with_suffix(".tmp")
-        spare.write_text(json.dumps({"day": today, "done": done},
+        spare.write_text(json.dumps({"day": today, "rules": RULES_VERSION,
+                                     "done": done},
                                     ensure_ascii=False), encoding="utf-8")
         spare.replace(path)
     except OSError:

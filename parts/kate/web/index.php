@@ -27,6 +27,8 @@ if (defined('KT_ENABLED') && !KT_ENABLED) {
 
 const KATE_ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const KATE_ONLINE_S = 20;
+//: How somebody wants a song that is not there yet ('': as it comes).
+const KATE_WISHES = ['karaoke', 'sung'];
 //: The commands a second player (or a guest, only the first two) may send.
 const KATE_GUEST_COMMANDS = ['add', 'remove_own'];
 
@@ -145,7 +147,7 @@ function kate_only_post(): void
  *  best first. */
 function kate_song(int $id, array $customer): array
 {
-    $song = kate_row('SELECT * FROM song WHERE id=?', [$id]);
+    $song = kate_row('SELECT s.*, ' . kate_way($customer) . ' FROM song s WHERE id=?', [$id]);
     if ($song === null) {
         kate_fail(404, 'no such song');
     }
@@ -202,7 +204,7 @@ function kate_song_answer(int $id, array $customer): never
             }
             $parts[$part] = ['size' => filesize($file), 'stamp' => (string) filemtime($file)];
         }
-        $versions[] = ['v' => $number, 'kind' => $version['kind'], 'voice' => !empty($version['voice']), 'parts' => $parts];
+        $versions[] = ['v' => $number, 'kind' => $version['kind'], 'voice' => (int) ($version['voice'] ?? 0), 'parts' => $parts];
     }
     if (!$versions) {
         kate_fail(410, 'files gone');
@@ -264,7 +266,7 @@ function kate_send_file(string $file, int $offset, int $length): never
 /** Every song for the player's own search, as short rows. */
 function kate_every_song(array $customer): never
 {
-    $rev = kate_meta('songs_rev') . '.' . $customer['bought'] . $customer['loose'];
+    $rev = kate_rev($customer);
     if (($_GET['rev'] ?? '') === $rev) {
         kate_answer(['rev' => $rev]);
     }
@@ -279,7 +281,7 @@ function kate_every_song(array $customer): never
     };
     $say('{"rev":' . json_encode($rev) . ',"songs":[');
     // row by row, not all of them in memory first
-    $found = kate_db()->query('SELECT s.id, s.artist, s.title, s.lang, s.pop, s.also FROM song s WHERE '
+    $found = kate_db()->query('SELECT s.id, s.artist, s.title, s.lang, s.pop, s.also, ' . kate_way($customer) . ', s.cats FROM song s WHERE '
         . kate_allowed($customer), MYSQLI_USE_RESULT);
     $some = '';
     $first = true;
@@ -325,6 +327,7 @@ function kate_ask(array $customer, array $data): array
 {
     $artist = kate_text($data['artist'] ?? '', 100);
     $title = kate_text($data['title'] ?? '', 120);
+    $wish = in_array($data['wish'] ?? '', KATE_WISHES, true) ? $data['wish'] : '';
     $link = kate_text($data['link'] ?? '', 200);
     if (!preg_match('#^https://(www\.|m\.|music\.)?(youtube\.com|youtu\.be)/[\w?=&./%-]+$#', $link)) {
         $link = '';
@@ -341,15 +344,15 @@ function kate_ask(array $customer, array $data): array
     }
     if ($same !== null) {
         kate_run('UPDATE request SET votes=votes+1, lyrics=CASE WHEN lyrics=\'\' THEN ? ELSE lyrics END,
-            link=CASE WHEN link=\'\' THEN ? ELSE link END, changed=? WHERE id=?', [$lyrics, $link, time(), (int) $same['id']]);
+            link=CASE WHEN link=\'\' THEN ? ELSE link END, wish=CASE WHEN wish=\'\' THEN ? ELSE wish END, changed=? WHERE id=?', [$lyrics, $link, $wish, time(), (int) $same['id']]);
         return ['id' => (int) $same['id'], 'votes' => (int) $same['votes'] + 1];
     }
     $open = (int) kate_row("SELECT COUNT(*) AS n FROM request WHERE customer=? AND at > ?", [(int) $customer['id'], time() - 86400])['n'];
     if ($open >= 100) {
         kate_fail(429, 'too many requests today');
     }
-    kate_run('INSERT INTO request (customer, artist, title, link, lyrics, at, changed) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [(int) $customer['id'], $artist, $title, $link, $lyrics, time(), time()]);
+    kate_run('INSERT INTO request (customer, artist, title, link, lyrics, wish, at, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [(int) $customer['id'], $artist, $title, $link, $lyrics, $wish, time(), time()]);
     return ['id' => kate_new_id(), 'votes' => 1];
 }
 
@@ -474,7 +477,7 @@ function kate_me(array $player, array $customer): array
             'customer' => ['id' => (int) $customer['id'], 'name' => $customer['name'], 'look' => (object) $customer['look'],
                            'stamp' => (int) $customer['stamp'], 'bought' => (bool) $customer['bought'],
                            'loose' => (bool) $customer['loose']],
-            'songs_rev' => kate_meta('songs_rev') . '.' . $customer['bought'] . $customer['loose']];
+            'songs_rev' => kate_rev($customer)];
 }
 
 /** The player tells how it stands and hears what others want of it. */
@@ -497,7 +500,7 @@ function kate_tell(array $player, array $customer): never
     kate_tidy();
     kate_answer(['commands' => array_map(fn($row) => ['id' => (int) $row['id']] + (json_decode($row['data'], true) ?: []), $out),
         'watched' => $now - (int) $player['watched'] < 15, 'has_state' => $player['state'] !== '' || isset($data['state']),
-        'stamp' => (int) $customer['stamp'], 'songs_rev' => kate_meta('songs_rev') . '.' . $customer['bought'] . $customer['loose'],
+        'stamp' => (int) $customer['stamp'], 'songs_rev' => kate_rev($customer),
         'requests' => (int) kate_row("SELECT COUNT(*) AS n FROM request WHERE customer=? AND state='new'", [(int) $customer['id']])['n']]);
 }
 
@@ -528,7 +531,7 @@ function kate_guest_state(array $player, array $customer): never
     $who = kate_text($_GET['who'] ?? '', 40);
     $line = fn($entry) => ['qid' => $entry['qid'] ?? '', 'artist' => $entry['artist'] ?? '', 'title' => $entry['title'] ?? '',
         'singer' => $entry['singer'] ?? '', 'wait' => $entry['wait'] ?? null,
-        'approve' => !empty($entry['approve']), 'mine' => $who !== '' && ($entry['who'] ?? '') === $who];
+        'approve' => !empty($entry['approve']), 'voice' => (int) ($entry['voice'] ?? 0), 'mine' => $who !== '' && ($entry['who'] ?? '') === $who];
     kate_answer(['customer' => $customer['name'], 'open' => ($state['options']['guests'] ?? true) !== false,
         'online' => time() - (int) $player['seen'] < 60, 'most' => (int) ($state['options']['most'] ?? 0),
         'now' => empty($state['now']) ? null : $line($state['now']), 'playing' => !empty($state['playing']),
@@ -557,7 +560,8 @@ function kate_guest_command(array $player, array $customer): never
         if ($singer === '' || strlen($who) < 8) {
             kate_fail(400, 'a name');
         }
-        kate_send((int) $player['id'], ['do' => 'add', 'song' => kate_brief($song), 'singer' => $singer, 'who' => $who, 'guest' => true]);
+        kate_send((int) $player['id'], ['do' => 'add', 'song' => kate_brief($song), 'singer' => $singer, 'who' => $who, 'guest' => true,
+            'voice' => min(2, max(0, (int) ($data['voice'] ?? 0)))]);
         $typed = substr(kate_plain((string) ($data['typed'] ?? '')), 0, 60);
         if (strlen($typed) >= 4) {
             kate_run('INSERT INTO typed VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE times=times+1', [$typed, (int) $song['id']]);
@@ -580,20 +584,24 @@ function kate_sync_put(): never
     $db = kate_db();
     $db->begin_transaction();
     foreach ((array) ($data['songs'] ?? []) as $row) {
-        $kinds = array_column((array) ($row['v'] ?? []), 'kind');
+        $versions = array_filter((array) ($row['v'] ?? []), 'is_array');
+        $kinds = array_column($versions, 'kind');
         $values = [mb_substr((string) $row['a'], 0, 500), mb_substr((string) $row['t'], 0, 500), (string) ($row['l'] ?? ''), (string) ($row['x'] ?? ''),
             (string) json_encode($row['v'] ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             (int) (bool) array_diff($kinds, ['bought', 'video']), (int) in_array('bought', $kinds, true),
-            (int) in_array('video', $kinds, true), substr(kate_plain((string) $row['a']), 0, 190), substr(kate_plain((string) $row['t']), 0, 190)];
+            (int) in_array('video', $kinds, true),
+            (int) (bool) array_filter($versions, fn($one) => !empty($one['voice'])),
+            in_array('soft', $kinds, true) ? 2 : (int) (bool) array_filter($versions, fn($one) => empty($one['voice']) && !in_array($one['kind'] ?? '', ['bought', 'video'], true)),
+            substr(kate_plain((string) $row['a']), 0, 190), substr(kate_plain((string) $row['t']), 0, 190), (int) ($row['c'] ?? 0) & 65535];
         $old = kate_row('SELECT id, artist, title, also FROM song WHERE song_key=?', [(string) $row['k']]);
         if ($old === null) {
-            kate_run('INSERT INTO song (artist, title, lang, also, versions, own, bought, loose, nart, ntit, song_key)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...$values, (string) $row['k']]);
+            kate_run('INSERT INTO song (artist, title, lang, also, versions, own, bought, loose, sung, clear, nart, ntit, cats, song_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...$values, (string) $row['k']]);
             $id = kate_new_id();
         } else {
             $id = (int) $old['id'];
-            kate_run('UPDATE song SET artist=?, title=?, lang=?, also=?, versions=?, own=?, bought=?, loose=?,
-                nart=?, ntit=? WHERE id=?', [...$values, $id]);
+            kate_run('UPDATE song SET artist=?, title=?, lang=?, also=?, versions=?, own=?, bought=?, loose=?, sung=?, clear=?,
+                nart=?, ntit=?, cats=? WHERE id=?', [...$values, $id]);
         }
         $pop = kate_row('SELECT SUM(asked + 2 * sung) AS n FROM asked WHERE song_key=?', [(string) $row['k']]);
         kate_run('UPDATE song SET pop=? WHERE id=?', [(int) ($row['n'] ?? 0) + KATE_ASKED * (int) $pop['n'], $id]);
@@ -626,9 +634,58 @@ function kate_sync_get(): never
     kate_answer(['at' => time(), 'epoch' => kate_meta('epoch'),
         'asked' => $named(kate_rows('SELECT customer, song_key, day, asked, sung FROM asked WHERE changed >= ?', [$since])),
         'missed' => kate_rows('SELECT text, day, times FROM missed WHERE changed >= ?', [$since]),
-        'requests' => $named(kate_rows("SELECT id, customer, artist, title, link, lyrics, state, votes, at FROM request
+        'requests' => $named(kate_rows("SELECT id, customer, artist, title, link, lyrics, state, votes, wish, at FROM request
             WHERE state IN ('approved', 'making')")),
         'fixes' => $named(kate_rows("SELECT id, customer, song_key, timing, changed FROM fix WHERE state='ok' AND changed >= ?", [$since]))]);
+}
+
+/** What is on the site now, as KaraokeTool counts it too (site_sum). */
+function kate_site_sum(): string
+{
+    $lines = ['index.php:' . hash_file('sha256', dirname(__DIR__) . '/index.php')];
+    foreach (scandir(__DIR__) ?: [] as $name) {
+        if (is_file(__DIR__ . '/' . $name)) {
+            $lines[] = 'kate/' . $name . ':' . hash_file('sha256', __DIR__ . '/' . $name);
+        }
+    }
+    sort($lines, SORT_STRING);
+    return substr(hash('sha256', implode("\n", $lines)), 0, 16);
+}
+
+/** A word from the job of root that puts a new version in. */
+function kate_note(string $name): string
+{
+    return trim((string) @file_get_contents(KT_KATE_DIR . '/' . $name, false, null, 0, 200));
+}
+
+/** A new version of this site, signed: laid ready for that job, which is
+ *  the one that looks whether it is ours. */
+function kate_sync_site(): never
+{
+    $data = kate_body();
+    $package = base64_decode((string) ($data['package'] ?? ''), true);
+    $sign = base64_decode((string) ($data['sign'] ?? ''), true);
+    if (!$package || !$sign || strlen($sign) > 4096) {
+        kate_fail(400, 'no package');
+    }
+    @unlink(KT_KATE_DIR . '/site_said');
+    $there = file_put_contents(KT_KATE_DIR . '/site.sig', $sign) !== false
+        && file_put_contents(KT_KATE_DIR . '/site.part', $package) === strlen($package)
+        && rename(KT_KATE_DIR . '/site.part', KT_KATE_DIR . '/site.tgz');
+    $there ? kate_answer(['ok' => true]) : kate_fail(507, 'no room');
+}
+
+/** How long this server takes to search, in ms: it is a slow one. */
+function kate_sync_pace(): never
+{
+    $all = ['id' => 0, 'bought' => 1, 'loose' => 1];
+    $out = [];
+    foreach (['love me', 'ik hou van jou', 'vleiger', 'abba dancing', 'bietels'] as $typed) {
+        $began = microtime(true);
+        kate_search($typed, '', $all);
+        $out[$typed] = (int) round((microtime(true) - $began) * 1000);
+    }
+    kate_answer(['search' => $out, 'load' => (sys_getloadavg() ?: [0])[0]]);
 }
 
 function kate_sync_requests(): never
@@ -652,8 +709,11 @@ function kate_api(string $action): never
             kate_fail(404, 'no');
         }
         match ($action) {
-            'sync_state' => kate_answer(['epoch' => kate_meta('epoch'), 'songs' => kate_song_count(),
-                'media' => is_dir(KT_KATE_MEDIA)]),
+            'sync_site' => kate_sync_site(),
+            'sync_pace' => kate_sync_pace(),
+            'sync_state' => kate_answer(['site' => kate_site_sum(), 'updater' => kate_note('updater'), 'said' => kate_note('site_said'),
+                'waits' => is_file(KT_KATE_DIR . '/site.tgz'), 'epoch' => kate_meta('epoch'), 'songs' => kate_song_count(),
+                'schema' => KATE_SCHEMA, 'media' => is_dir(KT_KATE_MEDIA)]),
             'sync_put' => kate_sync_put(),
             'sync_get' => kate_sync_get(),
             'sync_requests' => kate_sync_requests(),
@@ -671,7 +731,7 @@ function kate_api(string $action): never
         switch ($action) {
             case 'search':
                 $typed = (string) ($_GET['q'] ?? '');
-                $found = kate_search($typed, substr(kate_plain((string) ($_GET['lang'] ?? '')), 0, 3), $customer);
+                $found = kate_search($typed, substr(kate_plain((string) ($_GET['lang'] ?? '')), 0, 3), $customer, 40, max(0, min(65535, (int) ($_GET['cat'] ?? 0))));
                 if (!empty($_GET['done']) && !$found['hits']) {
                     kate_missed($typed);
                 }
@@ -693,7 +753,7 @@ function kate_api(string $action): never
                 kate_answer(kate_ask($customer, kate_body()));
             case 'requests':
                 kate_answer(['requests' => array_map(fn($row) => $guest ? array_diff_key($row, ['lyrics' => 1, 'link' => 1]) : $row,
-                    kate_rows("SELECT id, artist, title, link, lyrics, state, votes, at, song FROM request WHERE customer=?
+                    kate_rows("SELECT id, artist, title, link, lyrics, state, votes, wish, at, song FROM request WHERE customer=?
                         AND (state NOT IN ('refused') AND at > ?) ORDER BY id DESC LIMIT 100",
                         [(int) $customer['id'], time() - 86400 * ($guest ? 7 : 60)]))]);
             case 'background':

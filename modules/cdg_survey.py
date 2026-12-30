@@ -440,6 +440,9 @@ def run(context, report, cancelled,
             disc = by_name.get(item.get("name"))
             if disc is None:
                 continue
+            if went_on(disc):
+                path.unlink(missing_ok=True)
+                continue
             try:
                 rows[disc.name] = keep_reading(discs_folder, disc,
                                                item["song"])
@@ -480,6 +483,9 @@ def run(context, report, cancelled,
         # learned): kept here, at once; learned by a thread of its own
         # (v1.0.189: the learning held the handing out up)
         song = result["song"]
+        if went_on(disc):
+            logger.info(t("log_cdg_went_on"), name)
+            return
         try:
             # v1.0.81 (the owner: the program should hand out more and do
             # less itself): only what was read is kept here - the rest
@@ -626,29 +632,52 @@ def run_lyrics_round(job: dict, queue, stop) -> dict:
     """v1.0.185: on a helper - the lyrics of some songs fetched into a
     folder of its own; the files go back to the program's cache."""
 
-    from . import lyrics_fetch, site_pace
+    from . import lyrics_fetch, round_say, site_pace
 
     site_pace.use(getattr(queue, "root", None))
+    lyrics_fetch.WAITS[:] = [lambda site, wait: round_say.tell(
+        "round_lyrics_wait", site=site, s=round(wait))]
+    # v1.0.353 (the owner: one that looks for lyrics per location)
+    with site_pace.Seat() as mine:
+        return _lyrics_round(job, stop) if mine else {"release": True}
+
+
+def _lyrics_round(job: dict, stop) -> dict:
+    from . import lyrics_by_words, lyrics_fetch, round_say, site_pace
+
     payload = job["payload"]
     sources = tuple(payload.get("sources") or ()) or None
     names: dict[str, list] = {}
+    had: list = []
     with temp_tidy.work_dir("kt_lyrics_") as folder:
         cache = Path(folder)
-        for number, (name, artist, title) in enumerate(payload["songs"]):
+        for number, (name, artist, title, *more) in enumerate(
+                payload["songs"]):
             if stop():
                 break
             # v1.0.329 (25 December: a round that waited for the sites was
             # taken for one that hangs): a sign of life per song
-            print(f"song {number + 1}/{len(payload['songs'])}", flush=True)
+            # v1.0.352 (the owner: "song 7/20" said nothing)
+            round_say.tell("round_lyrics_song", number=number + 1,
+                           total=len(payload["songs"]), artist=artist,
+                           title=title, found=len(names))
             try:
-                found = lyrics_fetch.fetch_reference(
-                    artist, title, cache=cache, sources=sources)
+                # v1.0.353: a collection sings nothing: by the words read
+                found = lyrics_by_words.on_sites(
+                    artist, title, more[0], cache, sources, had) \
+                    if more and more[0] else lyrics_fetch.fetch_reference(
+                        artist, title, cache=cache, sources=sources)
             except Exception:  # noqa: BLE001 - one song, not the round
                 continue
             if found is not None and getattr(found, "lines", None):
                 # under what name the song was found (it may be another
                 # way of asking)
                 names[name] = [found.artist, found.title]
+                round_say.tell("round_lyrics_found",
+                               sites=", ".join(getattr(
+                                   found, "sources", None) or ()) or "-")
+            else:
+                round_say.tell("round_lyrics_none")
         found = {}
         for song in cache.iterdir():
             if not song.is_dir():
@@ -1268,9 +1297,7 @@ def mark_short_words(song: dict, lyric_lines: Sequence[str],
         other = [text_check.plain(w) for line in version
                  for w in str(line).split()]
         if other:
-            missed = {index for index, _r in
-                      text_check.differing(plains, other)}
-            elsewhere |= set(range(len(plains))) - missed
+            elsewhere |= text_check.alike(plains, other)
     sizes = [(w["x1"] - w["x0"]) / len(p) for w, p in zip(words, plains)
              if w.get("confirmed") == "lyrics" and w.get("exact")
              and "x0" in w and "x1" in w and len(p) >= 3]
@@ -1444,6 +1471,15 @@ def exact_text(song: dict, lines: int = 2) -> str:
 #: v1.0.81: the table and the overview kept after this many discs read
 #: (the table is 6 MB).
 ROUNDS_SAVE_EVERY = 100
+
+
+def went_on(disc: Path) -> bool:
+    """v1.0.364 (30 December: eight discs C.22 finished while C.12 read
+    them, each kept trying to be kept, and all after it waited): the disc
+    is not here any more and the register knows where it went."""
+    from . import library
+
+    return not Path(disc).is_file() and library.now(disc) != Path(disc)
 
 
 def keep_reading(discs_folder: Path, disc: Path, song: dict) -> dict:
@@ -1632,6 +1668,21 @@ def with_task(discs_folder: Path, disc: Path, song: dict, numbers: dict,
     from . import leading_lyrics
 
     settled = leading_lyrics.settle_disc(song, numbers, Path(disc))
+    # v1.0.344: and what two listeners heard in the same song
+    from . import heard_proof
+
+    settled += heard_proof.settle(
+        Path(disc).name, song.get("lines") or [],
+        lambda word: not counts_as_read(word), open_words.cd_offered)
+    # v1.0.350: and what the own reader and OpenOCR 2 read alike
+    from . import two_readers
+
+    settled += two_readers.settle(
+        Path(disc).name, song.get("lines"),
+        lambda word: not counts_as_read(word) or
+        not (numbers.get("reference") or open_words.proven(word)),
+        [[open_words.cd_word_id(line, word) for word in
+          line.get("words") or []] for line in song.get("lines") or []])
     settled += open_words.cd_settle(song, found,
                                     open_words.learned(tools))
     # v1.0.164: and what PARSeq and rapid read as the disc has it
@@ -1678,6 +1729,10 @@ def _readers_done(kept: dict | None) -> bool:
 SETTLE_KEEP_EVERY = 100
 #: v1.0.317: how far it is, in the log, after this many discs.
 SETTLE_SAY_EVERY = 1000
+
+
+#: The pause after each disc settled: the window goes first.
+SETTLE_REST_S = 0.02
 
 
 def disc_of(discs_folder: Path, file_name: str,
@@ -1793,6 +1848,15 @@ def settle_answers(discs_folder: Path, cancelled=lambda: False,
     from . import leading_lyrics
 
     by_sites = leading_lyrics.waiting_discs(discs_folder, waiting)
+    # v1.0.344: and discs of songs heard since
+    from . import heard_proof, song_store
+
+    by_sites += heard_proof.more(
+        leading_lyrics._config(), ("cdg",), song_store.names(
+            cdg_text.place_of(discs_folder)), [*waiting, *by_sites])
+    from . import two_readers
+
+    by_sites += two_readers.more("cd", [*waiting, *by_sites])
     out["by_sites"] = out["complete_collection"] = 0
     waiting, by_sites = list(waiting) + by_sites, set(by_sites)
     todo = collections.deque(waiting)
@@ -1800,6 +1864,9 @@ def settle_answers(discs_folder: Path, cancelled=lambda: False,
         name = todo.popleft()
         if cancelled():
             break
+        # v1.0.353 (29 December: thousands of discs to settle since C.22's
+        # words count, and the window stood still for 5 s now and then)
+        time.sleep(SETTLE_REST_S)
         if len(taken) >= SETTLE_KEEP_EVERY:
             ledger = open_words.mark_settled(tools, open_words.CD, taken,
                                              ledger)

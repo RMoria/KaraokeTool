@@ -96,7 +96,7 @@ def test_an_empty_group_and_no_35b_fall_back(tmp_path) -> None:
     now = time.time()
     llm_rounds.after_run(tmp_path, "q35-9b", ["same"], {"open_words": 0},
                          now=now)
-    assert llm_rounds.next_run(tmp_path, now=now) == ("7b", ["differ"])
+    assert llm_rounds.next_run(tmp_path, now=now) == ("q35-35b", ["none"])
     state = llm_rounds._cycle(tmp_path)
     state["n"] = 4
     llm_rounds._save_cycle(tmp_path, state)
@@ -106,7 +106,7 @@ def test_an_empty_group_and_no_35b_fall_back(tmp_path) -> None:
     state["n"] = 4
     llm_rounds._save_cycle(tmp_path, state)
     assert llm_rounds.next_run(tmp_path, now=now) == ("q35-9b", ["none"])
-    assert not llm_rounds.all_empty(tmp_path, now=now)
+    assert not llm_rounds.nothing_now(tmp_path, now=now)
 
 
 def test_processor_turns(tmp_path) -> None:

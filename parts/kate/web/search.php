@@ -133,9 +133,17 @@ function kate_allowed(array $customer): string
         . ($customer['loose'] ? ' OR s.loose=1' : '') . ')';
 }
 
+/** In SQL, how a customer may have a song: 0 without the singer of the
+ *  record, 2 only with him, 1 as he likes, 3 also with him softly. */
+function kate_way(array $customer): string
+{
+    return 'CASE WHEN s.sung=0 THEN 0 WHEN s.clear=2 THEN 3 WHEN s.clear=1' . ($customer['bought'] ? ' OR s.bought=1' : '')
+        . ($customer['loose'] ? ' OR s.loose=1' : '') . ' THEN 1 ELSE 2 END AS way';
+}
+
 function kate_brief(array $song): array
 {
-    return ['id' => (int) $song['id'], 'artist' => $song['artist'], 'title' => $song['title'],
+    return ['way' => (int) ($song['way'] ?? 0), 'id' => (int) $song['id'], 'artist' => $song['artist'], 'title' => $song['title'],
             'lang' => $song['lang'], 'pop' => (int) $song['pop']];
 }
 
@@ -158,7 +166,7 @@ function kate_word_sets(array $words): ?array
 }
 
 /** The songs in which every set has a word, best first. */
-function kate_songs_of(array $sets, array $customer, string $lang, string $typed, int $most): array
+function kate_songs_of(array $sets, array $customer, string $lang, string $typed, int $most, int $cat = 0): array
 {
     if (!$sets) {
         return [];
@@ -172,12 +180,18 @@ function kate_songs_of(array $sets, array $customer, string $lang, string $typed
         $also .= ' AND (SELECT 1 FROM song_word x WHERE x.song=s.id AND x.word IN ('
             . implode(',', array_map('intval', $set)) . ') LIMIT 1) = 1';
     }
-    $sql = "SELECT s.* FROM (SELECT DISTINCT song FROM song_word WHERE word IN ($first)) f JOIN song s ON s.id=f.song WHERE "
-        . kate_allowed($customer) . $also . ($lang !== '' ? ' AND s.lang=?' : '')
+    $sql = "SELECT s.*, " . kate_way($customer) . " FROM (SELECT DISTINCT song FROM song_word WHERE word IN ($first)) f JOIN song s ON s.id=f.song WHERE "
+        . kate_allowed($customer) . $also . ($lang !== '' ? ' AND s.lang=?' : '') . kate_kind($cat)
         . ' ORDER BY (s.ntit = ?) DESC, (s.ntit >= ? AND s.ntit < ?) + (s.nart >= ? AND s.nart < ?) DESC,'
         . ' s.pop DESC, s.own DESC, s.nart, s.ntit LIMIT ' . $most;
     $end = $typed . '{';
     return kate_rows($sql, [...($lang !== '' ? [$lang] : []), $typed, $typed, $end, $typed, $end]);
+}
+
+/** In SQL: only the songs of a kind (a bit of ``cats``; 0: every one). */
+function kate_kind(int $cat): string
+{
+    return $cat > 0 ? ' AND (s.cats & ' . $cat . ') <> 0' : '';
 }
 
 /** The words that look or sound like $word: [id => [cost, how]]. */
@@ -232,7 +246,7 @@ function kate_named(array $song, string $typed): float
 }
 
 /** Four songs that look like what was typed, of different kinds. */
-function kate_maybe(array $words, array $customer, string $lang, string $typed, array $not, int $most = 4): array
+function kate_maybe(array $words, array $customer, string $lang, string $typed, array $not, int $most = 4, int $cat = 0): array
 {
     $score = [];
     $how = [];
@@ -275,7 +289,7 @@ function kate_maybe(array $words, array $customer, string $lang, string $typed, 
     arsort($score);
     $rows = [];
     foreach (array_slice(array_keys($score), 0, 120) as $song) {
-        $row = kate_row('SELECT * FROM song s WHERE id=? AND ' . kate_allowed($customer), [$song]);
+        $row = kate_row('SELECT s.*, ' . kate_way($customer) . ' FROM song s WHERE id=? AND ' . kate_allowed($customer) . kate_kind($cat), [$song]);
         if ($row !== null && ($lang === '' || $row['lang'] === $lang)) {
             $row['score'] = $score[$song] + min(1.2, log(1 + (int) $row['pop']) / 4)
                 + kate_named($row, $typed);
@@ -311,11 +325,11 @@ function kate_mix(array $rows, int $most): array
 
 /** {hits, maybe, popular}: what fits, what looks like it, and when there
  *  is neither what is sung most. */
-function kate_search(string $typed, string $lang, array $customer, int $most = 40): array
+function kate_search(string $typed, string $lang, array $customer, int $most = 40, int $cat = 0): array
 {
     $plain = substr(kate_plain($typed), 0, 80);
     if ($plain === '') {
-        return ['hits' => [], 'maybe' => [], 'popular' => kate_popular($customer, $lang, 20)];
+        return ['hits' => [], 'maybe' => [], 'popular' => kate_popular($customer, $lang, $cat ? 60 : 20, $cat)];
     }
     $every = array_slice(explode(' ', $plain), 0, 8);
     $words = array_values(array_filter($every, fn($word) => !in_array($word, KATE_SMALL, true))) ?: $every;
@@ -324,18 +338,18 @@ function kate_search(string $typed, string $lang, array $customer, int $most = 4
         return ['hits' => [], 'maybe' => [], 'popular' => []];
     }
     $sets = kate_word_sets($words);
-    $hits = $sets === null ? [] : kate_songs_of($sets, $customer, $lang, $plain, $most);
+    $hits = $sets === null ? [] : kate_songs_of($sets, $customer, $lang, $plain, $most, $cat);
     $maybe = [];
     if (count($hits) < 4 && strlen($plain) >= 3) {
-        $maybe = kate_maybe($words, $customer, $lang, $plain, array_flip(array_column($hits, 'id')));
+        $maybe = kate_maybe($words, $customer, $lang, $plain, array_flip(array_column($hits, 'id')), 4, $cat);
     }
     return ['hits' => array_map('kate_brief', $hits), 'maybe' => $maybe,
-            'popular' => $hits || $maybe ? [] : kate_popular($customer, $lang, 4)];
+            'popular' => $hits || $maybe ? [] : kate_popular($customer, $lang, 4, $cat)];
 }
 
-function kate_popular(array $customer, string $lang, int $most): array
+function kate_popular(array $customer, string $lang, int $most, int $cat = 0): array
 {
-    $sql = 'SELECT s.* FROM song s WHERE s.pop > 0 AND ' . kate_allowed($customer)
-        . ($lang !== '' ? ' AND s.lang=?' : '') . ' ORDER BY s.pop DESC LIMIT ' . $most;
+    $sql = 'SELECT s.*, ' . kate_way($customer) . ' FROM song s WHERE s.pop > 0 AND ' . kate_allowed($customer)
+        . ($lang !== '' ? ' AND s.lang=?' : '') . kate_kind($cat) . ' ORDER BY s.pop DESC LIMIT ' . $most;
     return array_map('kate_brief', kate_rows($sql, $lang !== '' ? [$lang] : []));
 }

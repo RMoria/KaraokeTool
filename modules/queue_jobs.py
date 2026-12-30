@@ -21,7 +21,7 @@ def handlers() -> dict[str, Callable]:
     from . import aligners, carnaval_listen, difference, video_check, \
         murmel_trial, karaoke_better
     from . import dutch_listeners, heard_timing, separation_new
-    from . import sure_trial, torch_new
+    from . import aligner_trial, own_reader, song_names, sure_trial, torch_new, two_readers, word_set
     from . import cdg_parseq_check, ocr_together, video_parseq_check
     from . import karafun_colour_check, storage_host
 
@@ -67,6 +67,14 @@ def handlers() -> dict[str, Callable]:
             sure_trial.JOB_KIND: sure_trial.run_round,
             # v1.0.337: the lyrics laid on the voice (E.33)
             heard_timing.JOB_KIND: heard_timing.run_round,
+            # v1.0.346: E.34 and E.35
+            word_set.MAKE: word_set.make_round,
+            word_set.READ: word_set.read_round,
+            own_reader.JOB_KIND: own_reader.run_round,
+            aligner_trial.JOB_KIND: aligner_trial.run_round,
+            song_names.JOB_KIND: song_names.run_round,
+            # v1.0.350: C.22, the open words read by two readers more
+            two_readers.JOB_KIND: two_readers.run_round,
             torch_new.JOB_KIND: torch_new.run_round,
             # v1.0.270: C.19, the carnival songs listened to
             carnaval_listen.JOB_KIND: carnaval_listen.run_round,

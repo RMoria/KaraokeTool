@@ -16,7 +16,7 @@ import fs from 'node:fs/promises';
 import {createWriteStream} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-import {nameKey, songOfFile} from './names.js';
+import {nameKey, songOfFile, versionKey} from './names.js';
 
 export const STOCK = 'Kate-voorraad';
 const PIECE = 4 * 1024 * 1024;
@@ -42,8 +42,8 @@ function within(work, ms = PATIENCE) {
 }
 
 export function folderName(song) {
-    const text = `${song.artist} - ${song.title}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 80).replace(/[ .]+$/, '');
-    return `${text} ${createHash('sha1').update(nameKey(song.artist, song.title)).digest('hex').slice(0, 8)}`;
+    const text = `${song.artist} - ${song.title}${['', ' (sung)', ' (soft)'][Number(song.voice) || 0]}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 80).replace(/[ .]+$/, '');
+    return `${text} ${createHash('sha1').update(versionKey(song)).digest('hex').slice(0, 8)}`;
 }
 
 export class Depot {
@@ -90,7 +90,8 @@ export class Depot {
                 try {
                     const dir = path.join(place, name);
                     const song = JSON.parse(await fs.readFile(path.join(dir, 'song.json'), 'utf8'));
-                    const key = nameKey(song.artist, song.title);
+                    // what was asked for; of before 1.1.0: what it is
+                    const key = versionKey({...song, voice: song.asked ?? song.voice});
                     if (!this.songs.has(key)) {
                         this.songs.set(key, {...song, dir});
                     }
@@ -268,7 +269,7 @@ export class Depot {
         if (video) {
             try {
                 await within(fs.access(video.file));
-                return {kind: 'video', voice: false, files: {video: video.file}};
+                return {kind: 'video', voice: 0, files: {video: video.file}};
             } catch {
                 this.ready.delete(key);
                 this.look().catch(() => {});
@@ -298,7 +299,7 @@ export class Depot {
     }
 
     due(song) {
-        const key = nameKey(song.artist, song.title);
+        const key = versionKey(song);
         return !this.has(key) && !this.failed.has(key);
     }
 
@@ -314,7 +315,7 @@ export class Depot {
                 if (!next) {
                     break;
                 }
-                const key = nameKey(next.artist, next.title);
+                const key = versionKey(next);
                 try {
                     await this.fetch(next);
                 } catch (wrong) {
@@ -341,13 +342,15 @@ export class Depot {
     }
 
     async fetch(song) {
-        const key = nameKey(song.artist, song.title);
+        const key = versionKey(song);
         const given = await this.ask('song', {id: song.id});
-        if (nameKey(given.artist, given.title) !== key) {
+        if (nameKey(given.artist, given.title) !== nameKey(song.artist, song.title)) {
             throw new Refused(409, 'another song');         // numbers of an older database
         }
         let last = null;
-        for (const version of given.versions) {
+        // with the singer, softly or without, as asked; not there: another
+        const fits = given.versions.filter((version) => Number(version.voice || 0) === Number(song.voice || 0));
+        for (const version of fits.length ? fits : given.versions) {
             try {
                 await this.version(song, key, version);
                 await this.room();
@@ -370,7 +373,7 @@ export class Depot {
         const places = [this.stockThere, this.home].filter(Boolean);
         for (const place of places) {
             const dir = path.join(place, folderName(song));
-            const here = {artist: song.artist, title: song.title, kind: version.kind, voice: Boolean(version.voice), bytes: 0, used: Date.now(), files: {}};
+            const here = {artist: song.artist, title: song.title, kind: version.kind, voice: Number(version.voice || 0), asked: Number(song.voice || 0), bytes: 0, used: Date.now(), files: {}};
             try {
                 await within(fs.mkdir(dir, {recursive: true}));
                 let done = 0;
@@ -479,7 +482,7 @@ export class Depot {
         if (left <= most) {
             return;
         }
-        const wanted = new Set(this.wanted.map((song) => nameKey(song.artist, song.title)));
+        const wanted = new Set(this.wanted.map(versionKey));
         const out = [];
         for (const [key, song] of [...this.songs].filter(([key, song]) => !wanted.has(key) && this.mine(song)).sort((a, b) => a[1].used - b[1].used)) {
             if (left <= most) {
@@ -493,7 +496,7 @@ export class Depot {
 
     /** Everything Kate fetched, or all but the queue; half fetched files too. */
     async clear(all) {
-        const wanted = new Set(this.wanted.map((song) => nameKey(song.artist, song.title)));
+        const wanted = new Set(this.wanted.map(versionKey));
         await this.forget([...this.songs].filter(([key, song]) => (all || !wanted.has(key)) && this.mine(song)).map(([key]) => key));
         if (all) {
             await fs.rm(this.home, {recursive: true, force: true});

@@ -6,7 +6,7 @@
 #   bash install_helper.sh /remove      remove it (and revoke its key)
 # The folder: $KT_HOME, else ~/.local/share/KaraokeToolHelper.
 set -u
-HELPER_VERSION="1.0.338"
+HELPER_VERSION="1.0.365"
 UPDATE=""
 [ "${1:-}" = "/update" ] && UPDATE=1
 SRC="${2:-}"
@@ -129,7 +129,8 @@ uv pip install --python "$PY" "torch<2.9" "torchaudio<2.9" whisperx \
 uv pip install --python "$PY" rapidocr-onnxruntime "rapidocr>=3.4" \
     || echo "Note: the text reader failed; no rounds that read videos."
 # v1.0.149 (E.13): PARSeq, a text reader built otherwise than rapid
-uv pip install --python "$PY" "onnxtr[cpu]" \
+# v1.0.344: with a huggingface-hub WhisperX and transformers can use
+uv pip install --python "$PY" "onnxtr[cpu]" "huggingface-hub<1.0" \
     || echo "Note: PARSeq failed; this helper does not take part in E.13."
 
 "$PY" "$APP/tools/helper.py" --check --lanes cpu

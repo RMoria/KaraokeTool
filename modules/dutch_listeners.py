@@ -14,6 +14,11 @@ chosen, each on the same Demucs voices:
   Dutch among them; much faster), through onnx-asr;
 * ``canary`` - NVIDIA Canary 1B v2, the same languages, through onnx-asr.
 
+* ``qwen3``, ``qwen3s`` - Alibaba's Qwen3-ASR of 1.7B and 0.6B (v1.0.361,
+  Apache 2.0): made for songs with music as well, Dutch among its
+  languages. No times per word (its aligner knows no Dutch): the voice goes
+  in by its pauses.
+
 The two fine-tunes run with Transformers, Parakeet and Canary with
 onnx-asr (ONNX, no PyTorch): both beside the program
 (:mod:`modules.side_install`), in a process of their own, on the
@@ -46,7 +51,8 @@ PART = "e25"
 RESULTS_FILE = "e25.json"
 #: v1.0.320: murmel (v5, as C.19 uses it) and its newer model v7.
 MURMELS = ("murmel", "murmel7")
-SYSTEMS = ("whisper", "murmel", "murmel7", "buzz", "mixednl", "parakeet", "canary")
+SYSTEMS = ("whisper", "murmel", "murmel7", "buzz", "mixednl", "parakeet",
+           "canary", "qwen3", "qwen3s")
 #: The Transformers models by system.
 HF_MODELS = {"buzz": "BuzzASR/dutch",
              "mixednl": "yuriyvnv/whisper-large-v3-high-mixed-nl"}
@@ -61,7 +67,18 @@ MODEL_ROOM = {"whisper": ("faster-whisper-large-v3", 3.1),
               "buzz": ("BuzzASR/dutch", 6.5),
               "mixednl": ("whisper-large-v3-high-mixed-nl", 6.5),
               "parakeet": ("parakeet-tdt-0.6b-v3", 2.6),
-              "canary": ("canary-1b-v2", 4.2)}
+              "canary": ("canary-1b-v2", 4.2),
+              "qwen3": ("Qwen3-ASR-1.7B", 4.9),
+              "qwen3s": ("Qwen3-ASR-0.6B", 2.0)}
+QWEN_MODELS = {"qwen3": "Qwen/Qwen3-ASR-1.7B",
+               "qwen3s": "Qwen/Qwen3-ASR-0.6B"}
+QWEN_FOLDER = "KaraokeToolQwenAsr"
+#: What Qwen3-ASR's package asks for its transcribing (without the page to
+#: try it on and what only its aligner for Asian languages uses).
+QWEN_PACKAGES = ("qwen-asr==0.0.6", "transformers==4.57.6")
+QWEN_WITH = ("accelerate==1.12.0", "librosa", "soundfile")
+QWEN_NOT = frozenset({"gradio", "flask", "sox", "soynlp", "nagisa", "pytz",
+                      "qwen-omni-utils"})
 HF_FOLDER = "KaraokeToolHF"
 TRANSFORMERS = "4.55.4"
 ONNX_FOLDER = "KaraokeToolOnnxAsr"
@@ -75,7 +92,7 @@ CARNIVAL_PREFIX = "CV: "
 ROUND_TIMEOUT_S = 3 * 3600
 #: The fine-tunes are Whisper large (1.55B parameters) at full precision
 #: on the processor.
-BIG = {"buzz", "mixednl", "canary"}
+BIG = {"buzz", "mixednl", "canary", "qwen3"}
 #: v1.0.332 (the owner, 25 December: a computer that hangs, prevent it at
 #: all times): these two filled computers of 16 GB to the last megabyte -
 #: E.25 asks no more songs of them, what they heard stays in the report.
@@ -200,6 +217,84 @@ sys.exit(main())
 '''
 
 
+#: v1.0.364: how Qwen3-ASR hears one voice (E.25 one song, C.23 many).
+QWEN_LISTENS = r'''
+def load(model_id, kind, device):
+    import types
+    # (cuts Japanese into words, for its aligner alone)
+    sys.modules.setdefault("nagisa", types.ModuleType("nagisa"))
+    from qwen_asr import Qwen3ASRModel
+    return Qwen3ASRModel.from_pretrained(
+        model_id, dtype=kind, device_map=device,
+        max_inference_batch_size=6 if device != "cpu" else 3,
+        max_new_tokens=300)
+
+
+def words_of(model, audio, language):
+    import numpy as np
+    import soundfile as sf
+    wave, rate = sf.read(audio, dtype="float32", always_2d=True)
+    wave = wave.mean(axis=1)
+    # the voice in stretches of 8 to 28 s, cut where it is quietest
+    step = rate // 50
+    loud = np.sqrt((wave[:len(wave) // step * step].reshape(-1, step)
+                    ** 2).mean(1)) if len(wave) >= step else np.zeros(1)
+    loud = np.convolve(loud, np.ones(15) / 15, "same")
+    cuts = [0]
+    while len(loud) - cuts[-1] > 28 * 50:
+        low = cuts[-1] + 8 * 50
+        cuts.append(low + int(loud[low:cuts[-1] + 28 * 50].argmin()))
+    cuts.append(len(loud))
+    floor = float(np.percentile(loud, 99)) * 0.05
+    # (v1.0.366: the stretches together - one at a time a card of 4 GB took
+    # 87 s for a song)
+    parts = [(a, b) for a, b in zip(cuts, cuts[1:])
+             if b - a >= 25 and loud[a:b].max() >= floor]
+    if not parts:
+        return []
+    heard = model.transcribe(
+        audio=[(wave[a * step:b * step], rate) for a, b in parts],
+        language=language)
+    words = []
+    for (a, b), found in zip(parts, heard):
+        pieces = str(found.text or "").split()
+        each = (b - a) / 50 / max(1, len(pieces))
+        words += [{"word": piece, "start": round(a / 50 + n * each, 3)}
+                  for n, piece in enumerate(pieces)]
+    return words
+
+'''
+
+QWEN_RUNNER = QWEN_LISTENS + r'''
+def main():
+    model_id, audio, out = sys.argv[2:5]
+    began = time.monotonic()
+    try:
+        import torch
+        model = load(model_id, torch.float32 if "0.6B" in model_id
+                     else torch.bfloat16, "cpu")
+        words = words_of(model, audio, "Dutch")
+    except Exception as exc:
+        print(f"{type(exc).__name__}: {exc}"[-300:], file=sys.stderr)
+        return 2
+    with open(out, "w", encoding="utf-8") as handle:
+        json.dump({"words": words, "timed": "none",
+                   "seconds": round(time.monotonic() - began, 1),
+                   "peak_mb": peak_mb()}, handle)
+    return 0
+
+sys.exit(main())
+'''
+
+
+def qwen_installed() -> dict:
+    from . import side_install
+
+    return side_install.ensure(QWEN_FOLDER, QWEN_PACKAGES,
+                               keep=side_install.KEEP | QWEN_NOT,
+                               with_deps=QWEN_WITH)
+
+
 def hf_installed() -> dict:
     """Transformers beside the program (E.25, E.27)."""
     from . import side_install
@@ -279,6 +374,12 @@ def _listen(system: str, voice: Path, work: Path, language: str,
             HF_FOLDER, HF_RUNNER, installed["deps"],
             [HF_MODELS[system] + ("" if word_times else "|segment"), mono],
             Path(work) / f"{system}.json",
+            ROUND_TIMEOUT_S)
+    elif system in QWEN_MODELS:
+        installed = qwen_installed()
+        found = side_install.run_runner(
+            QWEN_FOLDER, QWEN_RUNNER, installed["deps"],
+            [QWEN_MODELS[system], mono], Path(work) / f"{system}.json",
             ROUND_TIMEOUT_S)
     else:
         installed = onnx_installed()
@@ -457,6 +558,23 @@ def carnival_places(context, queue) -> list[tuple[str, Path, str]]:
 
 # ---------------------------------------------------------------- the test
 
+def carried(results: dict, places: list, version: str) -> list:
+    """v1.0.362 (29 December: two new listeners had the five others hear
+    everything again, and 48 songs more): an answer a listener gave stays
+    its answer in a newer version, and the songs measured by stay the same;
+    puts the answers in ``results`` and gives the songs."""
+    heard: dict = {}
+    for key, found in results.items():
+        name, _, rest = str(key).rpartition("|")[0].rpartition("|")
+        if isinstance(found, dict) and found.get("on"):
+            heard[(name, rest)] = found
+    for (name, system), found in heard.items():
+        results.setdefault(f"{name}|{system}|{version}", found)
+    names = {name for name, _system in heard}
+    same = [place for place in places if place[0] in names]
+    return same or places
+
+
 def run(context, report, cancelled) -> str:
     from . import __version__, test_panel, work_queue
     from .murmel_trial import LYRICS_PARTS, own_places, truth_of
@@ -473,6 +591,7 @@ def run(context, report, cancelled) -> str:
         results = {}
     places = own_places(context, queue, part=PART) + \
         carnival_places(context, queue)
+    places = carried(results, places, version)
     put_others(places, [[word["word"] for word in truth_of(
         folder, {"truth": "lyrics"}) or []] for _n, folder, _l in places])
     jobs, listed = [], []

@@ -2579,6 +2579,18 @@ def with_task(videos_folder: Path, key: str, found: dict) -> int:
     from . import leading_lyrics
 
     settled = leading_lyrics.settle_video(lines, numbers, key)
+    # v1.0.344: and what two listeners heard in the same song
+    from . import heard_proof
+
+    settled += heard_proof.settle(
+        Path(key).name, lines, lambda word: not word.get("confirmed"),
+        lambda _line, word: open_words.video_offered(word))
+    # v1.0.350: and what the own reader and OpenOCR 2 read alike
+    from . import two_readers
+
+    settled += two_readers.settle(
+        Path(key).name, lines, lambda word: not word.get("confirmed"),
+        open_words.video_ids(lines))
     settled += open_words.video_settle(lines, given.get("answers"),
                                        open_words.learned(tools),
                                        bool(given.get("reviewed")))
@@ -2627,6 +2639,15 @@ def settle_answers(videos_folder: Path, cancelled=lambda: False,
     from . import leading_lyrics
 
     by_sites = leading_lyrics.waiting_videos(FINISH_PLACE, waiting)
+    # v1.0.344: and videos of songs heard since
+    from . import heard_proof
+
+    by_sites += heard_proof.more(
+        leading_lyrics._config(), ("karafun", "video"),
+        song_store.names(FINISH_PLACE), [*waiting, *by_sites])
+    from . import two_readers
+
+    by_sites += two_readers.more("video", [*waiting, *by_sites])
     waiting, by_sites = list(waiting) + by_sites, set(by_sites)
     if not waiting:
         return out

@@ -1,8 +1,8 @@
 // Kate: the page on the guests' phones - look for a song, get in the queue,
 // ask for one that is not there.
 
-import {ask, dialog, el, kept, say, secret} from './tools.js';
-import {languages, t} from './texts.js';
+import {ask, dialog, el, kept, say, secret, voicesOf, wishField, VOICES} from './tools.js';
+import {kinds, languages, t} from './texts.js';
 
 const page = document.getElementById('kate');
 const who = kept.get('who') || secret(16);
@@ -18,6 +18,11 @@ const langs = el('div.langs', {}, languages().map(([code, label]) => el('button.
     kept.set('lang', code);
     looking(false);
 }}, label)));
+let kind = 0;
+const sorts = el('div.langs.kinds', {}, kinds().map(([bit, label]) => el('button.chip', {'data-kind': bit, onclick: () => {
+    kind = bit;
+    looking(false);
+}}, label)));
 const found = el('div.songs');
 const queue = el('div.queue');
 const title = el('h1');
@@ -29,9 +34,12 @@ async function looking(done) {
     for (const chip of langs.children) {
         chip.classList.toggle('on', chip.dataset.lang === lang);
     }
+    for (const chip of sorts.children) {
+        chip.classList.toggle('on', Number(chip.dataset.kind) === kind);
+    }
     let got;
     try {
-        got = await ask('search', {q: typed.value, lang, ...(done ? {done: 1} : {})});
+        got = await ask('search', {q: typed.value, lang, ...(kind ? {cat: kind} : {}), ...(done ? {done: 1} : {})});
     } catch {
         say(t('no_site'), true);
         return;
@@ -41,16 +49,16 @@ async function looking(done) {
     }
     const some = typed.value.trim().length >= 2;
     found.replaceChildren(...got.hits.map(row), ...(got.maybe.length ? [el('h3', {}, t('did_you_mean')), ...got.maybe.map(row)] : []),
-        ...(got.popular.length ? [el('h3', {}, some ? t('nothing_popular') : t('popular')), ...got.popular.map(row)] : []),
+        ...(got.popular.length ? [el('h3', {}, some ? t('nothing_popular') : kind ? kinds().find(([bit]) => bit === kind)[1] : t('popular')), ...got.popular.map(row)] : []),
         ...(some && got.hits.length < 4 ? [el('button.ask', {onclick: request}, t('ask_song'))] : []));
-    if (some && !done && !got.hits.length) {
+    if (some && !done && !kind && !got.hits.length) {
         waiting = setTimeout(() => ask('search', {q: typed.value, lang, done: 1}).catch(() => {}), 2500);
     }
 }
 
 function row(song) {
-    return el('div.song', {}, el('div.name', {}, el('b', {}, song.title), el('span', {}, song.artist)),
-        el('button.main', {onclick: () => sing(song)}, t('sing_this')));
+    return el('div.song', {}, el('div.name', {}, el('b', {}, song.title), el('span', {}, song.artist),
+        song.way === 2 ? el('span.sung', {}, t('sung_only')) : null), el('button.main', {onclick: () => sing(song)}, t('sing_this')));
 }
 
 function askName(then = null) {
@@ -68,13 +76,23 @@ function askName(then = null) {
     field.focus();
 }
 
-async function sing(song) {
+/** With or without the singer of the record, when there are both. */
+function choose(song) {
+    const pick = (voice) => el('button' + (voice ? '' : '.main'), {onclick: () => { box.close(); sing(song, voice); }}, t(VOICES[voice]));
+    const box = dialog(`${song.artist} – ${song.title}`, el('div.menu', {}, voicesOf(song).map(pick)));
+}
+
+async function sing(song, voice = null) {
     if (!name) {
-        askName(() => sing(song));
+        askName(() => sing(song, voice));
+        return;
+    }
+    if (voicesOf(song).length > 1 && voice === null) {
+        choose(song);
         return;
     }
     try {
-        await ask('guest', {}, {do: 'add', song: song.id, singer: name, who, typed: typed.value});
+        await ask('guest', {}, {do: 'add', song: song.id, singer: name, who, typed: typed.value, voice: voice ?? voicesOf(song)[0]});
         say(t('in_queue'));
         setTimeout(look, 2500);
     } catch (wrong) {
@@ -85,18 +103,19 @@ async function sing(song) {
 function request() {
     const artist = el('input', {maxLength: 100}), song = el('input', {value: typed.value, maxLength: 120});
     const link = el('input', {maxLength: 200, placeholder: t('link_hint')}), lyrics = el('textarea', {rows: 5, placeholder: t('request_lyrics_hint')});
+    const wish = wishField(t);
     const box = dialog(t('ask_song'), el('form', {onsubmit: async (event) => {
         event.preventDefault();
         try {
-            await ask('request', {}, {artist: artist.value, title: song.value, link: link.value, lyrics: lyrics.value});
+            await ask('request', {}, {artist: artist.value, title: song.value, link: link.value, lyrics: lyrics.value, wish: wish.value});
             box.close();
             say(t('asked_note'));
             requests();
         } catch (wrong) {
             say(wrong.code === 400 ? t('artist_and_title') : wrong.code === 429 ? t('too_often') : t('no_site'), true);
         }
-    }}, el('label', {}, t('artist'), artist), el('label', {}, t('title'), song), el('label', {}, 'YouTube', link),
-        el('label', {}, t('lyrics'), lyrics), el('footer', {}, el('button.main', {}, t('ask')))));
+    }}, el('label', {}, t('artist'), artist), el('label', {}, t('title'), song), el('label', {}, t('wish'), wish),
+        el('label', {}, 'YouTube', link), el('label', {}, t('lyrics'), lyrics), el('footer', {}, el('button.main', {}, t('ask')))));
 }
 
 const wished = el('div.queue');
@@ -115,7 +134,7 @@ function showState() {
     }
     title.textContent = state.customer;
     const line = (entry, place) => el('div.entry' + (entry.mine ? '.mine' : ''), {}, el('span.number', {}, place),
-        el('div.name', {}, el('b', {}, entry.singer || '–'), el('span', {}, `${entry.title} – ${entry.artist}`)),
+        el('div.name', {}, el('b', {}, entry.singer || '–'), el('span', {}, `${entry.title} – ${entry.artist}${entry.voice ? ` · ${t(VOICES[Number(entry.voice)])}` : ''}`)),
         el('span.small', {}, entry.approve ? t('waits_yes') : entry.wait ? `± ${Math.max(1, Math.round(entry.wait / 60))} min` : ''),
         entry.mine && place !== '▶' ? el('button', {onclick: () => take(entry), 'aria-label': t('remove')}, '✕') : null);
     queue.replaceChildren(el('h2', {}, t('queue')), ...(state.open ? [] : [el('p.note', {}, t('closed'))]), ...(state.online ? [] : [el('p.note', {}, t('player_away'))]),
@@ -149,7 +168,7 @@ async function look() {
 }
 
 document.body.classList.add('guest');
-page.replaceChildren(el('header.top', {}, title, person), typed, langs, found, queue, wished);
+page.replaceChildren(el('header.top', {}, title, person), typed, langs, sorts, found, queue, wished);
 showState();
 look();
 looking(false);

@@ -16,6 +16,7 @@ stay as they are.
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -43,7 +44,8 @@ FIRST_TESTS = ("K.",)
 #: beside the fetching of their lyrics): C.18 and C.19 too.
 #: v1.0.280 (14 December: V.1 stood at 37 of 1330 for hours behind
 #: C.19's 2200 songs): V.1 takes turns with them.
-TOGETHER = (("C.3", "C.11"), ("C.18", "C.19", "V.1", "C.20", "E.33"))
+TOGETHER = (("C.3", "C.11"), ("C.18", "C.19", "V.1", "C.20", "E.33",
+                             "C.22"))
 
 
 #: v1.0.330 (the owner, 25 December: it is high time the new listeners
@@ -51,6 +53,10 @@ TOGETHER = (("C.3", "C.11"), ("C.18", "C.19", "V.1", "C.20", "E.33"))
 #: first): a measurement (E.) with at most
 #: this many rounds waiting goes before the long tests.
 SMALL_MOST = 100
+#: v1.0.345 (28 December: E.34 stood at 0 of 250 behind the 1,900 rounds
+#: of C.19 and C.15): these always, their rounds take a minute or are one
+#: at a time.
+SMALL_ALWAYS = ("E.34", "E.35")
 
 
 def small_ones(found: list) -> set:
@@ -59,7 +65,8 @@ def small_ones(found: list) -> set:
 
     counts = Counter(code_of(item[4]) for item in found)
     return {code for code, count in counts.items()
-            if code.startswith("E.") and count <= SMALL_MOST}
+            if code in SMALL_ALWAYS or
+            code.startswith("E.") and count <= SMALL_MOST}
 
 
 def code_of(job: dict) -> str:
@@ -111,6 +118,56 @@ def order(found: list, weights: dict, top: bool, busy: dict | None) -> list:
         code_of(item[4]) not in small))
 
 
+#: v1.0.352 (the owner, 29 December: much network traffic goes to Pav first
+#: - it holds the storage -, then to the computers with a cable, those on
+#: wifi, the web helpers): the kinds of round that read videos.
+HEAVY = ("c22:video", "vid:read", "k6:read", "k10:read", "vlearn:", "jvx:",
+         "e34:video", "e3:", "e13:")
+#: ``{"order": [[computer, ...], ...]}``: the computers per step; one at
+#: home not named comes after them, the web helpers last.
+NETWORK = "network_order.json"
+
+
+def heavy(job: dict) -> bool:
+    from . import work_queue
+
+    return work_queue.job_class(job).startswith(HEAVY)
+
+
+def network(queue, found: list) -> dict:
+    """``{"ids": {round: first step that is there and can do it}, "ranks":
+    {computer: step}, "other": step}``; nothing without such rounds or an
+    order."""
+    from . import work_queue
+
+    rounds = [item[4] for item in found if heavy(item[4])]
+    try:
+        steps = json.loads((Path(queue.root).parents[1] / "config" / NETWORK)
+                           .read_text(encoding="utf-8"))["order"]
+        ranks = {str(name).lower(): number
+                 for number, names in enumerate(steps) for name in names}
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return {}
+    if not rounds or not ranks:
+        return {}
+    there = []
+    for status in queue.active_workers():
+        host = work_queue.host_of(str(status.get("worker") or "")).lower()
+        if status.get("via_relay") or not status.get("can") or \
+                status.get("state") not in ("waiting", "working") or \
+                queue.kept_host(host):
+            continue
+        there.append((ranks.get(host, len(steps)), set(status["can"])))
+    ids, firsts = {}, {}
+    for job in rounds:
+        needs = tuple(sorted(job.get("needs") or ()))
+        if needs not in firsts:
+            firsts[needs] = min((rank for rank, can in there
+                                 if set(needs) <= can), default=len(steps))
+        ids[str(job.get("id"))] = firsts[needs]
+    return {"ids": ids, "ranks": ranks, "other": len(steps)}
+
+
 def write(queue) -> int:
     """The order of what waits now, put down; how many rounds."""
     from . import work_queue
@@ -130,7 +187,13 @@ def write(queue) -> int:
             "light": [item[4].get("id") for item in
                       order(found, weights, False, busy)],
             "heavy": [item[4].get("id") for item in
-                      order(found, weights, True, busy)]}
+                      order(found, weights, True, busy)],
+            "net": network(queue, found)}
+    # v1.0.352: the line itself without what the rounds bring along, so a
+    # lane reads one file and not a thousand (BarWin10's, over wifi, were
+    # 8 to 20 minutes at that between two rounds)
+    work_queue._write_json(Path(queue.root) / work_queue.LINE, {
+        item[2]: [item[1], work_queue.brief(item[4])] for item in found})
     work_queue._write_json(Path(queue.root) / work_queue.ORDER, data)
     return len(found)
 

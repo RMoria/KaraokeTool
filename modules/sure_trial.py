@@ -397,7 +397,7 @@ def calibration(rows: list[tuple[str, dict, list[str]]], listener: str
 def question(name: str, heard: dict, way: str) -> dict:
     """What the model gets of a song in this way (``tools/llm_host.py``,
     ``song_text``)."""
-    lines = sure_words.lines_of(heard["whisper"])
+    lines = sure_words.lines_of(heard["whisper"], heard)
 
     def word(item) -> str:
         said, sure = str(item[0]).strip(), sure_words.certainty(item)
@@ -425,7 +425,7 @@ def without_marks(text: str) -> str:
 def answered(heard: dict, lines: list[str], title: str) -> dict:
     """What came of an answer: as it is, only the doubtful words changed,
     and that with the rule of the title."""
-    asked = sure_words.lines_of(heard["whisper"])
+    asked = sure_words.lines_of(heard["whisper"], heard)
     new = [without_marks(line) for line in lines]
     free = [word for line in new for word in line.split()]
     out = {"free": free}

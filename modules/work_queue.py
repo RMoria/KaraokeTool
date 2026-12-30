@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import run_code
+from . import run_code, site_pace
 
 #: The queue folder's name.
 QUEUE_NAME = "kt_work"
@@ -309,6 +309,20 @@ def own_task(job: dict) -> bool:
     of E.17 without the card (a look at the computer) is one too."""
     return bool(job.get("for")) and job.get("kind") == "storage_task" \
         and not card_task(job) and "LLM" not in str(job.get("label") or "")
+
+
+def own_tasks_of(queue, host: str) -> int:
+    """v1.0.355: the small tasks of ``host`` that wait or are being done."""
+    count = 0
+    for folder in (queue.jobs, queue.claimed):
+        for path in Path(folder).glob("*.json"):
+            job = _read_json(path)
+            if isinstance(job, dict):
+                job = job.get("job", job)
+            if isinstance(job, dict) and own_task(job) and \
+                    str(job.get("for") or "").lower() == host.lower():
+                count += 1
+    return count
 
 
 def _with_murmel(can):
@@ -1914,6 +1928,7 @@ class Queue:
                        or own_task(item[4])]
         else:
             ordered.sort(key=lambda item: not item[4].get("urgent"))
+        ordered = network_order(self.root, ordered, host_of(worker))
         # a check of this very computer (``for``) is no round of a test:
         # it is done when it comes, not after the work it would check
         ordered = [item for item in ordered if item[4].get("for")
@@ -1993,6 +2008,10 @@ class Queue:
                     continue
             if self.waits_for_others(job):
                 continue
+            # v1.0.353: the lyrics sites by one at a time per location
+            if job_class(job) in site_pace.SEAT_CLASSES and \
+                    not site_pace.seat_free(self.root):
+                continue
             target = self.claimed / path.name
             try:
                 os.rename(path, target)
@@ -2009,8 +2028,15 @@ class Queue:
             # rename over the share (31 October); the mark is made once
             if not self._own(job.get("id") or path.stem, worker):
                 continue
-            job = _read_json(target) or job
+            job = _whole_job(target, job)
             _WAITING.pop(str(path), None)
+            if job is None:             # not to be read now: back in line
+                try:
+                    (self.claimed / f"{path.stem}{OWNER_MARK}").unlink()
+                    os.replace(target, path)
+                except OSError:
+                    pass
+                continue
             # Marks of an earlier claim of the same round (a re-run of it)
             # are not about this claim.
             for suffix in (".answered",) + TWIN_MARKS:
@@ -2086,11 +2112,31 @@ class Queue:
         except OSError:
             return []
         prefix = str(self.jobs)
+        if FROM_LINE["on"]:
+            self._fill_from_line(out)
         names = {str(path) for path, _moment in out}
         for key in [key for key in _WAITING
                     if key.startswith(prefix) and key not in names]:
             _WAITING.pop(key, None)
         return out
+
+    def _fill_from_line(self, files: list) -> None:
+        """v1.0.352: the rounds not known yet from the program's one file
+        (:data:`LINE`), when there are many."""
+        new = {path.name: (path, moment) for path, moment in files
+               if (_WAITING.get(str(path)) or (None,))[0] != moment}
+        if len(new) < LINE_LEAST:
+            return
+        found = _read_json(self.root / LINE)
+        if not isinstance(found, dict):
+            return
+        for name, row in found.items():
+            path, moment = new.get(name) or (None, None)
+            if path is None or not isinstance(row, list) or len(row) != 2 \
+                    or not isinstance(row[1], dict) or \
+                    abs(float(row[0]) - moment) > 0.01:
+                continue
+            _WAITING[str(path)] = (moment, row[1])
 
     def _waiting_job(self, path: Path, moment: float | None = None):
         """A waiting job, read once per change: a lane looks at every
@@ -2247,6 +2293,7 @@ class Queue:
             if not isinstance(job, dict) or too_new(job, version) \
                     or beat.get("worker") == worker or not accept(job) \
                     or not addressed_to(job, worker) \
+                    or job_class(job) in site_pace.SEAT_CLASSES \
                     or not faster(job, beat):
                 continue
             for mark in marks:
@@ -2501,6 +2548,9 @@ def _free_gb() -> float | None:
 
 #: Waiting jobs as last read: path -> (modification time, job).
 _WAITING: dict[str, tuple[float, dict]] = {}
+#: v1.0.352: on a helper (:data:`LINE`); so many rounds new to a lane.
+FROM_LINE = {"on": False}
+LINE_LEAST = 10
 #: v1.0.71: how many it holds at most (was 5000, below what C.3 put out).
 WAITING_CACHE = 50000
 
@@ -2534,6 +2584,8 @@ def _mark_owner(path: Path) -> str:
         return ""
 
 
+#: v1.0.352: a lane that looks through the line longer than this waits.
+LOOKING_S = 20.0
 #: B761: how long a round waits for the computer it is meant for.
 PREFER_WAIT_S = 20 * 60
 #: v1.0.59 (B778): a round meant for a busy computer is left to it only
@@ -2705,8 +2757,10 @@ def _family(speeds: dict, cls: str, scale, own: dict | None = None
         return mine[len(mine) // 2]
     found = []
     for name, table in speeds.items():
-        for value in means(table):
-            found.append(value * scale(name))
+        values = means(table)
+        if values:                      # v1.0.362: looked up once a worker
+            by = scale(name)
+            found += [value * by for value in values]
     if not found:
         return None
     found.sort()
@@ -3372,7 +3426,17 @@ def _work(queue: Queue, worker: str, device: str, version: str,
             paused_said[0] = 0.0
         try:
             queue.ensure()
-            job, newer = smart.claim(version, take)
+            # v1.0.352 (29 December: a lane that looked through the line
+            # for twenty minutes stood at the round it had done)
+            looking = threading.Timer(LOOKING_S, queue.status, (
+                worker, "waiting", device), {
+                    "done": done, "can": can, "version": version})
+            looking.daemon = True
+            looking.start()
+            try:
+                job, newer = smart.claim(version, take)
+            finally:
+                looking.cancel()
             if job is not None and getattr(queue, "room", None) and \
                     not round_room.enter(job, queue.peaks()):
                 # another lane took the room meanwhile
@@ -3835,23 +3899,25 @@ def helpers_idle(queue: Queue) -> bool:
 def helper_could_take(queue: Queue, fresh_s: float = 60.0) -> bool:
     """v1.0.81: does a helper wait (said so lately) that has what one of
     the waiting rounds needs?"""
-    waiting = []
+    # v1.0.344: who waits first (seldom anybody), and a waiting round is
+    # read once, not every one at every look
     try:
-        for path in queue.jobs.glob("*.json"):
-            job = _read_json(path)
-            if isinstance(job, dict):
-                waiting.append(job)
-        if not waiting:
-            return False
         now = time.time()
+        free = []
         for path in queue.workers.glob("*.json"):
             status = _read_json(path)
-            if not isinstance(status, dict) or \
-                    status.get("state") != "waiting" or \
-                    str(status.get("worker", "")).endswith(OWN_LANE) or \
-                    now - _mtime(path) > fresh_s:
-                continue
-            name = str(status.get("worker", path.stem)).lower()
+            if isinstance(status, dict) and \
+                    status.get("state") == "waiting" and \
+                    not str(status.get("worker", "")).endswith(OWN_LANE) \
+                    and now - _mtime(path) <= fresh_s:
+                free.append((str(status.get("worker", path.stem)).lower(),
+                             status))
+        if not free:
+            return False
+        waiting = [job for job in map(queue._waiting_job,
+                                      queue.jobs.glob("*.json"))
+                   if isinstance(job, dict)]
+        for name, status in free:
             if any(_can_take(status, job) and
                    addressed_to(job, name, here=False) for job in waiting):
                 return True
@@ -4208,6 +4274,16 @@ def forecast(queue: Queue, version: str) -> dict:
     held_done = min(slot[0] for slot in slots)
     pending = list(waiting)
     stalled = 0
+    # v1.0.362 (29 December: 616 rounds of a kind nobody did yet kept E.25
+    # reckoning for a minute at a time): one answer per worker and kind
+    known: dict = {}
+
+    def once(kind: str, name: str, cls: str, make):
+        key = (kind, name, cls)
+        if key not in known:
+            known[key] = make()
+        return known[key]
+
     while pending:
         job = pending.pop(0)
         blockers = [x for x in (job.get("after") or ()) if x in ids]
@@ -4231,11 +4307,14 @@ def forecast(queue: Queue, version: str) -> dict:
                 takes = entry[0] / entry[1]
             elif status.get("can") is not None and \
                     set(job.get("needs") or ()) <= set(status["can"]):
-                takes = estimate(speeds, status.get("worker", ""), cls)
+                name = status.get("worker", "")
+                takes = once("own", name, cls,
+                             lambda: estimate(speeds, name, cls))
             else:
                 takes = None
             if takes is None and _can_take(status, job):
-                takes = _rough_takes(speeds, cls)
+                takes = once("rough", "", cls,
+                             lambda: _rough_takes(speeds, cls))
                 if takes is not None:
                     rough = True
             if takes is not None and (best is None or max(
@@ -4308,6 +4387,8 @@ def _ram_of(job: dict) -> int:
 #: (written by :mod:`modules.round_order`): ``{"at", "light": [ids],
 #: "heavy": [ids]}`` - the computers at the top take ``heavy``.
 ORDER = "order.json"
+#: v1.0.352: the waiting rounds without their payload, by file name.
+LINE = "line.json"
 #: An order older than this is not followed (the program is away).
 ORDER_FRESH_S = 180.0
 
@@ -4332,6 +4413,60 @@ def program_order(root: Path, found: list, top: bool) -> list | None:
         rank.get(str(item[4].get("id")), last), item[1], item[2]))
 
 
+#: v1.0.352: a round with much network traffic waits this long for each
+#: step (:mod:`modules.round_order`) before the next one may take it.
+NET_WAIT_S = 600.0
+
+
+def network_order(root: Path, ordered: list, host: str,
+                  now: float | None = None) -> list:
+    """The rounds with much network traffic first for the computers whose
+    turn it is, and left alone by the others while they can wait."""
+    data = _read_json(Path(root) / ORDER)
+    net = data.get("net") if isinstance(data, dict) else None
+    if not isinstance(net, dict) or not net.get("ids"):
+        return ordered
+    now = time.time() if now is None else now
+    if now - float(data.get("at") or 0) > ORDER_FRESH_S:
+        return ordered
+    rank = int((net.get("ranks") or {}).get(host.lower(),
+                                            net.get("other") or 0))
+    mine, rest = [], []
+    for item in ordered:
+        first = net["ids"].get(str(item[4].get("id")))
+        if first is None:
+            rest.append(item)
+        elif rank <= int(first):
+            mine.append(item)
+        elif now - item[1] >= (rank - int(first)) * NET_WAIT_S:
+            rest.append(item)
+    return mine + rest
+
+
+def brief(job: dict) -> dict:
+    """A round without what it brings along (:data:`LINE`)."""
+    out = {key: value for key, value in job.items() if key != "payload"}
+    payload = job.get("payload")
+    payload = payload if isinstance(payload, dict) else {}
+    small = {key: payload[key] for key in ("way",) if key in payload}
+    if card_task(job):
+        small["args"] = {"card": True}
+    return dict(out, payload=small, brief=True)
+
+
+def _whole_job(path: Path, known: dict) -> dict | None:
+    """The round as its file has it; ``known`` when that cannot be read
+    and is whole itself, else ``None``."""
+    for attempt in range(3):
+        found = _read_json(path)
+        if isinstance(found, dict):
+            return found
+        if not known.get("brief"):
+            return known
+        time.sleep(0.5 * (attempt + 1))
+    return None
+
+
 def _shared_place(found: list) -> bool:
     """v1.0.195: whether rounds of two runs share a place in the line."""
     runs: dict = {}
@@ -4351,7 +4486,18 @@ USES_NAMES = {"ffmpeg": "ffmpeg", "demucs": "Demucs", "roformer": "Roformer",
               "ocr": "OCR",
               "llama": "llama", "yt": "yt-dlp", "aligner": "aligner",
               "buzz": "BuzzASR", "mixednl": "mixed-nl",
-              "parakeet": "Parakeet", "canary": "Canary"}
+              "parakeet": "Parakeet", "canary": "Canary",
+              "qwen3": "Qwen3-ASR", "qwen3s": "Qwen3-ASR"}
+
+
+def _uses_name(value) -> str:
+    """The name of a listener, reader or model; never a path (the owner,
+    29 December: "../kt_data/word_set/own_parseq.onnx" on the button)."""
+    value = re.split(r"[\\/]", str(value))[-1]
+    if value.startswith("own_parseq"):
+        return _text("uses_own_reader")
+    value = re.sub(r"\.(onnx|gguf|bin|pt|ckpt|zip)$", "", value)
+    return USES_NAMES.get(value, value)
 
 
 def uses_of(job: dict) -> list[str]:
@@ -4360,6 +4506,9 @@ def uses_of(job: dict) -> list[str]:
     listener or model it names."""
     out: list[str] = []
     payload = (job or {}).get("payload") or {}
+    # v1.0.352: a round that says itself what it uses
+    if isinstance(payload.get("uses"), list):
+        return [_uses_name(value) for value in payload["uses"]]
     for need in (job or {}).get("needs") or ():
         name = USES_NAMES.get(str(need))
         if name and name not in out:
@@ -4367,7 +4516,7 @@ def uses_of(job: dict) -> list[str]:
     for key in ("system", "model"):
         value = payload.get(key)
         if isinstance(value, str) and value:
-            name = USES_NAMES.get(value, value)
+            name = _uses_name(value)
             if name not in out:
                 out.append(name)
     if payload.get("murmel_only"):
@@ -5318,7 +5467,8 @@ _HELPERS_SEEN = {"at": 0.0, "count": 0}
 #: v1.0.250: the rounds the program's computer takes itself beside the
 #: helpers (light, little processor: lyrics, reading and finishing a disc,
 #: finishing a video).
-LIGHT_HERE = frozenset({"lyrics", "cdg:read", "cdg:finish", "vid:finish"})
+LIGHT_HERE = frozenset({"lyrics", "names", "cdg:read", "cdg:finish",
+                        "vid:finish"})
 
 
 def light_round(job: dict) -> bool:

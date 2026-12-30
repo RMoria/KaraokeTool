@@ -43,14 +43,20 @@ def _maker(name: str) -> bool:
     """A maker, or (v1.0.235, the owner: "Children, Standard, Christmas
     ... generieke dingen niet daar weergeven") no artist at all: words of
     ``words_generic_artist`` in the translation table."""
+    low = str(name or "").lower()
+    return not low.strip() or any(word in low for word in MAKER_WORDS) or \
+        generic_artist(name)
+
+
+def generic_artist(name: str, more: str = "") -> bool:
     from .lyrics_fetch import vocabulary
 
     low = str(name or "").lower()
-    if not low.strip() or any(word in low for word in MAKER_WORDS):
-        return True
     generic = vocabulary("words_generic_artist")
     if not generic:
         return False
+    if more:
+        generic = f"{more}|{generic}"
     # nothing left but such words: "Traditional Nursery Rhymes"
     rest = re.sub(rf"\b(?:{generic})\b|[^a-z0-9]+", " ", low).split()
     return not rest

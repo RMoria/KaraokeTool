@@ -171,11 +171,15 @@ ROUNDS_LOOK_S = 60.0
 #: v1.0.322 (24 December: a song of priority waited in line behind three
 #: tests): K.16 at once.
 ASIDE_HERE = ("K.16", "E.17", "E.18", "E.19", "E.20", "C.16", "E.21", "E.22",
-              "E.23", "K.12", "K.14", "C.21",
+              "E.23", "K.12", "K.14", "K.15", "C.21", "C.23", "C.24", "C.25",
+              "C.26",
               # v1.0.295: the trials of the update check
               "E.25", "E.26", "E.27", "E.28", "E.29",
               # v1.0.337: beside C.19, which goes on for days
-              "E.33")
+              "E.33", "E.34", "E.35", "E.36", "C.22",
+              # v1.0.355: one computer a location looks for lyrics; it took
+              # the place of a test that keeps them all at work
+              "C.15", "C.18", "K.7")
 
 
 class _QtLogHandler(logging.Handler):
@@ -3336,7 +3340,10 @@ class MainWindow(QMainWindow):
                     for code in test_hold.free_after(context.paths.config_dir,
                                                      action.code):
                         cdg_watch.ask(code, first=False)
-                if seconds > 5.0 and cpu < seconds * 0.35:
+                # (v1.0.352: of a measurement only - a task whose rounds the
+                # helpers do always waits)
+                if seconds > 5.0 and cpu < seconds * 0.35 and \
+                        action.code[:1].isdigit():
                     logger.warning(t("log_test_busy_machine"),
                                    action.code, seconds, cpu)
                 for line in str(text).splitlines():

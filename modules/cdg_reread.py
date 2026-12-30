@@ -18,7 +18,7 @@ from .translations import t
 CODE = "C.12"
 
 
-def old_readings(read_folder: Path, discs_folder: Path) -> list[Path]:
+def old_readings(read_folder: Path) -> list[Path]:
     """The discs at 100 % not read by the reader of now."""
     from . import cdg, cdg_text
 
@@ -28,7 +28,21 @@ def old_readings(read_folder: Path, discs_folder: Path) -> list[Path]:
     except OSError:
         return []
     return [disc for disc in discs
-            if not cdg_text.is_kept(discs_folder, disc, cdg.READER_VERSION)]
+            if not cdg_text.is_kept(read_folder, disc, cdg.READER_VERSION)]
+
+
+def spoilt(discs_folder: Path, elsewhere) -> list[Path]:
+    """v1.0.353: the discs of :func:`modules.cdg_text.read_again` not read
+    since, wherever they are."""
+    from . import cdg, cdg_survey, cdg_text
+
+    out = []
+    for name in sorted(cdg_text.read_again().values()):
+        disc = cdg_survey.disc_of(discs_folder, name + ".cdg", elsewhere)
+        if disc is not None and not cdg_text.is_kept(
+                discs_folder, disc, cdg.READER_VERSION):
+            out.append(disc)
+    return out
 
 
 def run(context, report, cancelled) -> str:
@@ -38,7 +52,14 @@ def run(context, report, cancelled) -> str:
     discs_folder = Path(video_trial.videos_folder(context)) / \
         cdg_truth.CD_FOLDER
     read_folder = cdg_done.read_folder(discs_folder)
-    old = old_readings(read_folder, discs_folder)
+    from . import cd_collection
+
+    # v1.0.354: the spoilt ones first; and the reading of a disc at 100 % is
+    # kept by its own folder (every one of them, 9,008, counted as unread)
+    old = spoilt(discs_folder, (cd_collection.folder_of(context),))
+    had = {disc.name.lower() for disc in old}
+    old += [disc for disc in old_readings(read_folder)
+            if disc.name.lower() not in had]
     if not old:
         return t("c12_none").format(folder=read_folder)
     queue_root = work_queue.queue_for(context).ensure().root

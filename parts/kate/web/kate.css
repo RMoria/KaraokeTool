@@ -105,6 +105,8 @@ body.guest .top h1 { margin: 0; font-size: 1.3em; }
 body.guest .typed { width: 100%; padding: 12px 14px; font-size: 17px; margin-bottom: 8px; }
 body.guest input, body.guest textarea { font-size: 16px; }
 body.guest .langs { padding: 0 0 6px; }
+body.guest .kinds { flex-wrap: nowrap; overflow-x: auto; }
+body.guest .kinds .chip { flex: none; }
 body.guest .songs, body.guest .queue { overflow: visible; padding: 0; }
 body.guest .song, body.guest .entry { padding: 9px 4px; border-bottom: 1px solid var(--line); border-radius: 0; }
 body.guest .song button { padding: 8px 12px; }
@@ -127,3 +129,5 @@ span.number { width: 26px; margin: 0; padding: 0; color: var(--soft); text-align
 .renew { position: fixed; top: 9px; left: 50%; transform: translateX(-50%); background: var(--good); border-color: var(--good); color: #06170b; font-weight: 600; z-index: 5; }
 .folder { margin-top: 14px; }
 .folder .bar input { flex: 1; }
+.sung { display: inline-block; width: max-content; color: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 0 7px; font-size: .8em; }
+.chip.on { background: var(--text); color: var(--back); }

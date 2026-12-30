@@ -42,7 +42,15 @@ from .translations import t
 logger = logging.getLogger(__name__)
 
 CODE = "C.16"
+#: v1.0.364 (the owner, 30 December: C.16 off on Pav, its tasks to the
+#: processors of the others): in ``held_tests.json`` it keeps C.16 off the
+#: card; C.16C goes on.
+CARD_HOLD = "C.16.card"
 TITLES = "titles_cleaned.json"
+#: v1.0.351: the pairs of artists that are two, as the model said.
+ASKED = "c16_artists_asked.json"
+#: Words of a song, from all of it, that go along with a language question.
+WORDS_MOST = 300
 #: Titles that may hold what is no part of the title.
 NOISY = re.compile(
     r"karaoke|in the style|style of|made popular|made famous|popularized|"
@@ -177,7 +185,10 @@ def title_items(db, titles: dict) -> list[dict]:
             if title and NOISY.search(title) and key not in titles]
 
 
-def language_items(db) -> list[dict]:
+def language_items(db, adverts=None) -> list[dict]:
+    """v1.0.351 (the owner: the language over the whole song, there are
+    songs in two languages and songs full of sounds): every line once,
+    without the maker's advertising."""
     from . import song_language
 
     items = []
@@ -185,11 +196,12 @@ def language_items(db) -> list[dict]:
             "SELECT s.key, s.title, a.name FROM song s LEFT JOIN artist a ON "
             "a.key = s.artist_key WHERE s.language_from = ?",
             (song_language.UNSURE,)).fetchall():
-        text, _where = song_language._text_of_song(db, key)
-        words = _WORD.findall(text)
+        lines, _where = song_language.lines_of_song(db, key)
+        words = song_language.words_of(lines, adverts or ())
         if len(words) >= 8:
             items.append({"id": key, "artist": name or key, "title": title,
-                          "text": " ".join(words[:40])})
+                          "text": " ".join(song_language.spread(
+                              words, WORDS_MOST))})
     return items
 
 
@@ -199,8 +211,21 @@ def artist_items(db, config_dir: Path) -> list[dict]:
     aliases = library.load_aliases(config_dir)
     _sure, maybe = library.typos(db, library.never_one(config_dir), aliases)
     names = dict(db.execute("SELECT key, name FROM artist"))
+    asked = _asked(config_dir)
     return [{"id": f"{small}|{big}", "a": names.get(small, small),
-             "b": names.get(big, big)} for small, big in sorted(maybe.items())]
+             "b": names.get(big, big)}
+            for small, big in sorted(maybe.items())
+            if f"{small}|{big}" not in asked]
+
+
+def _asked(config_dir: Path) -> list:
+    """v1.0.351: the pairs of artists the model said no to."""
+    try:
+        found = json.loads((Path(config_dir) / ASKED).read_text(
+            encoding="utf-8"))
+        return found if isinstance(found, list) else []
+    except (OSError, ValueError):
+        return []
 
 
 def subversion(root: Path) -> str:
@@ -295,7 +320,7 @@ def open_task(context) -> dict:
 
 def apply(db, config_dir: Path, result: dict, items: dict) -> dict:
     """What came back, carried out. The counts."""
-    from . import library
+    from . import library, song_language
 
     counts = {"titles": 0, "languages": 0, "artists": 0, "artists_no": 0}
     now = time.time()
@@ -321,16 +346,19 @@ def apply(db, config_dir: Path, result: dict, items: dict) -> dict:
                            (clean, key))
             counts["titles"] += 1
         for key, code in (result.get("language_answers") or {}).items():
-            code = re.sub(r"[^a-z]", "", str(code).lower())[:2]
-            if len(code) == 2:
-                counts["languages"] += db.execute(
-                    "UPDATE song SET language=?, language_from='llm' WHERE "
-                    "key=? AND (language IS NULL OR language='')",
-                    (code, key)).rowcount
+            # v1.0.351: a language there is, or none (asked again when the
+            # song's files change)
+            code = song_language.code_of(code)
+            done = db.execute(
+                "UPDATE song SET language=?, language_from=? WHERE "
+                "key=? AND (language IS NULL OR language='')",
+                (code, "llm" if code else song_language.NOT_TOLD,
+                 key)).rowcount
+            counts["languages"] += done if code else 0
     if result.get("titles_answers"):
         _save_titles(config_dir, titles)
     pairs = {item["id"]: item for item in items.get("artists") or []}
-    lines = []
+    lines, no = [], []
     for key, reply in (result.get("artists_answers") or {}).items():
         item = pairs.get(key)
         if not item:
@@ -340,6 +368,11 @@ def apply(db, config_dir: Path, result: dict, items: dict) -> dict:
             counts["artists"] += 1
         else:
             counts["artists_no"] += 1
+            no.append(key)
+    if no:
+        (Path(config_dir) / ASKED).write_text(json.dumps(sorted(
+            set(_asked(config_dir)) | set(no)), ensure_ascii=False),
+            encoding="utf-8")
     if lines:
         path = Path(config_dir) / library.TYPOS_REVIEWED
         old = path.read_text(encoding="utf-8-sig") if path.exists() else ""
@@ -394,10 +427,19 @@ def task_before(queue) -> tuple | None:
              for key in ("titles", "language", "artists")})
 
 
+def card_held(config_dir: Path) -> bool:
+    from . import test_hold
+
+    return CARD_HOLD in test_hold.held(config_dir)
+
+
 def run(context, report, cancelled) -> str:
-    from . import download_route, library, llm_trial, song_db, test_board
+    from . import download_route, library, llm_trial, song_db, \
+        song_language, test_board
 
     config_dir = Path(context.paths.config_dir)
+    if card_held(config_dir):
+        return t("c16_card_held")
     began = time.monotonic()
     while (priority_waits(config_dir) or card_asked(context)) and \
             not cancelled() and \
@@ -407,7 +449,8 @@ def run(context, report, cancelled) -> str:
     db = library.connect(song_db.path_of(config_dir))
     try:
         items = {"titles": title_items(db, load_titles(config_dir)),
-                 "language": language_items(db),
+                 "language": language_items(
+                     db, song_language.kept_adverts(config_dir)),
                  "artists": artist_items(db, config_dir)}
     finally:
         db.close()
@@ -422,8 +465,9 @@ def run(context, report, cancelled) -> str:
         model, groups, items = before
     elif model == "q35-35b":
         # the small questions are for the small models; 35B's hours go to
-        # the words only it answers
-        items = {key: [] for key in items}
+        # the words only it answers (v1.0.351: unless no small model comes)
+        items = {key: found[:SMALL_MOST] if len(groups) > 1 else []
+                 for key, found in items.items()}
     # v1.0.308: a real number of words (about two hours), the model and
     # what is still open, for the helper's window
     most = run_words(config_dir, model)
@@ -436,6 +480,8 @@ def run(context, report, cancelled) -> str:
     if model == "q35-35b":
         host = llm_trial.chosen.get("host") or llm_trial.choose_host(queue)
         if host:
+            if not before:
+                _tasks_first(queue, host, cancelled)
             queue.alone(host, ALONE_H)
     logger.info(t("log_c16_run_model"), model, ", ".join(groups))
     _quiet(keep_card_host, context)
@@ -476,6 +522,11 @@ def run(context, report, cancelled) -> str:
         logger.info(t("log_c16_model_at"), model, result["model_at"],
                     result.get("start_s"), result.get("open_words"),
                     round(seconds / 60))
+    if result.get("damaged"):
+        logger.warning(t("log_c16_damaged"), ", ".join(result["damaged"]))
+    if result.get("open_garbled"):
+        logger.warning(t("log_c16_garbled"), result["open_garbled"],
+                       result.get("open_words"), result.get("model_again"))
     if result.get("error"):
         # v1.0.302: C.16 goes on (another model next time)
         if not cancelled():
@@ -502,9 +553,13 @@ def run(context, report, cancelled) -> str:
     # C.16 goes in line again
     # v1.0.302: a run answers some groups only - C.16 goes on while any
     # group has words (the turn tries each in time)
-    if (result.get("priority") or result.get("model_gone") or
-            result.get("open_left") or still_open(context, result) or
-            (groups and not all_empty(config_dir))) and not cancelled():
+    goes_on = result.get("priority") or result.get("model_gone") or \
+        result.get("open_left") or result.get("open_error") or \
+        (not nothing_now(config_dir) if groups
+         else still_open(context, result))
+    if not goes_on:
+        rest(config_dir)
+    elif not cancelled():
         from . import portions, work_queue
 
         queue = work_queue.queue_for(context).ensure()
@@ -552,6 +607,13 @@ CYCLE = "c16_cycle.json"
 #: for :data:`COLLECT_S`; meanwhile the card runs 35B.
 SHORT_SHARE = 0.75
 COLLECT_S = 6 * 3600
+#: v1.0.351: a 9B run of fewer than :data:`LEAST_WORDS` words: 35B asks
+#: that group's words too for a day (its model is there already).
+ALONG_S = 24 * 3600
+#: Titles, languages and artists that go along with 35B then, of each.
+SMALL_MOST = 200
+#: So many runs in a row without words of a model: it rests.
+GONE_MOST = 2
 
 
 def _cycle(config_dir: Path) -> dict:
@@ -575,28 +637,82 @@ def _save_cycle(config_dir: Path, state: dict) -> None:
         pass
 
 
+def _blocked(state: dict, model: str, groups, now: float) -> bool:
+    """Had these groups nothing left lately, or could the model not run?"""
+    empty = state.get("empty") or {}
+    return any(now - float(empty.get(g) or 0) < EMPTY_AGAIN_S
+               for g in groups) or \
+        now - float(state.get("no_" + model.rpartition("-")[2]) or 0) < \
+        EMPTY_AGAIN_S
+
+
 def next_run(config_dir: Path, now: float | None = None) -> tuple:
     """``(model, groups)`` of the next run on the card."""
     now = time.time() if now is None else now
     state = _cycle(config_dir)
     model, groups = PLAN[int(state.get("n") or 0) % len(PLAN)]
-    empty = state.get("empty") or {}
     collecting = state.get("collect") or {}
+    # v1.0.351: too few words to load a model for go along with 35B
+    along = [g for g, moment in (state.get("along") or {}).items()
+             if now - float(moment or 0) < ALONG_S]
     if model == "q35-9b" and any(
-            now - float(collecting.get(g) or 0) < COLLECT_S
-            for g in groups):
+            now - float(collecting.get(g) or 0) < COLLECT_S or g in along or
+            _blocked(state, model, groups, now) for g in groups):
         model, groups = PLAN[-1]
     tried = set()
-    while (model, tuple(groups)) not in tried and (
-            any(now - float(empty.get(g) or 0) < EMPTY_AGAIN_S
-                for g in groups) or
-            (model == "q35-35b" and
-             now - float(state.get("no_35b") or 0) < EMPTY_AGAIN_S)):
+    while (model, tuple(groups)) not in tried and \
+            _blocked(state, model, groups, now):
         tried.add((model, tuple(groups)))
         if model not in FALLBACK:
             break
         model, groups = FALLBACK[model]
+    if model == "q35-35b":
+        groups = list(groups) + [g for g in along if g not in groups]
     return model, list(groups)
+
+
+def nothing_now(config_dir: Path, now: float | None = None) -> bool:
+    """v1.0.351 (the owner, 29 December: C.16 begins on Pav for a few
+    words; then Pav had better do something else): all that is left is too
+    little to load a model for."""
+    now = time.time() if now is None else now
+    model, groups = next_run(config_dir, now)
+    return _blocked(_cycle(config_dir), model, groups, now)
+
+
+def rest(config_dir: Path, now: float | None = None) -> None:
+    state = _cycle(config_dir)
+    state["rest"] = time.time() if now is None else now
+    _save_cycle(config_dir, state)
+    logger.info(t("log_c16_rest"), LEAST_WORDS, round(EMPTY_AGAIN_S / 3600))
+
+
+def rested(config_dir: Path, now: float | None = None) -> bool:
+    """Is C.16's rest over? (Said once.)"""
+    now = time.time() if now is None else now
+    state = _cycle(config_dir)
+    if not state.get("rest") or now - float(state["rest"]) < EMPTY_AGAIN_S:
+        return False
+    del state["rest"]
+    _save_cycle(config_dir, state)
+    return True
+
+
+#: v1.0.355 (29 December: with 35B in its memory Pav took 27 minutes for a
+#: list of three, and K.1, M.18 and E.17 waited behind it): the small tasks
+#: of that computer first, at most this long.
+TASKS_FIRST_S = 45 * 60.0
+
+
+def _tasks_first(queue, host: str, cancelled, pause=time.sleep) -> None:
+    from . import test_board, work_queue
+
+    until = time.monotonic() + TASKS_FIRST_S
+    while not cancelled() and time.monotonic() < until and \
+            work_queue.own_tasks_of(queue, host):
+        test_board.running(CODE, phase=t("c16_tasks_first").format(
+            host=host))
+        pause(20)
 
 
 def after_run(config_dir: Path, model: str, groups: list, result: dict,
@@ -615,6 +731,19 @@ def after_run(config_dir: Path, model: str, groups: list, result: dict,
     short = int(result.get("open_words") or 0) < SHORT_SHARE * most \
         if most else seconds is not None and seconds < SHORT_SHARE * RUN_S
     # v1.0.321: ended for a song of priority - no sign of few words
+    words = int(result.get("open_words") or 0)
+    few = most is not None and words < LEAST_WORDS and \
+        not int(result.get("open_left") or 0)
+    if result.get("model_gone") and few or result.get("error"):
+        # v1.0.351 (28 December: a damaged model gave no words, its turn
+        # stayed and 35B stood still for 15 hours): twice, and another
+        # model goes on
+        state["gone"] = int(state.get("gone") or 0) + 1
+        if state["gone"] >= GONE_MOST:
+            state["no_" + model.rpartition("-")[2]] = now
+            state["gone"] = 0
+    else:
+        state["gone"] = 0
     if result.get("too_slow"):
         state["no_35b" if model == "q35-35b" else "slow"] = now
         _save_cycle(config_dir, state)
@@ -626,17 +755,22 @@ def after_run(config_dir: Path, model: str, groups: list, result: dict,
     if model == "q35-9b" and short and not result.get("error"):
         for group in groups:
             collecting[group] = now
+        if few:
+            state["along"] = dict(state.get("along") or {},
+                                  **{group: now for group in groups})
     state["collect"] = {group: moment for group, moment in
                         collecting.items() if now - moment < COLLECT_S}
     empty = dict(state.get("empty") or {})
-    none = not int(result.get("open_words") or 0)
-    if result.get("error") or (none and model == "q35-35b"):
+    none = not words
+    if result.get("error") or (none and model == "q35-35b" and
+                               (most is None or result.get("open_left"))):
         # v1.0.329 (25 December: 35B did 0 words in three hours - its
         # disk was too slow - and the group counted as empty for six): a
         # large model without a word was too slow, the next one goes on
         if model == "q35-35b":
             state["no_35b"] = now
-    elif none and not result.get("open_error") and \
+    elif (none or few and model != "q35-9b") and \
+            not result.get("open_error") and \
             not int(result.get("open_left") or 0):
         for group in groups:
             empty[group] = now
@@ -645,15 +779,6 @@ def after_run(config_dir: Path, model: str, groups: list, result: dict,
             empty.pop(group, None)
     state["empty"] = empty
     _save_cycle(config_dir, state)
-
-
-def all_empty(config_dir: Path, now: float | None = None) -> bool:
-    """Every group had nothing left lately (then C.16 rests until it is
-    put in line again)."""
-    now = time.time() if now is None else now
-    empty = _cycle(config_dir).get("empty") or {}
-    return all(now - float(empty.get(group) or 0) < EMPTY_AGAIN_S
-               for group in ("none", "same", "differ"))
 
 
 def still_open(context, result: dict) -> int:
@@ -864,7 +989,7 @@ def watch(window) -> None:
     """Every minute: is it time for the night's C.16?"""
     from PySide6.QtCore import QTimer
 
-    from . import work_queue
+    from . import portions, work_queue
 
     context = window._context
 
@@ -872,8 +997,11 @@ def watch(window) -> None:
 
     def look() -> None:
         try:
-            due(context.paths.config_dir,
-                work_queue.queue_for(context).root)
+            if not card_held(context.paths.config_dir):
+                due(context.paths.config_dir,
+                    work_queue.queue_for(context).root)
+            if not card_held(context.paths.config_dir) and rested(context.paths.config_dir):
+                portions.again(work_queue.queue_for(context).root, CODE)
         except Exception:  # noqa: BLE001 - a look, never the window
             logger.exception(t("log_c16_watch_failed"))
         # v1.0.268: the batches on the processor, every few minutes

@@ -219,9 +219,42 @@ def kept_reason(discs_folder: Path, disc: Path, reader: str = "",
     if int(size) != int(now["size"]) or \
             abs(float(mtime) - float(now["mtime"])) > 0.05:
         return OTHER_DISC
-    if reader and str(version).split(":")[0] != str(reader).split(":")[0]:
+    if reader and not _reader_does(str(version).split(":")[0],
+                                   str(reader).split(":")[0], disc):
         return OLD_READER
     return ""
+
+
+#: v1.0.353: the names of the discs a mistake of the reader spoilt, put down
+#: once (``config``); C.12 reads them again.
+AGAIN = "cdg_again.json"
+_AGAIN: dict = {"at": None, "names": {}}
+
+
+def read_again() -> dict:
+    """``{name in small letters: name}``."""
+    from . import leading_lyrics
+
+    path = leading_lyrics._config() / AGAIN
+    try:
+        at = path.stat().st_mtime
+        if _AGAIN["at"] != at:
+            _AGAIN.update(at=at, names={
+                str(name).lower(): str(name) for name in json.loads(
+                    path.read_text(encoding="utf-8"))})
+    except (OSError, ValueError, TypeError):
+        _AGAIN.update(at=None, names={})
+    return _AGAIN["names"]
+
+
+def _reader_does(version: str, reader: str, disc: Path) -> bool:
+    """Is a reading of ``version`` good enough for ``reader``?"""
+    from . import cdg
+
+    if version == reader:
+        return True
+    return reader == cdg.READER_VERSION and version in cdg.STILL_GOOD and \
+        Path(disc).stem.lower() not in read_again()
 
 
 def adopt_renamed(discs_folder: Path, discs) -> int:
@@ -655,6 +688,13 @@ def fix_look_alike(song: dict, known) -> int:
             if word.get("confirmed") or word.get("kind"):
                 continue
             lead, core, tail = _core(str(word.get("text", "")))
+            if re.fullmatch("0{2,}", core):
+                # v1.0.353 (the owner: "will hardly ever be 00"): a sound
+                word.setdefault("read", word["text"])
+                word["text"] = lead + "o" * len(core) + tail
+                word["fixed"] = "look_alike"
+                changed += 1
+                continue
             places = [k for k, ch in enumerate(core) if ch in _LOOK_ALIKE]
             if not places or len(places) > _MOST_SWAPS or \
                     core.lower() in known:

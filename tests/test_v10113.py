@@ -108,7 +108,8 @@ def test_extra_lanes_count_only_what_the_computer_may_take(tmp_path) -> None:
             "e": {"class": "cdg:finish", "for": "Pav"}}.items():
         (jobs / f"{name}.json").write_text(json.dumps(dict(job, id=name)))
     accept = extra_lanes.taker(workers, "Pav")
-    assert extra_lanes.light_waiting(jobs, {"cdg:finish"},
+    line = [json.loads(path.read_text()) for path in jobs.glob("*.json")]
+    assert extra_lanes.light_waiting(line, {"cdg:finish"},
                                      accept=accept) == 2
     samples = [{"cpu": 10.0, "ram_mb": 1000, "ram_total_mb": 16000}] * 5
     assert extra_lanes.decide(samples, 2, 0, 8) == -1

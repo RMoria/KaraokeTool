@@ -113,6 +113,20 @@ export function dialog(title, ...inside) {
     return box;
 }
 
+/** The versions of a song by the number of its voice: karaoke, the singer of
+ *  the record, him softly. */
+export const VOICES = ['karaoke', 'sung', 'soft'];
+
+/** Which of them there are, karaoke first (``way``: see kate_way). */
+export function voicesOf(song) {
+    return {1: [0, 1], 2: [1], 3: [0, 2, 1]}[Number(song.way)] || [0];
+}
+
+/** How somebody wants a song that is not there yet. */
+export function wishField(t) {
+    return el('select', {}, [['', 'any_way'], ['karaoke', 'karaoke'], ['sung', 'sung']].map(([value, name]) => el('option', {value}, t(name))));
+}
+
 export function secret(length = 16) {
     return Array.from(crypto.getRandomValues(new Uint8Array(length)), (n) => (n % 36).toString(36)).join('');
 }

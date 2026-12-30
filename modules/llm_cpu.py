@@ -41,8 +41,8 @@ WORDS_LEAST, WORDS_MOST = 100, 8000
 BATCH_S = 3 * 3600.0
 #: How long a batch may take at most before it is given up.
 WAIT_S = 4 * 3600.0
-#: ``{"host": "Probook"}``: a computer that gets a batch now, beside the
-#: other tests (one at a time) - to measure the model on the processor.
+#: ``{"host": "Probook"}`` (v1.0.364: or ``{"hosts": [...]}``): computers
+#: that get a batch now, beside the other tests (one at a time each).
 FORCED = "llm_cpu.json"
 SPEED = "llm_cpu_speed.json"
 LOOK_S = 300.0
@@ -193,14 +193,16 @@ def takeable_for(needs: list[set], statuses: list[dict], host: str) -> int:
     return sum(1 for need in needs if any(need <= can for can in cans))
 
 
-def forced_host(config_dir: Path) -> str:
+def forced_hosts(config_dir: Path) -> list[str]:
     import json
 
     try:
-        return str(json.loads((Path(config_dir) / FORCED).read_text(
-            encoding="utf-8")).get("host") or "")
-    except (OSError, ValueError, AttributeError):
-        return ""
+        found = json.loads((Path(config_dir) / FORCED).read_text(
+            encoding="utf-8"))
+        return [str(host) for host in
+                found.get("hosts") or [found.get("host")] if host]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
 
 
 def batch_words(config_dir: Path, host: str,
@@ -357,11 +359,10 @@ def feed(context) -> list[str]:
     needs = waiting_needs(queue)
     hosts = [host for host in free_hosts(statuses)
              if not takeable_for(needs, statuses, host)]
-    forced = forced_host(config_dir)
-    if forced and forced not in hosts and forced in {
-            work_queue.host_of(str(status.get("worker") or ""))
-            for status in queue.active_workers()}:
-        hosts.append(forced)
+    here = {work_queue.host_of(str(status.get("worker") or ""))
+            for status in statuses}
+    hosts += [host for host in forced_hosts(config_dir)
+              if host in here and host not in hosts]
     sent = []
     for host in hosts:
         if host.lower() in taken or (host in _BUSY and

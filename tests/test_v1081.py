@@ -47,7 +47,7 @@ def test_the_discs_to_read_come_from_the_head_of_the_kept_files(
                   {}, "4", "A", "B")
     assert cdg_text.is_kept(discs, disc, "4")
     assert cdg_text.is_kept(discs, disc, "4:rapid")
-    assert not cdg_text.is_kept(discs, disc, "5")
+    assert not cdg_text.is_kept(discs, disc, "9")
     disc.write_bytes(b"\0" * 192)                  # another disc now
     assert not cdg_text.is_kept(discs, disc, "4")
     target, _text = cdg_text.paths(discs, disc)

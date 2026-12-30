@@ -41,7 +41,8 @@ def test_light_rounds_are_known_and_measured(tmp_path) -> None:
     jobs.mkdir()
     for number, cls in enumerate(["cdg:finish", "cdg:finish", "vid:read"]):
         (jobs / f"{number}.json").write_text(json.dumps({"class": cls}))
-    assert extra_lanes.light_waiting(jobs, {"cdg:finish"}) == 2
+    line = [json.loads(path.read_text()) for path in jobs.glob("*.json")]
+    assert extra_lanes.light_waiting(line, {"cdg:finish"}) == 2
 
 
 def test_the_helper_starts_and_stops_extra_lanes() -> None:

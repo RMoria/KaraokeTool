@@ -116,4 +116,4 @@ def test_m8_writes_its_portion_at_once(tmp_path) -> None:
     source = inspect.getsource(song_language.run)
     assert "executemany" in source
     # the judging happens before the write, not inside it
-    assert source.index("judge(text, detect)") < source.index("with db:")
+    assert source.index("judge(sung, detect)") < source.index("with db:")

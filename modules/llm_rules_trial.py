@@ -476,7 +476,9 @@ def due_after_update(config_dir: Path, version: str) -> bool:
     it is marked (once)."""
     from . import test_hold
 
-    if CODE in test_hold.held(Path(config_dir)):
+    # v1.0.353: nor while C.16 is held (the owner had stopped it on Pav, and
+    # E.23 loaded the language model there after the update)
+    if {CODE, "C.16"} & set(test_hold.held(Path(config_dir))):
         return False
     path = Path(config_dir) / AFTER_UPDATE
     try:

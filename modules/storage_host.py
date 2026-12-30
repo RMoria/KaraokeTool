@@ -39,7 +39,11 @@ JOB_KIND = "storage_task"
 #: 30 minutes (was 10) ...
 #: v1.0.279: tasks that only read (asked again after a restart).
 NO_HOLD = frozenset({"lib_listing", "k_listing", "k1_cd_lines",
-                     "set_hf_token", "parts_check", "settle_scan"})
+                     "set_hf_token", "parts_check", "settle_scan",
+                     # v1.0.364 (30 December: an update waited for a task
+                     # behind two hours of the language model)
+                     "voice_loud", "qwen_voices", "intros_find",
+                     "sing_along"})
 WAIT_TAKEN_S = 1800.0
 #: v1.0.198: ... and while it is there (busy with a round), this long
 #: (v1.0.204: 3 hours, was 1).
@@ -99,8 +103,9 @@ def _paths(value, change):
 def _tasks() -> dict:
     from . import (aside_home, case_rules, cd_collection, db_import,
                    download_route, helper_cards, helper_script,
-                   helper_parts, hf_login, open_words, storage_login,
-                   video_check, library, stems_done)
+                   helper_parts, hf_login, intros, open_words, storage_login,
+                   video_check, library, qwen_listen, sing_along, song_rename,
+                   stems_done, voice_sound)
 
     # v1.0.198: the listing of the collection, and what is new in it
     # looked at (the register, modules.song_db)
@@ -132,6 +137,17 @@ def _tasks() -> dict:
             "settle_scan": open_words.scan,
             # v1.0.321: the stems of the songs at 100 % (M.19)
             "stems_done": stems_done.clear,
+            # v1.0.361: when the voices of the loose songs sound (E.33)
+            "voice_loud": voice_sound.for_songs,
+            # v1.0.364: Qwen hears the loose songs (C.23)
+            "qwen_voices": qwen_listen.for_songs,
+            # v1.0.365: the files of a song under its real name (C.24)
+            "rename_songs": song_rename.on_disk,
+            # v1.0.366: the intros of producers (C.25)
+            "intros_find": intros.find_on_disk,
+            "intros_cut": intros.cut_on_disk,
+            # v1.0.367: the versions to sing along with (C.26)
+            "sing_along": sing_along.on_disk,
             # v1.0.335: what was put aside, to the root of the storage (M.20)
             "aside_home": aside_home.gather,
             # v1.0.209: downloads past a day limit (M.4), on any helper
@@ -144,7 +160,8 @@ TASKS = ("c11_listing", "c11_check", "k1_cd_lines",
          "c14_restore", "script", "card_facts",
          "lib_listing", "pack_readings", "set_aside", "set_login",
          "set_hf_token", "parts_check", "settle_scan", "stems_done",
-         "aside_home")
+         "aside_home", "voice_loud", "qwen_voices", "rename_songs",
+         "intros_find", "intros_cut", "sing_along")
 #: v1.0.209: tasks that leave files in the round's folder (``out``).
 OUT_TASKS = ("dl_youtube",)
 

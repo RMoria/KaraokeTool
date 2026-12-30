@@ -19,6 +19,8 @@ song goes out: only the name of a language is asked for.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import io
 import json
 import logging
@@ -288,6 +290,13 @@ def words(lang: str, download=_download) -> frozenset:
             def fetch() -> bytes:
                 info = json.loads(download(WORDS_URL.format(name=name)))
                 packed = download(info["dist"]["tarball"])
+                # v1.0.351: as the source has it
+                kind, _dash, want = str(info["dist"].get("integrity") or
+                                        "").partition("-")
+                if kind == "sha512" and base64.b64encode(
+                        hashlib.sha512(packed).digest()).decode() != want:
+                    raise ValueError(t("err_fetch_damaged").format(
+                        name=name))
                 with tarfile.open(fileobj=io.BytesIO(packed),
                                   mode="r:gz") as tar:
                     for item in tar.getmembers():
